@@ -6715,7 +6715,7 @@ void AMyBondageLifePlayerController::UpdateOutlineTrace()
 		const bool bInteractable = Candidate->IsA(AMyBondageLifeFurnitureBase::StaticClass())
 			|| Candidate->IsA(AMyBondageLifeRoomBgmActor::StaticClass())
 			|| Candidate->GetClass()->FindPropertyByName(TEXT("SitOffset")) != nullptr
-			|| ClassName.Contains(TEXT("Furniture"), ESearchCase::IgnoreCase)
+			|| ClassName.Contains(TEXT("Furniture"), ESearchCase::IgnoreCase);
 		if (!bInteractable) { continue; }
 
 		// 被关在笼子等家具内部：判定为交互中。
