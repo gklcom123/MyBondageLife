@@ -2210,7 +2210,7 @@ void UMyBondageLifeAccountSubsystem::RefreshOutfitsForAccount(const FString& InA
 			if (Parsed.Num() == 0 && Json.IsValid())
 			{
 				TArray<FString> Keys;
-				Json->Values.GetKeys(Keys);
+				Json->Values.GenerateKeyArray(Keys);
 				const TArray<TSharedPtr<FJsonValue>>* RawEquipped = nullptr;
 				const int32 RawCount = (Json->TryGetArrayField(TEXT("equipped"), RawEquipped) && RawEquipped) ? RawEquipped->Num() : -1;
 				UE_LOG(LogMyBondageLife, Warning, TEXT("Outfit fetch diag: %s keys=[%s] equippedRaw=%d"), *Account, *FString::Join(Keys, TEXT(",")), RawCount);
