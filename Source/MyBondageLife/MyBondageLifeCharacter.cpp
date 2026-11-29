@@ -2917,7 +2917,15 @@ void AMyBondageLifeCharacter::ApplyBodyProportions()
 
 	// 供 AnimGraph 直接读取（避免在工作线程调用函数）。
 	SetVectorProperty(TEXT("BreastScale"), GetBodyBoneScale(TEXT("breast_l"), BreastIndex, WaistIndex, ThighIndex));
-	SetVectorProperty(TEXT("SpineScale"), GetBodyBoneScale(TEXT("spine_02"), BreastIndex, WaistIndex, ThighIndex));
+	const FVector SpineScaleValue = GetBodyBoneScale(TEXT("spine_02"), BreastIndex, WaistIndex, ThighIndex);
+	SetVectorProperty(TEXT("SpineScale"), SpineScaleValue);
+
+	// 反向补偿：SpineScale 的逐轴倒数（用于抵消父骨骼缩放，让子骨骼保持原大小）。
+	const FVector SpineScaleFixValue(
+		SpineScaleValue.X != 0.0f ? 1.0f / SpineScaleValue.X : 1.0f,
+		SpineScaleValue.Y != 0.0f ? 1.0f / SpineScaleValue.Y : 1.0f,
+		SpineScaleValue.Z != 0.0f ? 1.0f / SpineScaleValue.Z : 1.0f);
+	SetVectorProperty(TEXT("SpineScaleFix"), SpineScaleFixValue);
 	SetVectorProperty(TEXT("NeckScale"), GetBodyBoneScale(TEXT("neck_01"), BreastIndex, WaistIndex, ThighIndex));
 	SetVectorProperty(TEXT("ThighScale"), GetBodyBoneScale(TEXT("thigh_l"), BreastIndex, WaistIndex, ThighIndex));
 }
