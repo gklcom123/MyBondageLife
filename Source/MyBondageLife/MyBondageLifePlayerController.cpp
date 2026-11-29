@@ -6697,13 +6697,20 @@ void AMyBondageLifePlayerController::UpdateOutlineTrace()
 
 	FHitResult Hit;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(OutlineTrace), false, GetPawn());
-	// 用球体扫描代替细射线：远处也更容易命中交互物。
+	// 粗一点的球体扫描，10 米内更容易命中。
 	AActor* Target = GetWorld()->SweepSingleByChannel(Hit, Start, End, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(80.0f), Params) ? Hit.GetActor() : nullptr;
 
 	// 正在与家具交互（坐着/被家具附着）时不做描边检测。
 	AMyBondageLifeCharacter* MyCharacter = Cast<AMyBondageLifeCharacter>(GetPawn());
-	// 坐着 / 被家具（笼子等）附着时视为交互中：关闭检测并清掉已有描边。
-	const bool bInteracting = MyCharacter && (MyCharacter->IsSitting() || MyCharacter->GetAttachParentActor() != nullptr);
+	// 交互判定：坐着，或者角色正处于所瞄家具的包围盒内（被关在笼子里）。
+	bool bInteracting = MyCharacter && MyCharacter->IsSitting();
+	if (!bInteracting && MyCharacter && Target && Cast<AMyBondageLifeFurnitureBase>(Target))
+	{
+		FVector Origin, Extent;
+		Target->GetActorBounds(true, Origin, Extent);
+		bInteracting = FMath::Abs(MyCharacter->GetActorLocation().Z - Origin.Z) < Extent.Z
+			&& FVector::Dist2D(MyCharacter->GetActorLocation(), Origin) < FMath::Max(Extent.X, Extent.Y);
+	}
 	if (bInteracting)
 	{
 		if (OutlineTarget.IsValid() || OutlinePrevOverlays.Num() > 0) { ClearOutlineMarks(); }
