@@ -5788,7 +5788,7 @@ void AMyBondageLifePlayerController::HandleShopPurchaseFromProxy(UMyBondageLifeS
 					P->Button->SetColorAndOpacity(FLinearColor::White);
 				}
 			}
-		}), 5.0f, false);
+		}), 1.5f, false);
 	}
 }
 
