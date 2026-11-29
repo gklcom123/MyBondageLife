@@ -6482,7 +6482,7 @@ void AMyBondageLifePlayerController::UpdateBgmProximity()
 		return;
 	}
 
-	if (BgmPanel && WasInputKeyJustPressed(EKeys::Escape))
+	if (BgmPanel.IsValid() && WasInputKeyJustPressed(EKeys::Escape))
 	{
 		CloseBgmPanel();
 	}
@@ -6520,15 +6520,16 @@ void AMyBondageLifePlayerController::UpdateBgmProximity()
 	if (BgmHintWidget)
 	{
 		BgmHintWidget->SetHintText(CanChangeBgm() ? TEXT("\u6309[R]\u66F4\u6539\u623F\u95F4\u97F3\u4E50") : TEXT("\u65E0\u6CD5\u66F4\u6539BGM"));
-		BgmHintWidget->SetVisibility((Near && !BgmPanel) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		BgmHintWidget->SetVisibility((Near && !BgmPanel.IsValid()) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 }
 
 bool AMyBondageLifePlayerController::TryOpenBgmPanel()
 {
 	if (!MainHudWidget) { return false; }
+	if (!GetWorld() || !GetWorld()->IsGameWorld()) { return false; }
 	if (!NearBgmActor.IsValid()) { NearBgmActor = FindNearestBgmActor(); }
-	if (!NearBgmActor.IsValid() || BgmPanel) { return BgmPanel != nullptr; }
+	if (!NearBgmActor.IsValid() || BgmPanel.IsValid()) { return BgmPanel.IsValid(); }
 	if (!CanChangeBgm()) { return true; }
 
 	UClass* PanelClass = LoadClass<UMyBondageLifeBgmListWidget>(nullptr, TEXT("/Game/UI/WBP_BGMList.WBP_BGMList_C"));
@@ -6549,12 +6550,19 @@ bool AMyBondageLifePlayerController::TryOpenBgmPanel()
 	if (!PanelClass) { PanelClass = UMyBondageLifeBgmListWidget::StaticClass(); }
 
 	BgmPanel = CreateWidget<UMyBondageLifeBgmListWidget>(this, PanelClass);
-	if (!BgmPanel) { return false; }
+	if (!BgmPanel.IsValid()) { return false; }
 
-	BgmPanel->OnBgmChosen.AddUniqueDynamic(this, &AMyBondageLifePlayerController::HandleBgmChosen);
-	BgmPanel->AddToViewport(60);
-	BgmPanel->OpenForBgm(NearBgmActor->GetCurrentBgmId());
+	BgmPanel.Get()->ClearFlags(RF_Transactional);
+	BgmPanel.Get()->SetFlags(RF_Transient);
+	BgmPanel.Get()->OnBgmChosen.AddUniqueDynamic(this, &AMyBondageLifePlayerController::HandleBgmChosen);
+	BgmPanel.Get()->AddToViewport(60);
+	BgmPanel.Get()->OpenForBgm(NearBgmActor->GetCurrentBgmId());
 	SetGameplayInputBlocked(true);
+	SetMenuInputMode(true);
+	FInputModeUIOnly UiMode;
+	UiMode.SetWidgetToFocus(BgmPanel.Get()->TakeWidget());
+	UiMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	SetInputMode(UiMode);
 	return true;
 }
 
@@ -6616,10 +6624,11 @@ bool AMyBondageLifePlayerController::CanChangeBgm() const
 
 void AMyBondageLifePlayerController::CloseBgmPanel()
 {
-	if (BgmPanel)
+	if (BgmPanel.IsValid())
 	{
-		BgmPanel->RemoveFromParent();
+		BgmPanel.Get()->RemoveFromParent();
 		BgmPanel = nullptr;
 	}
+	SetMenuInputMode(false);
 	SetGameplayInputBlocked(false);
 }

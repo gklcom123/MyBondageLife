@@ -133,7 +133,7 @@ public:
 	bool CanChangeBgm() const;
 	void CloseBgmPanel();
 	TObjectPtr<class UMyBondageLifeSitHintWidget> BgmHintWidget;
-	TObjectPtr<class UMyBondageLifeBgmListWidget> BgmPanel;
+	TWeakObjectPtr<class UMyBondageLifeBgmListWidget> BgmPanel;
 	TWeakObjectPtr<class AMyBondageLifeRoomBgmActor> NearBgmActor;
 	TWeakObjectPtr<class UTextBlock> RoomBgmText;
 	FTimerHandle BgmProximityTimer;
