@@ -1282,7 +1282,17 @@ void AMyBondageLifeCharacter::ApplyBodyPartHiding()
 		}
 	}
 	TSet<FName> AllParts = RestraintHiddenParts;
-	for (const TPair<int32, TArray<FName>>& SlotEntry : OutfitHiddenPartsBySlot)
+	// 直接从当前穿着的衣物重建（不依赖 ApplyOutfits 的缓存），避免脱/穿后状态过期。
+	TMap<int32, TArray<FName>> SlotHidePartsNow;
+	for (const FName& OutfitId : OutfitItemIds)
+	{
+		if (const FMyBondageLifeOutfitItem* OutfitItem = FMyBondageLifeOutfitCatalog::Find(OutfitId))
+		{
+			TArray<FName>& Parts = SlotHidePartsNow.FindOrAdd(OutfitItem->Slot);
+			for (const FString& HidePart : OutfitItem->HideBodyParts) { Parts.AddUnique(FName(*HidePart)); }
+		}
+	}
+	for (const TPair<int32, TArray<FName>>& SlotEntry : SlotHidePartsNow)
 	{
 		bool bIgnore = false;
 		for (const FName& RestraintId : RestraintItemIds)

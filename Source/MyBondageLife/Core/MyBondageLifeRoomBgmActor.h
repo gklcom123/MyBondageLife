@@ -53,6 +53,8 @@ public:
 
 	UFUNCTION()
 	void OnRep_CurrentBgmId();
+	UFUNCTION()
+	void HandleBgmFinished();
 
 protected:
 	virtual void BeginPlay() override;

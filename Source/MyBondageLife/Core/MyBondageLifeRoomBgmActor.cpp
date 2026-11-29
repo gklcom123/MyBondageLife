@@ -122,3 +122,8 @@ void AMyBondageLifeRoomBgmActor::ApplyBgmLocally(int32 BgmId)
 	BgmAudio->SetSound(Cue);
 	BgmAudio->Play();
 }
+void AMyBondageLifeRoomBgmActor::HandleBgmFinished()
+{
+	// SoundCue 没有 Loop 节点时，用重新播放实现循环。
+	ApplyBgmLocally(CurrentBgmId);
+}
