@@ -97,6 +97,8 @@
 #include "Engine/Blueprint.h"
 #include "Components/PrimitiveComponent.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 
 
 namespace { static FString ApplyLibidoStutter(const FString& InText, float Libido); }
@@ -6696,6 +6698,21 @@ void AMyBondageLifePlayerController::UpdateOutlineTrace()
 	const bool bInteractable = Target && (Target->IsA(AMyBondageLifeFurnitureBase::StaticClass())
 		|| Target->IsA(AMyBondageLifeRoomBgmActor::StaticClass())
 		|| Target->GetClass()->GetName().Contains(TEXT("Seat")));
+
+	if (!OutlineMID)
+	{
+		if (UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Effects/M_Outline.M_Outline")))
+		{
+			OutlineMID = UMaterialInstanceDynamic::Create(BaseMat, this);
+		}
+	}
+	if (OutlineMID)
+	{
+		if (UCameraComponent* ViewCam = GetPawn() ? GetPawn()->FindComponentByClass<UCameraComponent>() : nullptr)
+		{
+			ViewCam->AddOrUpdateBlendable(OutlineMID, bInteractable ? 1.0f : 0.0f);
+		}
+	}
 
 	if (!bInteractable) { ClearOutlineMarks(); return; }
 	if (OutlineMarked.Num() > 0 && OutlineMarked[0].Get() && OutlineMarked[0]->GetOwner() == Target) { return; }

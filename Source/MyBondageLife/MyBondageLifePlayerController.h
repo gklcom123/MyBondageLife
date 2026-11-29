@@ -142,6 +142,7 @@ public:
 	FTimerHandle OutlineTimer;
 	TArray<TWeakObjectPtr<class UPrimitiveComponent>> OutlineMarked;
 	void UpdateOutlineTrace();
+	TObjectPtr<class UMaterialInstanceDynamic> OutlineMID;
 	void ClearOutlineMarks();
 
 	UFUNCTION(BlueprintCallable, Category = "Session")
