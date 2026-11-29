@@ -1339,7 +1339,12 @@ void AMyBondageLifeCharacter::ApplyBodyPartHiding()
 			continue;
 		}
 
-		OriginalBodyMaterials.Add(PartName, MeshComponent->GetMaterial(MaterialIndex));
+		// 只缓存"可见材质"：已经隐藏过的槽位不要用透明材质覆盖缓存，否则恢复后仍是透明。
+		UMaterialInterface* CurrentMaterial = MeshComponent->GetMaterial(MaterialIndex);
+		if (CurrentMaterial && CurrentMaterial != HiddenBodyMaterial)
+		{
+			OriginalBodyMaterials.Add(PartName, CurrentMaterial);
+		}
 		MeshComponent->SetMaterial(MaterialIndex, HiddenBodyMaterial);
 
 		UE_LOG(LogMyBondageLife, Verbose, TEXT("Hide: %s -> material %d"), *PartName.ToString(), MaterialIndex);
@@ -1384,11 +1389,11 @@ void AMyBondageLifeCharacter::ApplyBodyPartHiding()
 					}
 					if (bHideSlot)
 					{
-						OutfitMesh->SetMaterial(MatIndex, HiddenBodyMaterial.Get());
-						// 记录被隐藏前的可见材质（含染色），供袜子->鞋子复制使用。
-						if (BaseMats && BaseMats->IsValidIndex(MatIndex) && OutfitMesh->GetMaterial(MatIndex) != HiddenBodyMaterial.Get())
+						// 先记录可见材质再替换，避免把透明材质写进基础材质缓存。
+						UMaterialInterface* VisibleMaterial = OutfitMesh->GetMaterial(MatIndex);
+						if (BaseMats && BaseMats->IsValidIndex(MatIndex) && VisibleMaterial && VisibleMaterial != HiddenBodyMaterial.Get())
 						{
-							(*BaseMats)[MatIndex] = OutfitMesh->GetMaterial(MatIndex);
+							(*BaseMats)[MatIndex] = VisibleMaterial;
 						}
 						OutfitMesh->SetMaterial(MatIndex, HiddenBodyMaterial.Get());
 					}
