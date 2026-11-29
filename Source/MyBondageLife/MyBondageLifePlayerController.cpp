@@ -6728,7 +6728,12 @@ void AMyBondageLifePlayerController::UpdateOutlineTrace()
 			}
 		}
 
-		const FVector Delta = Candidate->GetActorLocation() - PawnLocation;
+		// 用网格包围盒中心而不是 Actor 原点，避免蓝图枢轴偏离模型导致距离/角度误判。
+		FVector RefPoint = Candidate->GetActorLocation();
+		TArray<UStaticMeshComponent*> MeshComps;
+		Candidate->GetComponents<UStaticMeshComponent>(MeshComps);
+		if (MeshComps.Num() > 0 && MeshComps[0]) { RefPoint = MeshComps[0]->Bounds.Origin; }
+		const FVector Delta = RefPoint - PawnLocation;
 		const float Distance = Delta.Size();
 		if (Distance > MaxDistance || Distance < 1.0f) { continue; }
 		if (FVector::DotProduct(PawnForward, Delta / Distance) < CosHalfAngle) { continue; }
