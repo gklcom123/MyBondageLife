@@ -99,7 +99,8 @@
 #include "Components/PrimitiveComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInterface.h"
+
 #include "Components/StaticMeshComponent.h"
 #include "Components/MeshComponent.h"
 
@@ -6680,66 +6681,87 @@ void AMyBondageLifePlayerController::ClearOutlineMarks()
 		}
 	}
 	OutlinePrevOverlays.Reset();
-	OutlineTarget = nullptr;
+	OutlineTargets.Reset();
 }
 
 void AMyBondageLifePlayerController::UpdateOutlineTrace()
 {
 	if (!IsLocalPlayerController() || !GetPawn() || !GetWorld()) { return; }
 
-	FVector Start = GetPawn()->GetActorLocation();
-	FVector End = Start;
-	if (APlayerCameraManager* Cam = PlayerCameraManager)
-	{
-		Start = Cam->GetCameraLocation();
-		End = Start + Cam->GetCameraRotation().Vector() * 1000.0f;
-	}
-
-	FHitResult Hit;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(OutlineTrace), false, GetPawn());
-	// 粗一点的球体扫描，10 米内更容易命中。
-	AActor* Target = GetWorld()->SweepSingleByChannel(Hit, Start, End, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(80.0f), Params) ? Hit.GetActor() : nullptr;
-
-	// 正在与家具交互（坐着/被家具附着）时不做描边检测。
 	AMyBondageLifeCharacter* MyCharacter = Cast<AMyBondageLifeCharacter>(GetPawn());
-	// 交互判定：坐着，或者角色正处于所瞄家具的包围盒内（被关在笼子里）。
-	bool bInteracting = MyCharacter && MyCharacter->IsSitting();
-	if (!bInteracting && MyCharacter && Target && Cast<AMyBondageLifeFurnitureBase>(Target))
-	{
-		FVector Origin, Extent;
-		Target->GetActorBounds(true, Origin, Extent);
-		bInteracting = FMath::Abs(MyCharacter->GetActorLocation().Z - Origin.Z) < Extent.Z
-			&& FVector::Dist2D(MyCharacter->GetActorLocation(), Origin) < FMath::Max(Extent.X, Extent.Y);
-	}
-	if (bInteracting)
-	{
-		if (OutlineTarget.IsValid() || OutlinePrevOverlays.Num() > 0) { ClearOutlineMarks(); }
-		return;
-	}
-	const bool bInteractable = !bInteracting && Target && (Target->IsA(AMyBondageLifeFurnitureBase::StaticClass())
-		|| Target->IsA(AMyBondageLifeRoomBgmActor::StaticClass())
-		|| Target->GetClass()->FindPropertyByName(TEXT("SitOffset")) != nullptr);
+	const FVector PawnLocation = GetPawn()->GetActorLocation();
+	// 用摄像机朝向判断 90° 锥角（不是角色身体朝向）。
+	const FVector PawnForward = PlayerCameraManager
+		? PlayerCameraManager->GetCameraRotation().Vector()
+		: GetPawn()->GetActorForwardVector();
 
-	if (!bInteractable)
+	// 交互中（坐着/被关在任何家具包围盒内）不描边。
+	if (MyCharacter && MyCharacter->IsSitting())
 	{
-		if (OutlineTarget.IsValid() || OutlinePrevOverlays.Num() > 0) { ClearOutlineMarks(); }
+		if (OutlineTargets.Num() > 0 || OutlinePrevOverlays.Num() > 0) { ClearOutlineMarks(); }
 		return;
 	}
-	if (OutlineTarget.Get() == Target) { return; }
+
+	constexpr float MaxDistance = 1000.0f;
+	constexpr float CosHalfAngle = 0.70710678f; // 90° 锥角（左右各 45°）
+
+	TArray<AActor*> Targets;
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		AActor* Candidate = *It;
+		if (!Candidate) { continue; }
+
+		const bool bInteractable = Candidate->IsA(AMyBondageLifeFurnitureBase::StaticClass())
+			|| Candidate->IsA(AMyBondageLifeRoomBgmActor::StaticClass())
+			|| Candidate->GetClass()->FindPropertyByName(TEXT("SitOffset")) != nullptr;
+		if (!bInteractable) { continue; }
+
+		// 被关在笼子等家具内部：判定为交互中。
+		if (Candidate->IsA(AMyBondageLifeFurnitureBase::StaticClass()))
+		{
+			FVector Origin, Extent;
+			Candidate->GetActorBounds(true, Origin, Extent);
+			if (FMath::Abs(PawnLocation.Z - Origin.Z) < Extent.Z
+				&& FVector::Dist2D(PawnLocation, Origin) < FMath::Max(Extent.X, Extent.Y))
+			{
+				if (OutlineTargets.Num() > 0 || OutlinePrevOverlays.Num() > 0) { ClearOutlineMarks(); }
+				return;
+			}
+		}
+
+		const FVector Delta = Candidate->GetActorLocation() - PawnLocation;
+		const float Distance = Delta.Size();
+		if (Distance > MaxDistance || Distance < 1.0f) { continue; }
+		if (FVector::DotProduct(PawnForward, Delta / Distance) < CosHalfAngle) { continue; }
+		Targets.Add(Candidate);
+	}
+
+	bool bSame = Targets.Num() == OutlineTargets.Num();
+	if (bSame)
+	{
+		for (int32 Index = 0; Index < Targets.Num(); ++Index)
+		{
+			if (OutlineTargets[Index].Get() != Targets[Index]) { bSame = false; break; }
+		}
+	}
+	if (bSame) { return; }
 
 	ClearOutlineMarks();
 
 	UMaterialInterface* Overlay = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Effects/M_OutlineLight_Inst.M_OutlineLight_Inst"));
 	if (!Overlay) { return; }
 
-	TArray<UPrimitiveComponent*> Comps;
-	Target->GetComponents<UPrimitiveComponent>(Comps);
-	for (UPrimitiveComponent* Comp : Comps)
+	for (AActor* Actor : Targets)
 	{
-		UMeshComponent* MeshComp = Cast<UMeshComponent>(Comp);
-		if (!MeshComp || !MeshComp->IsA<UStaticMeshComponent>()) { continue; }
-		OutlinePrevOverlays.Emplace(MeshComp, MeshComp->GetOverlayMaterial());
-		MeshComp->SetOverlayMaterial(Overlay);
+		TArray<UPrimitiveComponent*> Comps;
+		Actor->GetComponents<UPrimitiveComponent>(Comps);
+		for (UPrimitiveComponent* Comp : Comps)
+		{
+			UMeshComponent* MeshComp = Cast<UMeshComponent>(Comp);
+			if (!MeshComp || !MeshComp->IsA<UStaticMeshComponent>()) { continue; }
+			OutlinePrevOverlays.Emplace(MeshComp, MeshComp->GetOverlayMaterial());
+			MeshComp->SetOverlayMaterial(Overlay);
+		}
+		OutlineTargets.Add(Actor);
 	}
-	OutlineTarget = Target;
 }

@@ -141,7 +141,7 @@ public:
 	bool bBgmInitDone = false;
 	FTimerHandle OutlineTimer;
 	TArray<TPair<TWeakObjectPtr<class UMeshComponent>, TObjectPtr<class UMaterialInterface>>> OutlinePrevOverlays;
-	TWeakObjectPtr<class AActor> OutlineTarget;
+	TArray<TWeakObjectPtr<class AActor>> OutlineTargets;
 	void UpdateOutlineTrace();
 	TObjectPtr<class UMaterialInstanceDynamic> OutlineMID;
 	void ClearOutlineMarks();
