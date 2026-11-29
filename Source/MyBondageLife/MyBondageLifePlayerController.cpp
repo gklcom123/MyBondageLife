@@ -6624,8 +6624,8 @@ bool AMyBondageLifePlayerController::CanChangeBgm() const
 	if (!Account || !Session) { return false; }
 
 	const FString Me = Account->GetAccountName();
-	UE_LOG(LogMyBondageLife, Log, TEXT("BGM perm: me=%s uid=%s host=%s admins=[%s]"), *Me, *Account->GetOwnUid(), *Host, *Session->GetRoomAdminsCsv());
 	const FString Host = Session->GetRoomHostAccount();
+	UE_LOG(LogMyBondageLife, Log, TEXT("BGM perm: me=%s uid=%s host=%s admins=[%s]"), *Me, *Account->GetOwnUid(), *Host, *Session->GetRoomAdminsCsv());
 	if (!Host.IsEmpty() && Me.Equals(Host, ESearchCase::IgnoreCase)) { return true; }
 
 	TArray<FString> Admins;
