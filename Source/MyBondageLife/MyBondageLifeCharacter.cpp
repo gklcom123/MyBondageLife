@@ -1249,25 +1249,27 @@ void AMyBondageLifeCharacter::ApplyBodyPartHiding()
 	}
 
 	// 先恢复所有已替换的槽位，再按当前生效的集合重新隐藏。
-	// 彻底重绘：不依赖缓存，按"皮肤材质 > 网格资产默认材质"把每一个槽位恢复成可见材质。
-	const TArray<FName> BodySlotNames = MeshComponent->GetMaterialSlotNames();
+	// 彻底重绘：按"网格资产材质顺序"逐个槽位恢复（GetMaterialSlotNames 的顺序不一定等于材质索引）。
 	const USkeletalMesh* BodyAsset = MeshComponent->GetSkeletalMeshAsset();
-	const TArray<FSkeletalMaterial>* AssetMaterials = BodyAsset ? &BodyAsset->GetMaterials() : nullptr;
-	for (int32 SlotIndex = 0; SlotIndex < BodySlotNames.Num(); ++SlotIndex)
+	if (BodyAsset)
 	{
-		const FName SlotName = BodySlotNames[SlotIndex];
-		UMaterialInterface* Visible = nullptr;
-		if (const TObjectPtr<UMaterialInstanceDynamic>* SkinMaterial = SkinBodyMaterials.Find(SlotName))
+		const TArray<FSkeletalMaterial>& AssetMaterials = BodyAsset->GetMaterials();
+		for (int32 MaterialIndex = 0; MaterialIndex < AssetMaterials.Num(); ++MaterialIndex)
 		{
-			Visible = *SkinMaterial;
-		}
-		else if (AssetMaterials && AssetMaterials->IsValidIndex(SlotIndex))
-		{
-			Visible = (*AssetMaterials)[SlotIndex].MaterialInterface;
-		}
-		if (Visible && Visible != HiddenBodyMaterial)
-		{
-			MeshComponent->SetMaterial(SlotIndex, Visible);
+			const FName SlotName = AssetMaterials[MaterialIndex].MaterialSlotName;
+			UMaterialInterface* Visible = nullptr;
+			if (const TObjectPtr<UMaterialInstanceDynamic>* SkinMaterial = SkinBodyMaterials.Find(SlotName))
+			{
+				Visible = *SkinMaterial;
+			}
+			else
+			{
+				Visible = AssetMaterials[MaterialIndex].MaterialInterface;
+			}
+			if (Visible && Visible != HiddenBodyMaterial)
+			{
+				MeshComponent->SetMaterial(MaterialIndex, Visible);
+			}
 		}
 	}
 	OriginalBodyMaterials.Reset();
