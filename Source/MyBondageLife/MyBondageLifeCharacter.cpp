@@ -1256,6 +1256,8 @@ void AMyBondageLifeCharacter::ApplyBodyPartHiding()
 		const TArray<FSkeletalMaterial>& AssetMaterials = BodyAsset->GetMaterials();
 		for (int32 MaterialIndex = 0; MaterialIndex < AssetMaterials.Num(); ++MaterialIndex)
 		{
+			// 只还原"当前仍是透明材质"的槽位，避免把肤色/染色等运行时材质覆盖掉。
+			if (MeshComponent->GetMaterial(MaterialIndex) != HiddenBodyMaterial) { continue; }
 			const FName SlotName = AssetMaterials[MaterialIndex].MaterialSlotName;
 			UMaterialInterface* Visible = nullptr;
 			if (const TObjectPtr<UMaterialInstanceDynamic>* SkinMaterial = SkinBodyMaterials.Find(SlotName))
