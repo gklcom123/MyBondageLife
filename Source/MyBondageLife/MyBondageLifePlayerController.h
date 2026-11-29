@@ -139,6 +139,10 @@ public:
 	TWeakObjectPtr<class UTextBlock> RoomBgmText;
 	FTimerHandle BgmProximityTimer;
 	bool bBgmInitDone = false;
+	FTimerHandle OutlineTimer;
+	TArray<TWeakObjectPtr<class UPrimitiveComponent>> OutlineMarked;
+	void UpdateOutlineTrace();
+	void ClearOutlineMarks();
 
 	UFUNCTION(BlueprintCallable, Category = "Session")
 	void HideHostInfo();

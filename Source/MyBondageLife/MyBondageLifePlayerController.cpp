@@ -94,7 +94,9 @@
 
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Engine/Blueprint.h"
+#include "Engine/Blueprint.h"
+#include "Components/PrimitiveComponent.h"
+#include "Camera/PlayerCameraManager.h"
 
 
 namespace { static FString ApplyLibidoStutter(const FString& InText, float Libido); }
@@ -1900,6 +1902,7 @@ void AMyBondageLifePlayerController::SetupInputComponent()
 	{
 		SeatWorld->GetTimerManager().SetTimer(SeatProximityTimer, this,
 			&AMyBondageLifePlayerController::UpdateSeatProximity, 0.25f, true);
+	GetWorld()->GetTimerManager().SetTimer(OutlineTimer, FTimerDelegate::CreateUObject(this, &AMyBondageLifePlayerController::UpdateOutlineTrace), 0.2f, true);
 	GetWorld()->GetTimerManager().SetTimer(BgmProximityTimer, FTimerDelegate::CreateUObject(this, &AMyBondageLifePlayerController::UpdateBgmProximity), 0.25f, true);
 
 		// 拘束染色：低频重申，保证远端一定拿到最新颜色
@@ -6658,5 +6661,53 @@ void AMyBondageLifePlayerController::ServerSetRoomBgm_Implementation(int32 BgmId
 		const int32 Clamped = FMyBondageLifeBgmCatalog::ClampId(BgmId);
 		Actor->CurrentBgmId = Clamped;
 		Actor->MulticastSetBgm(Clamped);
+	}
+}
+
+void AMyBondageLifePlayerController::ClearOutlineMarks()
+{
+	for (const TWeakObjectPtr<UPrimitiveComponent>& Weak : OutlineMarked)
+	{
+		if (UPrimitiveComponent* Comp = Weak.Get())
+		{
+			Comp->SetRenderCustomDepth(false);
+			Comp->SetCustomDepthStencilValue(0);
+		}
+	}
+	OutlineMarked.Reset();
+}
+
+void AMyBondageLifePlayerController::UpdateOutlineTrace()
+{
+	if (!IsLocalPlayerController() || !GetPawn() || !GetWorld()) { return; }
+
+	FVector Start = GetPawn()->GetActorLocation();
+	FVector End = Start;
+	if (APlayerCameraManager* Cam = PlayerCameraManager)
+	{
+		Start = Cam->GetCameraLocation();
+		End = Start + Cam->GetCameraRotation().Vector() * 800.0f;
+	}
+
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(OutlineTrace), false, GetPawn());
+	AActor* Target = GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params) ? Hit.GetActor() : nullptr;
+
+	const bool bInteractable = Target && (Target->IsA(AMyBondageLifeFurnitureBase::StaticClass())
+		|| Target->IsA(AMyBondageLifeRoomBgmActor::StaticClass())
+		|| Target->GetClass()->GetName().Contains(TEXT("Seat")));
+
+	if (!bInteractable) { ClearOutlineMarks(); return; }
+	if (OutlineMarked.Num() > 0 && OutlineMarked[0].Get() && OutlineMarked[0]->GetOwner() == Target) { return; }
+
+	ClearOutlineMarks();
+	TArray<UPrimitiveComponent*> Comps;
+	Target->GetComponents<UPrimitiveComponent>(Comps);
+	for (UPrimitiveComponent* Comp : Comps)
+	{
+		if (!Comp) { continue; }
+		Comp->SetRenderCustomDepth(true);
+		Comp->SetCustomDepthStencilValue(1);
+		OutlineMarked.Add(Comp);
 	}
 }
