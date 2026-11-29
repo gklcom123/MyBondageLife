@@ -94,8 +94,7 @@
 
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Engine/Blueprint.h"
-
+#include "Engine/Blueprint.h"
 #include "Components/PrimitiveComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -1905,6 +1904,7 @@ void AMyBondageLifePlayerController::SetupInputComponent()
 	{
 		SeatWorld->GetTimerManager().SetTimer(SeatProximityTimer, this,
 			&AMyBondageLifePlayerController::UpdateSeatProximity, 0.25f, true);
+	GetWorld()->GetTimerManager().SetTimer(OutlineTimer, FTimerDelegate::CreateUObject(this, &AMyBondageLifePlayerController::UpdateOutlineTrace), 0.2f, true);
 	GetWorld()->GetTimerManager().SetTimer(BgmProximityTimer, FTimerDelegate::CreateUObject(this, &AMyBondageLifePlayerController::UpdateBgmProximity), 0.25f, true);
 
 		// 拘束染色：低频重申，保证远端一定拿到最新颜色
@@ -6706,6 +6706,12 @@ void AMyBondageLifePlayerController::UpdateOutlineTrace()
 			OutlineMID = UMaterialInstanceDynamic::Create(BaseMat, this);
 		}
 	}
+	if (OutlineMID)
+	{
+		if (UCameraComponent* ViewCam = GetPawn() ? GetPawn()->FindComponentByClass<UCameraComponent>() : nullptr)
+		{
+			ViewCam->AddOrUpdateBlendable(OutlineMID, 0.0f);
+		}
 	}
 
 	if (!bInteractable) { ClearOutlineMarks(); return; }
