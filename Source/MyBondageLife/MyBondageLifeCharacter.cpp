@@ -1396,6 +1396,16 @@ void AMyBondageLifeCharacter::ApplyOutfits()
 	OutfitComponents.Reset();
 	OutfitComponentHideParts.Reset();
 
+	// 已穿戴拘束的 IgnoreOutfitHide：这些衣物槽不隐藏身体。
+	TSet<int32> IgnoredOutfitHideSlots;
+	for (const FName& RestraintId : RestraintItemIds)
+	{
+		if (const FMyBondageLifeRestraintItem* RestraintItem = FMyBondageLifeRestraintCatalog::Find(RestraintId))
+		{
+			for (const uint8 SlotValue : RestraintItem->IgnoreOutfitHideSlots) { IgnoredOutfitHideSlots.Add(SlotValue); }
+		}
+	}
+
 	for (int32 Index = 0; Index < OutfitItemIds.Num(); ++Index)
 	{
 		const FMyBondageLifeOutfitItem* Item = FMyBondageLifeOutfitCatalog::Find(OutfitItemIds[Index]);
@@ -1420,9 +1430,12 @@ void AMyBondageLifeCharacter::ApplyOutfits()
 
 		FeetOffset += Item->FeetOffset;
 
-		for (const FString& HidePart : Item->HideBodyParts)
+		if (!IgnoredOutfitHideSlots.Contains(Index))
 		{
-			OutfitHiddenParts.Add(FName(*HidePart));
+			for (const FString& HidePart : Item->HideBodyParts)
+			{
+				OutfitHiddenParts.Add(FName(*HidePart));
+			}
 		}
 
 		USkeletalMeshComponent* Component = NewObject<USkeletalMeshComponent>(this);

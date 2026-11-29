@@ -267,6 +267,29 @@ void FMyBondageLifeRestraintCatalog::Refresh()
 		Item.bIsBlind = ReadBool(RowStruct, RowData, { TEXT("IsBlind"), TEXT("IsBlind?") });
 		Item.BlindLevel = FMath::Clamp(ReadInt(RowStruct, RowData, { TEXT("BlindLevel"), TEXT("BlindLevel?") }), 0, 3);
 		ReadStringArray(RowStruct, RowData, { TEXT("HideBodyPart"), TEXT("HideBodyPart?") }, Item.HideBodyParts);
+
+	// IgnoreOutfitHide：枚举数组（Enum_OutfitSlot），按字节读取。
+	for (TFieldIterator<FArrayProperty> It(RowStruct); It; ++It)
+	{
+		if (!It->GetName().Contains(TEXT("IgnoreOutfitHide"), ESearchCase::IgnoreCase)) { continue; }
+		FScriptArrayHelper Helper(*It, It->ContainerPtrToValuePtr<void>(RowData));
+		const FProperty* Inner = It->Inner;
+		for (int32 ElemIndex = 0; ElemIndex < Helper.Num(); ++ElemIndex)
+		{
+			const uint8* ElemPtr = Helper.GetRawPtr(ElemIndex);
+			if (const FByteProperty* ByteProp = CastField<FByteProperty>(Inner))
+			{
+				Item.IgnoreOutfitHideSlots.Add(ByteProp->GetPropertyValue(ElemPtr));
+			}
+			else if (const FEnumProperty* EnumProp = CastField<FEnumProperty>(Inner))
+			{
+				if (const FNumericProperty* NumProp = CastField<FNumericProperty>(EnumProp->GetUnderlyingProperty()))
+				{
+					Item.IgnoreOutfitHideSlots.Add(static_cast<uint8>(NumProp->GetUnsignedIntPropertyValue(ElemPtr)));
+				}
+			}
+		}
+	}
 		Item.bRestraintLeg = ReadBool(RowStruct, RowData, { TEXT("RestranitLeg"), TEXT("RestraintLeg"), TEXT("RestranitLeg?"), TEXT("RestraintLeg?") });
 		Item.LegBoundType = ReadInt(RowStruct, RowData, { TEXT("LegBoundType") });
 		Item.bCantMove = ReadBool(RowStruct, RowData, { TEXT("CantMove"), TEXT("CantMove?") });
