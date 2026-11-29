@@ -6702,8 +6702,8 @@ void AMyBondageLifePlayerController::UpdateOutlineTrace()
 		return;
 	}
 
-	constexpr float MaxDistance = 1000.0f;
-	constexpr float CosHalfAngle = 0.70710678f; // 90° 锥角（左右各 45°）
+	constexpr float MaxDistance = 400.0f;
+	constexpr float CosHalfAngle = 0.81915204f; // 70° 锥角（左右各 35°）
 
 	TArray<AActor*> Targets;
 	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
