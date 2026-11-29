@@ -2748,9 +2748,7 @@ void UMyBondageLifeWardrobeWidget::RefreshOutfitSlots()
 		: nullptr)
 	{
 		const TMap<int32, FString> Equipped = bFriendMode
-			? (Account->GetOutfitsForAccount(FriendAccount).Num() > 0
-				? Account->GetOutfitsForAccount(FriendAccount)
-				: Account->GetViewedOutfits())
+			? Account->GetOutfitsForAccount(FriendAccount)
 			: Account->GetEquippedOutfits();
 
 		// 空数据不要清空面板：好友数据可能还没拉回来，自己的数据也可能是一次空回包。
