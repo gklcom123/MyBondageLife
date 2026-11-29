@@ -295,6 +295,7 @@ struct FMyBondageLifeUserProfile
 	int32 WaistIndex = 1;
 	int32 ThighIndex = 1;
 	int32 SkinColorIndex = 1;
+	int32 LastBgmId = 1;
 
 	int32 SkinId = 1;
 
@@ -493,6 +494,8 @@ public:
 	void RequestUpdateBodyProportions(int32 NewBreast, int32 NewWaist, int32 NewThigh);
 
 	int32 GetSkinColorIndex() const { return SkinColorIndex; }
+	int32 GetLastBgmId() const { return LastBgmId; }
+	void RequestUpdateRoomBgm(int32 NewBgmId);
 	void RequestUpdateSkinColor(int32 NewSkinColorIndex);
 
 	/** PATCH /users/me - persists a new hair style and applies it locally. */
@@ -999,6 +1002,7 @@ private:
 	int32 WaistIndex = 1;
 	int32 ThighIndex = 1;
 	int32 SkinColorIndex = 1;
+	int32 LastBgmId = 1;
 
 	int32 SkinId = 1;
 

@@ -126,6 +126,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Session")
 	void ShowHostInfo();
 
+	UFUNCTION() void HandleBgmChosen(int32 BgmId);
+	void UpdateBgmProximity();
+	bool TryOpenBgmPanel();
+	TObjectPtr<class UMyBondageLifeBgmListWidget> BgmPanel;
+	TWeakObjectPtr<class AMyBondageLifeRoomBgmActor> NearBgmActor;
+	TWeakObjectPtr<class UTextBlock> RoomBgmText;
+	FTimerHandle BgmProximityTimer;
+
 	UFUNCTION(BlueprintCallable, Category = "Session")
 	void HideHostInfo();
 

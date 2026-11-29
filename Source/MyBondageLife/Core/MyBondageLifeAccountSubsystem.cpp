@@ -289,6 +289,12 @@ bool UMyBondageLifeAccountSubsystem::ApplyAuthPayload(const TSharedPtr<FJsonObje
 			WaistIndex = FMath::Clamp(static_cast<int32>(WaistValue), 0, 2);
 		}
 		double SkinColorValue = 1.0;
+		double BgmValue = 1.0;
+		if ((*UserObject)->TryGetNumberField(TEXT("lastBgmId"), BgmValue))
+		{
+			LastBgmId = FMath::Clamp(static_cast<int32>(BgmValue), 1, 9999);
+		}
+
 		if ((*UserObject)->TryGetNumberField(TEXT("skinColorIndex"), SkinColorValue))
 		{
 			SkinColorIndex = FMath::Clamp(static_cast<int32>(SkinColorValue), 1, 64);
@@ -3775,5 +3781,26 @@ void UMyBondageLifeAccountSubsystem::RequestUpdateSkinColor(int32 NewSkinColorIn
 			}
 			Self->SkinColorIndex = Clamped;
 			UE_LOG(LogMyBondageLife, Log, TEXT("SkinColor: stored index %d."), Clamped);
+		});
+}
+
+void UMyBondageLifeAccountSubsystem::RequestUpdateRoomBgm(int32 NewBgmId)
+{
+	const int32 Clamped = FMath::Clamp(NewBgmId, 1, 9999);
+	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetNumberField(TEXT("bgmId"), Clamped);
+
+	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	SendFriendApiRequest(TEXT("PATCH"), TEXT("/users/me/room-bgm"), Body,
+		[WeakThis, Clamped](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		{
+			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
+			if (!Self) { return; }
+			if (!bOk)
+			{
+				UE_LOG(LogMyBondageLife, Warning, TEXT("BGM: preference save failed (%d)."), StatusCode);
+				return;
+			}
+			Self->LastBgmId = Clamped;
 		});
 }

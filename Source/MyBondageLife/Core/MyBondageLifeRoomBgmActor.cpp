@@ -7,6 +7,8 @@
 #include "Core/MyBondageLifeBgmCatalog.h"
 #include "Net/UnrealNetwork.h"
 #include "Sound/SoundCue.h"
+#include "Core/MyBondageLifeAccountSubsystem.h"
+#include "Engine/GameInstance.h"
 
 AMyBondageLifeRoomBgmActor::AMyBondageLifeRoomBgmActor()
 {
