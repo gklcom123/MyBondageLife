@@ -72,7 +72,7 @@ void UMyBondageLifeBgmButtonWidget::Setup(int32 InBgmId, const FString& InName, 
 	BgmId = InBgmId;
 	BgmName = InName;
 	if (NameText) { NameText->SetText(FText::FromString(BgmName)); }
-	if (ConfirmButton) { ConfirmButton->SetIsEnabled(!bPlaying); }
+	if (ConfirmButton) { ConfirmButton->SetIsEnabled(!bIsCurrent); }
 }
 
 void UMyBondageLifeBgmButtonWidget::HandleConfirmClicked()
