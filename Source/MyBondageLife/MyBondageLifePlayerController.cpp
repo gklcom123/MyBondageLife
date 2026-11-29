@@ -6711,16 +6711,13 @@ void AMyBondageLifePlayerController::UpdateOutlineTrace()
 		AActor* Candidate = *It;
 		if (!Candidate) { continue; }
 
-		const FString ClassName = Candidate->GetClass()->GetName();
-		const bool bInteractable = Candidate->IsA(AMyBondageLifeFurnitureBase::StaticClass())
-			|| Candidate->IsA(AMyBondageLifeRoomBgmActor::StaticClass())
-			|| Candidate->GetClass()->FindPropertyByName(TEXT("SitOffset")) != nullptr
-			|| ClassName.Contains(TEXT("Furniture"), ESearchCase::IgnoreCase);
+		// 统一按 Actor Tag 识别可交互物。
+		const bool bInteractable = Candidate->ActorHasTag(TEXT("Interactable"));
 		if (!bInteractable) { continue; }
 
 		// 被关在笼子等家具内部：判定为交互中。
-		if (Candidate->IsA(AMyBondageLifeFurnitureBase::StaticClass()))
 		{
+			// 任何可交互家具的包围盒包含玩家，都视为交互中（被关在笼子里）。
 			FVector Origin, Extent;
 			Candidate->GetActorBounds(true, Origin, Extent);
 			if (FMath::Abs(PawnLocation.Z - Origin.Z) < Extent.Z
