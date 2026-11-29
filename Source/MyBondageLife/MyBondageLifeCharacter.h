@@ -697,6 +697,8 @@ protected:
 	/** 拘束与衣物各自要求隐藏的身体部位（并集生效）。 */
 	TSet<FName> RestraintHiddenParts;
 	TSet<FName> OutfitHiddenParts;
+	/** 每个衣物槽位自己声明的 HideBodyParts（未考虑拘束的 IgnoreOutfitHide）。 */
+	TMap<int32, TArray<FName>> OutfitHiddenPartsBySlot;
 
 	/** 衣物 FeetOffset 合计，用于抬高胶囊。 */
 	float OutfitFeetOffset = 0.0f;

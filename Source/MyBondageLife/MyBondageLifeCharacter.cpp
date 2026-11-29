@@ -1272,8 +1272,29 @@ void AMyBondageLifeCharacter::ApplyBodyPartHiding()
 		return;
 	}
 
+	// 按槽位计算：穿了带 IgnoreOutfitHide 的拘束时，忽略对应衣物槽的 HideBodyParts。
+	TSet<FName> IgnoredSlots;
+	for (const FName& RestraintId : RestraintItemIds)
+	{
+		if (const FMyBondageLifeRestraintItem* RestraintItem = FMyBondageLifeRestraintCatalog::Find(RestraintId))
+		{
+			for (const uint8 SlotValue : RestraintItem->IgnoreOutfitHideSlots) { IgnoredSlots.Add(static_cast<FName>(*FString::FromInt(SlotValue))); }
+		}
+	}
 	TSet<FName> AllParts = RestraintHiddenParts;
-	AllParts.Append(OutfitHiddenParts);
+	for (const TPair<int32, TArray<FName>>& SlotEntry : OutfitHiddenPartsBySlot)
+	{
+		bool bIgnore = false;
+		for (const FName& RestraintId : RestraintItemIds)
+		{
+			if (const FMyBondageLifeRestraintItem* RestraintItem = FMyBondageLifeRestraintCatalog::Find(RestraintId))
+			{
+				if (RestraintItem->IgnoreOutfitHideSlots.Contains(static_cast<uint8>(SlotEntry.Key))) { bIgnore = true; break; }
+			}
+		}
+		if (bIgnore) { continue; }
+		for (const FName& Part : SlotEntry.Value) { AllParts.Add(Part); }
+	}
 
 	for (const FName& PartName : AllParts)
 	{
@@ -1392,6 +1413,7 @@ void AMyBondageLifeCharacter::ApplyOutfits()
 
 	float FeetOffset = 0.0f;
 	OutfitHiddenParts.Reset();
+	OutfitHiddenPartsBySlot.Reset();
 	OutfitBaseMaterials.Reset();
 	OutfitComponents.Reset();
 	OutfitComponentHideParts.Reset();
@@ -1405,6 +1427,7 @@ void AMyBondageLifeCharacter::ApplyOutfits()
 			for (const uint8 SlotValue : RestraintItem->IgnoreOutfitHideSlots) { IgnoredOutfitHideSlots.Add(SlotValue); }
 		}
 	}
+	UE_LOG(LogMyBondageLife, Log, TEXT("Restraint: IgnoreOutfitHide slots=%d"), IgnoredOutfitHideSlots.Num());
 
 	for (int32 Index = 0; Index < OutfitItemIds.Num(); ++Index)
 	{
@@ -1430,12 +1453,12 @@ void AMyBondageLifeCharacter::ApplyOutfits()
 
 		FeetOffset += Item->FeetOffset;
 
+		TArray<FName> SlotHideParts;
+		for (const FString& HidePart : Item->HideBodyParts) { SlotHideParts.Add(FName(*HidePart)); }
+		OutfitHiddenPartsBySlot.Add(Index, SlotHideParts);
 		if (!IgnoredOutfitHideSlots.Contains(Index))
 		{
-			for (const FString& HidePart : Item->HideBodyParts)
-			{
-				OutfitHiddenParts.Add(FName(*HidePart));
-			}
+			for (const FName& HidePart : SlotHideParts) { OutfitHiddenParts.Add(HidePart); }
 		}
 
 		USkeletalMeshComponent* Component = NewObject<USkeletalMeshComponent>(this);
