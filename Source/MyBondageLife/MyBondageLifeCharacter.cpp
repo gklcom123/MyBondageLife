@@ -1281,14 +1281,6 @@ void AMyBondageLifeCharacter::ApplyBodyPartHiding()
 	}
 
 	// 按槽位计算：穿了带 IgnoreOutfitHide 的拘束时，忽略对应衣物槽的 HideBodyParts。
-	TSet<FName> IgnoredSlots;
-	for (const FName& RestraintId : RestraintItemIds)
-	{
-		if (const FMyBondageLifeRestraintItem* RestraintItem = FMyBondageLifeRestraintCatalog::Find(RestraintId))
-		{
-			for (const uint8 SlotValue : RestraintItem->IgnoreOutfitHideSlots) { IgnoredSlots.Add(static_cast<FName>(*FString::FromInt(SlotValue))); }
-		}
-	}
 	TSet<FName> AllParts = RestraintHiddenParts;
 	// 直接从当前穿着的衣物重建（不依赖 ApplyOutfits 的缓存），避免脱/穿后状态过期。
 	TMap<int32, TArray<FName>> SlotHidePartsNow;
@@ -1314,44 +1306,6 @@ void AMyBondageLifeCharacter::ApplyBodyPartHiding()
 		for (const FName& Part : SlotEntry.Value) { AllParts.Add(Part); }
 	}
 
-	// HideDbg：定位 IgnoreOutfitHide 在脱/穿后失效的问题。
-	if (IgnoredSlots.Num() > 0)
-	{
-		FString IgnoreText, OutfitText;
-		for (const FName& S : IgnoredSlots) { IgnoreText += S.ToString() + TEXT(","); }
-		for (const FName& OutfitId : OutfitItemIds)
-		{
-			if (const FMyBondageLifeOutfitItem* OI = FMyBondageLifeOutfitCatalog::Find(OutfitId))
-			{
-				OutfitText += FString::Printf(TEXT("%d:%s,"), OI->Slot, *OI->Name);
-			}
-		}
-		UE_LOG(LogMyBondageLife, Log, TEXT("HideDbg: ignore=[%s] outfits=[%s] restraints=%d"), *IgnoreText, *OutfitText, RestraintItemIds.Num());
-		FString PartText;
-		for (const FName& PartName : AllParts)
-		{
-			const FString Lower = PartName.ToString().ToLower();
-			if (Lower.Contains(TEXT("bra")) || Lower.Contains(TEXT("skirt")) || Lower.Contains(TEXT("waist")))
-			{
-				PartText += PartName.ToString() + TEXT(",");
-			}
-		}
-		UE_LOG(LogMyBondageLife, Log, TEXT("HideDbg2: hidden body parts=[%s]"), *PartText);
-		if (const USkeletalMesh* DbgAsset = MeshComponent->GetSkeletalMeshAsset())
-		{
-			const TArray<FSkeletalMaterial>& DbgMats = DbgAsset->GetMaterials();
-			FString MapText;
-			for (int32 DbgIndex = 0; DbgIndex < DbgMats.Num(); ++DbgIndex)
-			{
-				const FString SlotName = DbgMats[DbgIndex].MaterialSlotName.ToString();
-				const FString Lower = SlotName.ToLower();
-				if (!(Lower.Contains(TEXT("bra")) || Lower.Contains(TEXT("skirt")) || Lower.Contains(TEXT("waist")) || Lower.Contains(TEXT("upskirt")))) { continue; }
-				UMaterialInterface* CurMat = MeshComponent->GetMaterial(DbgIndex);
-				MapText += FString::Printf(TEXT("%d:%s=%s%s,"), DbgIndex, *SlotName, CurMat ? *CurMat->GetName() : TEXT("null"), CurMat == HiddenBodyMaterial ? TEXT("(HIDDEN)") : TEXT(""));
-			}
-			UE_LOG(LogMyBondageLife, Log, TEXT("HideDbg3: %s"), *MapText);
-		}
-	}
 
 	for (const FName& PartName : AllParts)
 	{
