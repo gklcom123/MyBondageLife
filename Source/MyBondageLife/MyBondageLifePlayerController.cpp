@@ -6697,11 +6697,11 @@ void AMyBondageLifePlayerController::UpdateOutlineTrace()
 
 	const bool bInteractable = Target && (Target->IsA(AMyBondageLifeFurnitureBase::StaticClass())
 		|| Target->IsA(AMyBondageLifeRoomBgmActor::StaticClass())
-		|| Target->GetClass()->GetName().Contains(TEXT("Seat")));
+		|| Target->GetClass()->FindPropertyByName(TEXT("SitOffset")) != nullptr);
 
 	if (!OutlineMID)
 	{
-		if (UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Effects/M_Outline.M_Outline")))
+		if (UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Effects/M_Outline2.M_Outline2")))
 		{
 			OutlineMID = UMaterialInstanceDynamic::Create(BaseMat, this);
 		}
