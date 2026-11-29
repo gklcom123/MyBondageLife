@@ -90,7 +90,10 @@
 
 #include "Core/MyBondageLifeRoomBgmActor.h"
 #include "Core/MyBondageLifeBgmCatalog.h"
-#include "UI/MyBondageLifeBgmListWidget.h"
+#include "UI/MyBondageLifeBgmListWidget.h"
+#include "AssetRegistry/AssetRegistryHelpers.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Engine/Blueprint.h"
 
 
 namespace { static FString ApplyLibidoStutter(const FString& InText, float Libido); }
@@ -6472,36 +6475,39 @@ static FAutoConsoleCommandWithWorldAndArgs GReloadHair(
 void AMyBondageLifePlayerController::UpdateBgmProximity()
 {
 	if (!IsLocalPlayerController()) { return; }
+	// 登录界面 / 没有主 HUD 时不做任何事。
+	if (!MainHudWidget || !GetPawn())
+	{
+		if (BgmHintWidget) { BgmHintWidget->SetVisibility(ESlateVisibility::Collapsed); }
+		return;
+	}
+
 	if (BgmPanel && WasInputKeyJustPressed(EKeys::Escape))
 	{
 		CloseBgmPanel();
 	}
-	APawn* MyPawn = GetPawn();
-	if (!MyPawn) { return; }
 
-	AMyBondageLifeRoomBgmActor* Best = FindNearestBgmActor();
-	NearBgmActor = Best;
+	AMyBondageLifeRoomBgmActor* Near = FindNearestBgmActor();
+	NearBgmActor = Near;
 
-	// HUD 文本：正在播放的音乐
+	AMyBondageLifeRoomBgmActor* HudActor = Near;
+	if (!HudActor && GetWorld())
+	{
+		for (TActorIterator<AMyBondageLifeRoomBgmActor> It(GetWorld()); It; ++It) { HudActor = *It; break; }
+	}
+
 	if (!RoomBgmText.IsValid() && MainHudWidget && MainHudWidget->WidgetTree)
 	{
 		RoomBgmText = Cast<UTextBlock>(MainHudWidget->WidgetTree->FindWidget(TEXT("W_RoomBGM_Text")));
 	}
-	if (!Best && GetWorld())
-	{
-		for (TActorIterator<AMyBondageLifeRoomBgmActor> It(GetWorld()); It; ++It) { Best = *It; break; }
-	}
 	if (RoomBgmText.IsValid())
 	{
-		const int32 BgmId = Best ? Best->GetCurrentBgmId() : 0;
+		const int32 BgmId = HudActor ? HudActor->GetCurrentBgmId() : 0;
 		const FString Name = BgmId > 0 ? FMyBondageLifeBgmCatalog::GetDisplayName(BgmId) : FString();
 		const FString Line = Name.IsEmpty()
 			? FString(TEXT("\u6B63\u5728\u64AD\u653E\u7684\u97F3\u4E50\uFF1A"))
 			: FString::Printf(TEXT("\u6B63\u5728\u64AD\u653E\u7684\u97F3\u4E50\uFF1A%s"), *Name);
-		if (RoomBgmText->GetText().ToString() != Line)
-		{
-			RoomBgmText->SetText(FText::FromString(Line));
-		}
+		if (RoomBgmText->GetText().ToString() != Line) { RoomBgmText->SetText(FText::FromString(Line)); }
 	}
 
 	if (!BgmHintWidget)
@@ -6514,17 +6520,32 @@ void AMyBondageLifePlayerController::UpdateBgmProximity()
 	if (BgmHintWidget)
 	{
 		BgmHintWidget->SetHintText(CanChangeBgm() ? TEXT("\u6309[R]\u66F4\u6539\u623F\u95F4\u97F3\u4E50") : TEXT("\u65E0\u6CD5\u66F4\u6539BGM"));
-		BgmHintWidget->SetVisibility((Best && !BgmPanel) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		BgmHintWidget->SetVisibility((Near && !BgmPanel) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 }
 
 bool AMyBondageLifePlayerController::TryOpenBgmPanel()
 {
+	if (!MainHudWidget) { return false; }
 	if (!NearBgmActor.IsValid()) { NearBgmActor = FindNearestBgmActor(); }
 	if (!NearBgmActor.IsValid() || BgmPanel) { return BgmPanel != nullptr; }
 	if (!CanChangeBgm()) { return true; }
 
 	UClass* PanelClass = LoadClass<UMyBondageLifeBgmListWidget>(nullptr, TEXT("/Game/UI/WBP_BGMList.WBP_BGMList_C"));
+	if (!PanelClass)
+	{
+		IAssetRegistry& Registry = FAssetRegistryModule::GetRegistry();
+		TArray<FAssetData> Assets;
+		Registry.GetAssetsByClass(UBlueprint::StaticClass()->GetClassPathName(), Assets, true);
+		for (const FAssetData& Asset : Assets)
+		{
+			if (Asset.AssetName == FName(TEXT("WBP_BGMList")))
+			{
+				PanelClass = LoadClass<UMyBondageLifeBgmListWidget>(nullptr, *(Asset.GetObjectPathString() + TEXT("_C")));
+				if (PanelClass) { break; }
+			}
+		}
+	}
 	if (!PanelClass) { PanelClass = UMyBondageLifeBgmListWidget::StaticClass(); }
 
 	BgmPanel = CreateWidget<UMyBondageLifeBgmListWidget>(this, PanelClass);
@@ -6533,12 +6554,7 @@ bool AMyBondageLifePlayerController::TryOpenBgmPanel()
 	BgmPanel->OnBgmChosen.AddUniqueDynamic(this, &AMyBondageLifePlayerController::HandleBgmChosen);
 	BgmPanel->AddToViewport(60);
 	BgmPanel->OpenForBgm(NearBgmActor->GetCurrentBgmId());
-
-	FInputModeUIOnly InputMode;
-	InputMode.SetWidgetToFocus(BgmPanel->TakeWidget());
-	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-	SetInputMode(InputMode);
-	bShowMouseCursor = true;
+	SetGameplayInputBlocked(true);
 	return true;
 }
 
@@ -6555,14 +6571,7 @@ void AMyBondageLifePlayerController::HandleBgmChosen(int32 BgmId)
 			Account->RequestUpdateRoomBgm(BgmId);
 		}
 	}
-	if (BgmPanel)
-	{
-		BgmPanel->RemoveFromParent();
-		BgmPanel = nullptr;
-	}
-	FInputModeGameOnly GameMode;
-	SetInputMode(GameMode);
-	bShowMouseCursor = false;
+	CloseBgmPanel();
 }
 AMyBondageLifeRoomBgmActor* AMyBondageLifePlayerController::FindNearestBgmActor()
 {
@@ -6612,7 +6621,5 @@ void AMyBondageLifePlayerController::CloseBgmPanel()
 		BgmPanel->RemoveFromParent();
 		BgmPanel = nullptr;
 	}
-	FInputModeGameOnly GameMode;
-	SetInputMode(GameMode);
-	bShowMouseCursor = false;
+	SetGameplayInputBlocked(false);
 }
