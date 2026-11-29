@@ -132,7 +132,7 @@ public:
 	bool TryOpenBgmPanel();
 	class AMyBondageLifeRoomBgmActor* FindNearestBgmActor();
 	bool CanChangeBgm() const;
-	void CloseBgmPanel();
+	UFUNCTION() void CloseBgmPanel();
 	TObjectPtr<class UMyBondageLifeSitHintWidget> BgmHintWidget;
 	TWeakObjectPtr<class UMyBondageLifeBgmListWidget> BgmPanel;
 	TWeakObjectPtr<class AMyBondageLifeRoomBgmActor> NearBgmActor;

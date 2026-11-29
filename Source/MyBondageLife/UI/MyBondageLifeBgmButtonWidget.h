@@ -20,6 +20,7 @@ class MYBONDAGELIFE_API UMyBondageLifeBgmButtonWidget : public UUserWidget
 public:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeConstruct() override;
+	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 
 	UFUNCTION(BlueprintCallable, Category = "BGM")
 	void Setup(int32 InBgmId, const FString& InName, bool bPlaying);

@@ -6564,6 +6564,7 @@ bool AMyBondageLifePlayerController::TryOpenBgmPanel()
 	UiMode.SetWidgetToFocus(BgmPanel.Get()->TakeWidget());
 	UiMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 	SetInputMode(UiMode);
+	bShowMouseCursor = true;
 	return true;
 }
 

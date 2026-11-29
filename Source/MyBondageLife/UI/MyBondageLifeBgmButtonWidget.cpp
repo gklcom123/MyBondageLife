@@ -9,6 +9,7 @@
 #include "Components/TextBlock.h"
 #include "MyBondageLifeUIStyle.h"
 #include "Components/PanelWidget.h"
+#include "MyBondageLife.h"
 
 TSharedRef<SWidget> UMyBondageLifeBgmButtonWidget::RebuildWidget()
 {
@@ -77,4 +78,13 @@ void UMyBondageLifeBgmButtonWidget::Setup(int32 InBgmId, const FString& InName, 
 void UMyBondageLifeBgmButtonWidget::HandleConfirmClicked()
 {
 	OnChosen.Broadcast(BgmId);
+}
+FReply UMyBondageLifeBgmButtonWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (!bIsCurrent && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		HandleConfirmClicked();
+		return FReply::Handled();
+	}
+	return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
 }
