@@ -3428,7 +3428,7 @@ void UMyBondageLifeAccountSubsystem::PurchaseShopItem(const FString& ItemType, c
 
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 	SendFriendApiRequest(TEXT("POST"), TEXT("/shop/purchase"), Body,
-		[WeakThis, ItemId](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, ItemId, ItemType](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
 			if (!Self)
@@ -3467,6 +3467,10 @@ void UMyBondageLifeAccountSubsystem::PurchaseShopItem(const FString& ItemType, c
 			bool bAlready = false;
 			Json->TryGetBoolField(TEXT("alreadyOwned"), bAlready);
 			UE_LOG(LogMyBondageLife, Log, TEXT("Shop: purchased %s already=%d money=%lld"), *ItemId, bAlready ? 1 : 0, Self->Money);
+
+			// 立即把刚买的东西记入本地所有权，商店面板刷新时不必等 /shop/state 返回。
+			if (ItemType == TEXT("outfit")) { Self->OwnedOutfitIds.Add(ItemId); }
+			else if (ItemType == TEXT("restraint")) { Self->OwnedRestraintIds.Add(ItemId); }
 
 			Self->RefreshShopState();
 			Self->OnShopPurchaseFinished.Broadcast(true, ItemId, FString());
