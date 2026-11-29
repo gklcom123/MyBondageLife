@@ -375,7 +375,8 @@ FString UMyBondageLifeLanDiscoverySubsystem::SerializeRoom(const FMyBondageLifeR
 bool UMyBondageLifeLanDiscoverySubsystem::DeserializeRoom(const FString& Payload, FMyBondageLifeRoomInfo& OutRoom)
 {
 	TArray<FString> Fields;
-	Payload.ParseIntoArray(Fields, TEXT("|"), true);
+	// 必须保留空字段：whitelist/blacklist 为空时不能把后面的字段挤掉。
+	Payload.ParseIntoArray(Fields, TEXT("|"), false);
 
 	if (Fields.Num() < 7 || Fields[0] != RoomPacketTag)
 	{
@@ -392,16 +393,16 @@ bool UMyBondageLifeLanDiscoverySubsystem::DeserializeRoom(const FString& Payload
 	{
 		OutRoom.HostAccount = Fields[7];
 	}
-	if (Fields.Num() >= 16)
+	if (Fields.Num() >= 14)
 	{
 		OutRoom.Description = Fields[8];
 		OutRoom.Language = Fields[9];
 		OutRoom.MaxPlayersSetting = FCString::Atoi(*Fields[10]);
 		OutRoom.bHasPassword = Fields[11] == TEXT("1");
 		OutRoom.VisitMode = FCString::Atoi(*Fields[12]);
-		OutRoom.Admins = Fields[13];
-		OutRoom.Whitelist = Fields[14];
-		OutRoom.Blacklist = Fields[15];
+		if (Fields.IsValidIndex(13)) { OutRoom.Admins = Fields[13]; }
+		if (Fields.IsValidIndex(14)) { OutRoom.Whitelist = Fields[14]; }
+		if (Fields.IsValidIndex(15)) { OutRoom.Blacklist = Fields[15]; }
 	}
 
 	if (OutRoom.RoomId.IsEmpty() || OutRoom.Port <= 0 || OutRoom.HostAddress.IsEmpty())
