@@ -11,7 +11,10 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Core/MyBondageLifeBgmCatalog.h"
-#include "MyBondageLifeUIStyle.h"
+#include "MyBondageLifeUIStyle.h"
+#include "UI/MyBondageLifeBgmButtonWidget.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Engine/Blueprint.h"
 
 TSharedRef<SWidget> UMyBondageLifeBgmListWidget::RebuildWidget()
 {
@@ -109,26 +112,43 @@ void UMyBondageLifeBgmListWidget::RebuildList()
 {
 	if (!ListBox) { return; }
 	ListBox->ClearChildren();
+	RowButtons.Reset();
+
+	UClass* ButtonClass = nullptr;
+	{
+		IAssetRegistry& Registry = FAssetRegistryModule::GetRegistry();
+		TArray<FAssetData> Assets;
+		Registry.GetAssetsByClass(UBlueprint::StaticClass()->GetClassPathName(), Assets, true);
+		for (const FAssetData& Asset : Assets)
+		{
+			if (Asset.AssetName == FName(TEXT("WBP_BGM_Button")))
+			{
+				ButtonClass = LoadClass<UMyBondageLifeBgmButtonWidget>(nullptr, *(Asset.GetObjectPathString() + TEXT("_C")));
+				if (ButtonClass) { break; }
+			}
+		}
+	}
+	if (!ButtonClass) { ButtonClass = UMyBondageLifeBgmButtonWidget::StaticClass(); }
 
 	for (const FMyBondageLifeBgmItem& Item : FMyBondageLifeBgmCatalog::GetItems())
 	{
-		UButton* Row = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
-		UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("W_Name"));
-		Label->SetText(FText::FromString(Item.Name.IsEmpty() ? FString::Printf(TEXT("#%d"), Item.Id) : Item.Name));
-		Label->SetJustification(ETextJustify::Center);
-		Row->AddChild(Label);
-
-		const bool bPlaying = (Item.Id == CurrentId);
-		Row->SetIsEnabled(!bPlaying);
-		if (UButton* Button = Row)
-		{
-			Button->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeBgmListWidget::HandleCloseClicked);
-		}
-		if (UVerticalBoxSlot* RowSlot = ListBox->AddChildToVerticalBox(Row))
+		UMyBondageLifeBgmButtonWidget* RowWidget = CreateWidget<UMyBondageLifeBgmButtonWidget>(this, ButtonClass);
+		if (!RowWidget) { continue; }
+		RowWidget->Setup(Item.Id, Item.Name.IsEmpty() ? FString::Printf(TEXT("#%d"), Item.Id) : Item.Name, Item.Id == CurrentId);
+		RowWidget->OnChosen.AddUniqueDynamic(this, &UMyBondageLifeBgmListWidget::HandleButtonChosen);
+		if (UVerticalBoxSlot* RowSlot = ListBox->AddChildToVerticalBox(RowWidget))
 		{
 			RowSlot->SetPadding(FMargin(2.0f, 3.0f));
 		}
+		RowButtons.Add(RowWidget);
 	}
+}
+
+void UMyBondageLifeBgmListWidget::HandleButtonChosen(int32 InBgmId)
+{
+	CurrentId = InBgmId;
+	OnBgmChosen.Broadcast(InBgmId);
+	RebuildList();
 }
 void UMyBondageLifeBgmRowProxy::HandleClicked()
 {

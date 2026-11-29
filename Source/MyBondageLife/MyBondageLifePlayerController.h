@@ -127,6 +127,7 @@ public:
 	void ShowHostInfo();
 
 	UFUNCTION() void HandleBgmChosen(int32 BgmId);
+	UFUNCTION(Server, Reliable) void ServerSetRoomBgm(int32 BgmId);
 	void UpdateBgmProximity();
 	bool TryOpenBgmPanel();
 	class AMyBondageLifeRoomBgmActor* FindNearestBgmActor();

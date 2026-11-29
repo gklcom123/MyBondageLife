@@ -48,10 +48,11 @@ protected:
 	void RebuildList();
 
 	UFUNCTION() void HandleCloseClicked();
+	UFUNCTION() void HandleButtonChosen(int32 InBgmId);
 
 	int32 CurrentId = 1;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> ListBox;
 	UPROPERTY(Transient) TObjectPtr<UButton> CloseButton;
 	bool bBuilt = false;
-	UPROPERTY(Transient) TArray<TObjectPtr<UMyBondageLifeBgmRowProxy>> RowProxies;
+	UPROPERTY(Transient) TArray<TObjectPtr<class UMyBondageLifeBgmButtonWidget>> RowButtons;
 };

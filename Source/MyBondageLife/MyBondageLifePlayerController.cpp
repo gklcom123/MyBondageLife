@@ -6632,3 +6632,15 @@ void AMyBondageLifePlayerController::CloseBgmPanel()
 	SetMenuInputMode(false);
 	SetGameplayInputBlocked(false);
 }
+void AMyBondageLifePlayerController::ServerSetRoomBgm_Implementation(int32 BgmId)
+{
+	if (!GetWorld()) { return; }
+	for (TActorIterator<AMyBondageLifeRoomBgmActor> It(GetWorld()); It; ++It)
+	{
+		AMyBondageLifeRoomBgmActor* Actor = *It;
+		if (!Actor) { continue; }
+		const int32 Clamped = FMyBondageLifeBgmCatalog::ClampId(BgmId);
+		Actor->CurrentBgmId = Clamped;
+		Actor->MulticastSetBgm(Clamped);
+	}
+}
