@@ -2761,11 +2761,7 @@ void UMyBondageLifeWardrobeWidget::RefreshOutfitSlots()
 				UE_LOG(LogMyBondageLife, Warning, TEXT("Wardrobe: skip empty outfit refresh (still dressed)."));
 				return;
 			}
-			if (bFriendMode)
-			{
-				// 好友数据未到：保持上一次显示，等 OnAccountOutfitsChanged 再刷。
-				return;
-			}
+			// 好友模式一定按好友数据刷新：空就显示空，绝不保留上一次（可能是自己的）显示。
 		}
 
 		OutfitSlots->RefreshSlots(Equipped);
