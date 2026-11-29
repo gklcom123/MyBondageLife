@@ -76,6 +76,7 @@ bool UMyBondageLifeSessionSubsystem::HostRoom(const FString& InRoomName)
 	{
 		const UMyBondageLifeAccountSubsystem* Acc = GameInstance ? GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
 		SetRoomOwnerInfo(Acc ? Acc->GetAccountName() : FString(), RoomSettings.Admins);
+		UE_LOG(LogMyBondageLife, Log, TEXT("BGM owner info (host): host=%s admins=[%s]"), Acc ? *Acc->GetAccountName() : TEXT(""), *RoomSettings.Admins);
 	}
 	bInSession = true;
 	bHosting = true;
@@ -216,6 +217,7 @@ bool UMyBondageLifeSessionSubsystem::HostRoomWithEOS(const FString& InRoomName, 
 	{
 		const UMyBondageLifeAccountSubsystem* Acc = GameInstance ? GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
 		SetRoomOwnerInfo(Acc ? Acc->GetAccountName() : FString(), RoomSettings.Admins);
+		UE_LOG(LogMyBondageLife, Log, TEXT("BGM owner info (host): host=%s admins=[%s]"), Acc ? *Acc->GetAccountName() : TEXT(""), *RoomSettings.Admins);
 	}
 	bInSession = true;
 	bHosting = true;
