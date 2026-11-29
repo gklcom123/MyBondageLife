@@ -6710,7 +6710,7 @@ void AMyBondageLifePlayerController::UpdateOutlineTrace()
 	{
 		if (UCameraComponent* ViewCam = GetPawn() ? GetPawn()->FindComponentByClass<UCameraComponent>() : nullptr)
 		{
-			ViewCam->AddOrUpdateBlendable(OutlineMID, bInteractable ? 1.0f : 0.0f);
+			ViewCam->AddOrUpdateBlendable(OutlineMID, 0.0f);
 		}
 	}
 
