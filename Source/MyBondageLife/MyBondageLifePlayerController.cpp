@@ -6692,16 +6692,18 @@ void AMyBondageLifePlayerController::UpdateOutlineTrace()
 	if (APlayerCameraManager* Cam = PlayerCameraManager)
 	{
 		Start = Cam->GetCameraLocation();
-		End = Start + Cam->GetCameraRotation().Vector() * 2400.0f;
+		End = Start + Cam->GetCameraRotation().Vector() * 4000.0f;
 	}
 
 	FHitResult Hit;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(OutlineTrace), false, GetPawn());
 	AActor* Target = GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params) ? Hit.GetActor() : nullptr;
 
-	// 特殊家具（如笼子）不参与描边检测。
-	const bool bSpecialFurniture = Target && Target->GetClass()->GetName().Contains(TEXT("Cage"), ESearchCase::IgnoreCase);
-	const bool bInteractable = Target && !bSpecialFurniture && (Target->IsA(AMyBondageLifeFurnitureBase::StaticClass())
+	// 正在与家具交互（坐着/被家具附着）时不做描边检测。
+	AMyBondageLifeCharacter* MyCharacter = Cast<AMyBondageLifeCharacter>(GetPawn());
+	const bool bInteracting = MyCharacter && (MyCharacter->IsSitting()
+		|| Cast<AMyBondageLifeFurnitureBase>(MyCharacter->GetAttachParentActor()) != nullptr);
+	const bool bInteractable = !bInteracting && Target && (Target->IsA(AMyBondageLifeFurnitureBase::StaticClass())
 		|| Target->IsA(AMyBondageLifeRoomBgmActor::StaticClass())
 		|| Target->GetClass()->FindPropertyByName(TEXT("SitOffset")) != nullptr);
 
