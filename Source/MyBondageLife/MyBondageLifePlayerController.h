@@ -138,6 +138,7 @@ public:
 	TWeakObjectPtr<class AMyBondageLifeRoomBgmActor> NearBgmActor;
 	TWeakObjectPtr<class UTextBlock> RoomBgmText;
 	FTimerHandle BgmProximityTimer;
+	bool bBgmInitDone = false;
 
 	UFUNCTION(BlueprintCallable, Category = "Session")
 	void HideHostInfo();

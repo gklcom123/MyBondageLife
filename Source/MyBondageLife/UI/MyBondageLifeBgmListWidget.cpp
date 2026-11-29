@@ -96,6 +96,8 @@ void UMyBondageLifeBgmListWidget::OpenForBgm(int32 CurrentBgmId)
 	CurrentId = CurrentBgmId;
 	RebuildList();
 	SetVisibility(ESlateVisibility::Visible);
+	SetIsFocusable(true);
+	SetKeyboardFocus();
 }
 
 void UMyBondageLifeBgmListWidget::ClosePanel()
@@ -160,4 +162,13 @@ void UMyBondageLifeBgmRowProxy::HandleClicked()
 		Owner->OnBgmChosen.Broadcast(BgmId);
 		Owner->ClosePanel();
 	}
+}
+FReply UMyBondageLifeBgmListWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (InKeyEvent.GetKey() == EKeys::Escape)
+	{
+		ClosePanel();
+		return FReply::Handled();
+	}
+	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
 }

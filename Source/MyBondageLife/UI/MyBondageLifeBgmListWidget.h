@@ -34,6 +34,7 @@ class MYBONDAGELIFE_API UMyBondageLifeBgmListWidget : public UUserWidget
 public:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeConstruct() override;
+	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
 	UFUNCTION(BlueprintCallable, Category = "BGM")
 	void OpenForBgm(int32 CurrentBgmId);

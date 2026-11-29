@@ -6482,6 +6482,22 @@ void AMyBondageLifePlayerController::UpdateBgmProximity()
 		return;
 	}
 
+	if (HasAuthority() && !bBgmInitDone && GetGameInstance())
+	{
+		if (UMyBondageLifeAccountSubsystem* Acc = GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>())
+		{
+			if (!Acc->GetAccountName().IsEmpty() && Acc->GetLastBgmId() > 0)
+			{
+				bBgmInitDone = true;
+				for (TActorIterator<AMyBondageLifeRoomBgmActor> It(GetWorld()); It; ++It)
+				{
+					It->CurrentBgmId = FMyBondageLifeBgmCatalog::ClampId(Acc->GetLastBgmId());
+					It->MulticastSetBgm(It->CurrentBgmId);
+				}
+			}
+		}
+	}
+
 	if (BgmPanel.IsValid() && WasInputKeyJustPressed(EKeys::Escape))
 	{
 		CloseBgmPanel();
@@ -6570,10 +6586,7 @@ bool AMyBondageLifePlayerController::TryOpenBgmPanel()
 
 void AMyBondageLifePlayerController::HandleBgmChosen(int32 BgmId)
 {
-	if (NearBgmActor.IsValid())
-	{
-		NearBgmActor->RequestSetBgm(BgmId);
-	}
+	ServerSetRoomBgm(BgmId);
 	if (UGameInstance* GameInstance = GetGameInstance())
 	{
 		if (UMyBondageLifeAccountSubsystem* Account = GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>())
@@ -6581,7 +6594,6 @@ void AMyBondageLifePlayerController::HandleBgmChosen(int32 BgmId)
 			Account->RequestUpdateRoomBgm(BgmId);
 		}
 	}
-	CloseBgmPanel();
 }
 AMyBondageLifeRoomBgmActor* AMyBondageLifePlayerController::FindNearestBgmActor()
 {
