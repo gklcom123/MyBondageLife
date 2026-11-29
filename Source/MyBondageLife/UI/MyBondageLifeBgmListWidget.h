@@ -1,0 +1,57 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Blueprint/UserWidget.h"
+#include "MyBondageLifeBgmListWidget.generated.h"
+
+class UButton;
+class UVerticalBox;
+class UTextBlock;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMyBondageLifeBgmChosen, int32, BgmId);
+
+UCLASS()
+class UMyBondageLifeBgmRowProxy : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY() TObjectPtr<class UMyBondageLifeBgmListWidget> Owner;
+	int32 BgmId = 1;
+
+	UFUNCTION() void HandleClicked();
+};
+
+/** 房间 BGM 选择面板：接管 WBP 的 W_ListBox / W_Close。 */
+UCLASS()
+class MYBONDAGELIFE_API UMyBondageLifeBgmListWidget : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual void NativeConstruct() override;
+
+	UFUNCTION(BlueprintCallable, Category = "BGM")
+	void OpenForBgm(int32 CurrentBgmId);
+
+	UFUNCTION(BlueprintCallable, Category = "BGM")
+	void ClosePanel();
+
+	UPROPERTY(BlueprintAssignable, Category = "BGM")
+	FMyBondageLifeBgmChosen OnBgmChosen;
+
+protected:
+	void BuildLayout();
+	void RebuildList();
+
+	UFUNCTION() void HandleCloseClicked();
+
+	int32 CurrentId = 1;
+	UPROPERTY(Transient) TObjectPtr<UVerticalBox> ListBox;
+	UPROPERTY(Transient) TObjectPtr<UButton> CloseButton;
+	bool bBuilt = false;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMyBondageLifeBgmRowProxy>> RowProxies;
+};
