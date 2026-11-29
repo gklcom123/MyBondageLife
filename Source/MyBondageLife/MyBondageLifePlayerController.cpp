@@ -6701,7 +6701,7 @@ void AMyBondageLifePlayerController::UpdateOutlineTrace()
 
 	if (!OutlineMID)
 	{
-		if (UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Effects/M_Outline2.M_Outline2")))
+		if (UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Effects/M_Outline3.M_Outline3")))
 		{
 			OutlineMID = UMaterialInstanceDynamic::Create(BaseMat, this);
 		}
@@ -6710,7 +6710,7 @@ void AMyBondageLifePlayerController::UpdateOutlineTrace()
 	{
 		if (UCameraComponent* ViewCam = GetPawn() ? GetPawn()->FindComponentByClass<UCameraComponent>() : nullptr)
 		{
-			ViewCam->AddOrUpdateBlendable(OutlineMID, 0.0f);
+			ViewCam->AddOrUpdateBlendable(OutlineMID, bInteractable ? 1.0f : 0.0f);
 		}
 	}
 
