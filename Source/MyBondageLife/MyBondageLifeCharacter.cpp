@@ -1427,7 +1427,12 @@ void AMyBondageLifeCharacter::ApplyOutfits()
 			for (const uint8 SlotValue : RestraintItem->IgnoreOutfitHideSlots) { IgnoredOutfitHideSlots.Add(SlotValue); }
 		}
 	}
-	UE_LOG(LogMyBondageLife, Log, TEXT("Restraint: IgnoreOutfitHide slots=%d"), IgnoredOutfitHideSlots.Num());
+	if (IgnoredOutfitHideSlots.Num() > 0)
+	{
+		FString SlotText;
+		for (const int32 SlotValue : IgnoredOutfitHideSlots) { SlotText += FString::Printf(TEXT("%d,"), SlotValue); }
+		UE_LOG(LogMyBondageLife, Log, TEXT("Restraint: IgnoreOutfitHide slots=[%s]"), *SlotText);
+	}
 
 	for (int32 Index = 0; Index < OutfitItemIds.Num(); ++Index)
 	{
@@ -1455,8 +1460,8 @@ void AMyBondageLifeCharacter::ApplyOutfits()
 
 		TArray<FName> SlotHideParts;
 		for (const FString& HidePart : Item->HideBodyParts) { SlotHideParts.Add(FName(*HidePart)); }
-		OutfitHiddenPartsBySlot.Add(Index, SlotHideParts);
-		if (!IgnoredOutfitHideSlots.Contains(Index))
+		OutfitHiddenPartsBySlot.Add(Item->Slot, SlotHideParts);
+		if (!IgnoredOutfitHideSlots.Contains(Item->Slot))
 		{
 			for (const FName& HidePart : SlotHideParts) { OutfitHiddenParts.Add(HidePart); }
 		}
