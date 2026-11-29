@@ -1337,6 +1337,20 @@ void AMyBondageLifeCharacter::ApplyBodyPartHiding()
 			}
 		}
 		UE_LOG(LogMyBondageLife, Log, TEXT("HideDbg2: hidden body parts=[%s]"), *PartText);
+		if (const USkeletalMesh* DbgAsset = MeshComponent->GetSkeletalMeshAsset())
+		{
+			const TArray<FSkeletalMaterial>& DbgMats = DbgAsset->GetMaterials();
+			FString MapText;
+			for (int32 DbgIndex = 0; DbgIndex < DbgMats.Num(); ++DbgIndex)
+			{
+				const FString SlotName = DbgMats[DbgIndex].MaterialSlotName.ToString();
+				const FString Lower = SlotName.ToLower();
+				if (!(Lower.Contains(TEXT("bra")) || Lower.Contains(TEXT("skirt")) || Lower.Contains(TEXT("waist")) || Lower.Contains(TEXT("upskirt")))) { continue; }
+				UMaterialInterface* CurMat = MeshComponent->GetMaterial(DbgIndex);
+				MapText += FString::Printf(TEXT("%d:%s=%s%s,"), DbgIndex, *SlotName, CurMat ? *CurMat->GetName() : TEXT("null"), CurMat == HiddenBodyMaterial ? TEXT("(HIDDEN)") : TEXT(""));
+			}
+			UE_LOG(LogMyBondageLife, Log, TEXT("HideDbg3: %s"), *MapText);
+		}
 	}
 
 	for (const FName& PartName : AllParts)
