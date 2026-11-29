@@ -1319,6 +1319,16 @@ void AMyBondageLifeCharacter::ApplyBodyPartHiding()
 			}
 		}
 		UE_LOG(LogMyBondageLife, Log, TEXT("HideDbg: ignore=[%s] outfits=[%s] restraints=%d"), *IgnoreText, *OutfitText, RestraintItemIds.Num());
+		FString PartText;
+		for (const FName& PartName : AllParts)
+		{
+			const FString Lower = PartName.ToString().ToLower();
+			if (Lower.Contains(TEXT("bra")) || Lower.Contains(TEXT("skirt")) || Lower.Contains(TEXT("waist")))
+			{
+				PartText += PartName.ToString() + TEXT(",");
+			}
+		}
+		UE_LOG(LogMyBondageLife, Log, TEXT("HideDbg2: hidden body parts=[%s]"), *PartText);
 	}
 
 	for (const FName& PartName : AllParts)
