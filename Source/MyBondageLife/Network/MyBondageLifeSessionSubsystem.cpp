@@ -128,6 +128,7 @@ bool UMyBondageLifeSessionSubsystem::HostRoom(const FString& InRoomName)
 bool UMyBondageLifeSessionSubsystem::JoinRoom(const FMyBondageLifeRoomInfo& Room)
 {
 	SetRoomDisplayMeta(Room.Language, Room.VisitMode);
+	UE_LOG(LogMyBondageLife, Log, TEXT("BGM owner info (join): host=%s admins=[%s]"), *Room.HostAccount, *Room.Admins);
 	SetRoomOwnerInfo(Room.HostAccount, Room.Admins);
 	UGameInstance* GameInstance = GetGameInstance();
 	if (!GameInstance)

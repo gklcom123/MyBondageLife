@@ -90,7 +90,8 @@
 
 #include "Core/MyBondageLifeRoomBgmActor.h"
 #include "Core/MyBondageLifeBgmCatalog.h"
-#include "UI/MyBondageLifeBgmListWidget.h"
+#include "UI/MyBondageLifeBgmListWidget.h"
+
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/Blueprint.h"
@@ -6623,6 +6624,7 @@ bool AMyBondageLifePlayerController::CanChangeBgm() const
 	if (!Account || !Session) { return false; }
 
 	const FString Me = Account->GetAccountName();
+	UE_LOG(LogMyBondageLife, Log, TEXT("BGM perm: me=%s uid=%s host=%s admins=[%s]"), *Me, *Account->GetOwnUid(), *Host, *Session->GetRoomAdminsCsv());
 	const FString Host = Session->GetRoomHostAccount();
 	if (!Host.IsEmpty() && Me.Equals(Host, ESearchCase::IgnoreCase)) { return true; }
 
