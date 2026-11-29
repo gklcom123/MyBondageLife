@@ -38,6 +38,7 @@ void UMyBondageLifeBgmButtonWidget::NativeConstruct()
 		}
 	}
 	if (NameText) { NameText->SetText(FText::FromString(BgmName)); }
+	if (ConfirmButton) { ConfirmButton->SetIsEnabled(!bIsCurrent); }
 }
 
 void UMyBondageLifeBgmButtonWidget::BuildLayout()
@@ -71,7 +72,9 @@ void UMyBondageLifeBgmButtonWidget::Setup(int32 InBgmId, const FString& InName, 
 {
 	BgmId = InBgmId;
 	BgmName = InName;
+	bIsCurrent = bPlaying;
 	if (NameText) { NameText->SetText(FText::FromString(BgmName)); }
+	if (ConfirmButton) { ConfirmButton->SetIsEnabled(!bIsCurrent); }
 	if (ConfirmButton) { ConfirmButton->SetIsEnabled(!bIsCurrent); }
 }
 
