@@ -6472,28 +6472,24 @@ static FAutoConsoleCommandWithWorldAndArgs GReloadHair(
 void AMyBondageLifePlayerController::UpdateBgmProximity()
 {
 	if (!IsLocalPlayerController()) { return; }
+	if (BgmPanel && WasInputKeyJustPressed(EKeys::Escape))
+	{
+		CloseBgmPanel();
+	}
 	APawn* MyPawn = GetPawn();
 	if (!MyPawn) { return; }
 
-	AMyBondageLifeRoomBgmActor* Best = nullptr;
-	float BestDistance = TNumericLimits<float>::Max();
-	for (TActorIterator<AMyBondageLifeRoomBgmActor> It(GetWorld()); It; ++It)
-	{
-		AMyBondageLifeRoomBgmActor* Candidate = *It;
-		if (!Candidate) { continue; }
-		const float Distance = FVector::Dist(MyPawn->GetActorLocation(), Candidate->GetInteractionLocation());
-		if (Distance <= Candidate->GetInteractionRange() && Distance < BestDistance)
-		{
-			Best = Candidate;
-			BestDistance = Distance;
-		}
-	}
+	AMyBondageLifeRoomBgmActor* Best = FindNearestBgmActor();
 	NearBgmActor = Best;
 
 	// HUD 文本：正在播放的音乐
 	if (!RoomBgmText.IsValid() && MainHudWidget && MainHudWidget->WidgetTree)
 	{
 		RoomBgmText = Cast<UTextBlock>(MainHudWidget->WidgetTree->FindWidget(TEXT("W_RoomBGM_Text")));
+	}
+	if (!Best && GetWorld())
+	{
+		for (TActorIterator<AMyBondageLifeRoomBgmActor> It(GetWorld()); It; ++It) { Best = *It; break; }
 	}
 	if (RoomBgmText.IsValid())
 	{
@@ -6508,15 +6504,25 @@ void AMyBondageLifePlayerController::UpdateBgmProximity()
 		}
 	}
 
-	if (Best && !BgmPanel)
+	if (!BgmHintWidget)
 	{
-		ShowFurnitureHint(TEXT("\u6309[R]\u66F4\u6539\u623F\u95F4\u97F3\u4E50"));
+		UClass* HintClass = LoadClass<UUserWidget>(nullptr, TEXT("/Game/UI/WBP_SitHint.WBP_SitHint_C"));
+		if (!HintClass) { HintClass = UMyBondageLifeSitHintWidget::StaticClass(); }
+		BgmHintWidget = CreateWidget<UMyBondageLifeSitHintWidget>(this, HintClass);
+		if (BgmHintWidget) { BgmHintWidget->AddToViewport(41); }
+	}
+	if (BgmHintWidget)
+	{
+		BgmHintWidget->SetHintText(CanChangeBgm() ? TEXT("\u6309[R]\u66F4\u6539\u623F\u95F4\u97F3\u4E50") : TEXT("\u65E0\u6CD5\u66F4\u6539BGM"));
+		BgmHintWidget->SetVisibility((Best && !BgmPanel) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 }
 
 bool AMyBondageLifePlayerController::TryOpenBgmPanel()
 {
+	if (!NearBgmActor.IsValid()) { NearBgmActor = FindNearestBgmActor(); }
 	if (!NearBgmActor.IsValid() || BgmPanel) { return BgmPanel != nullptr; }
+	if (!CanChangeBgm()) { return true; }
 
 	UClass* PanelClass = LoadClass<UMyBondageLifeBgmListWidget>(nullptr, TEXT("/Game/UI/WBP_BGMList.WBP_BGMList_C"));
 	if (!PanelClass) { PanelClass = UMyBondageLifeBgmListWidget::StaticClass(); }
@@ -6549,6 +6555,58 @@ void AMyBondageLifePlayerController::HandleBgmChosen(int32 BgmId)
 			Account->RequestUpdateRoomBgm(BgmId);
 		}
 	}
+	if (BgmPanel)
+	{
+		BgmPanel->RemoveFromParent();
+		BgmPanel = nullptr;
+	}
+	FInputModeGameOnly GameMode;
+	SetInputMode(GameMode);
+	bShowMouseCursor = false;
+}
+AMyBondageLifeRoomBgmActor* AMyBondageLifePlayerController::FindNearestBgmActor()
+{
+	APawn* MyPawn = GetPawn();
+	if (!MyPawn || !GetWorld()) { return nullptr; }
+
+	AMyBondageLifeRoomBgmActor* Best = nullptr;
+	float BestDistance = TNumericLimits<float>::Max();
+	for (TActorIterator<AMyBondageLifeRoomBgmActor> It(GetWorld()); It; ++It)
+	{
+		AMyBondageLifeRoomBgmActor* Candidate = *It;
+		if (!Candidate) { continue; }
+		const float Distance = FVector::Dist(MyPawn->GetActorLocation(), Candidate->GetInteractionLocation());
+		if (Distance <= Candidate->GetInteractionRange() && Distance < BestDistance)
+		{
+			Best = Candidate;
+			BestDistance = Distance;
+		}
+	}
+	return Best;
+}
+bool AMyBondageLifePlayerController::CanChangeBgm() const
+{
+	UGameInstance* GameInstance = GetGameInstance();
+	const UMyBondageLifeAccountSubsystem* Account = GameInstance ? GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	const UMyBondageLifeSessionSubsystem* Session = GameInstance ? GameInstance->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr;
+	if (!Account || !Session) { return false; }
+
+	const FString Me = Account->GetAccountName();
+	const FString Host = Session->GetRoomHostAccount();
+	if (!Host.IsEmpty() && Me.Equals(Host, ESearchCase::IgnoreCase)) { return true; }
+
+	TArray<FString> Admins;
+	Session->GetRoomAdminsCsv().ParseIntoArray(Admins, TEXT(","), true);
+	for (FString Admin : Admins)
+	{
+		Admin.TrimStartAndEndInline();
+		if (!Admin.IsEmpty() && (Admin.Equals(Me, ESearchCase::IgnoreCase) || Admin == Account->GetOwnUid())) { return true; }
+	}
+	return false;
+}
+
+void AMyBondageLifePlayerController::CloseBgmPanel()
+{
 	if (BgmPanel)
 	{
 		BgmPanel->RemoveFromParent();

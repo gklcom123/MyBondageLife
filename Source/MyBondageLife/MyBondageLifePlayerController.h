@@ -129,6 +129,10 @@ public:
 	UFUNCTION() void HandleBgmChosen(int32 BgmId);
 	void UpdateBgmProximity();
 	bool TryOpenBgmPanel();
+	class AMyBondageLifeRoomBgmActor* FindNearestBgmActor();
+	bool CanChangeBgm() const;
+	void CloseBgmPanel();
+	TObjectPtr<class UMyBondageLifeSitHintWidget> BgmHintWidget;
 	TObjectPtr<class UMyBondageLifeBgmListWidget> BgmPanel;
 	TWeakObjectPtr<class AMyBondageLifeRoomBgmActor> NearBgmActor;
 	TWeakObjectPtr<class UTextBlock> RoomBgmText;

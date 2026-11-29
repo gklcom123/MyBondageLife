@@ -103,6 +103,9 @@ public:
 
 	void SetRoomDisplayMeta(const FString& InLanguage, int32 InVisitMode) { RoomLanguage = InLanguage; RoomVisitMode = InVisitMode; }
 	FString GetRoomLanguage() const { return RoomLanguage; }
+	void SetRoomOwnerInfo(const FString& InHost, const FString& InAdmins) { RoomHostAccount = InHost; RoomAdminsCsv = InAdmins; }
+	FString GetRoomHostAccount() const { return RoomHostAccount; }
+	FString GetRoomAdminsCsv() const { return RoomAdminsCsv; }
 	int32 GetRoomVisitMode() const { return RoomVisitMode; }
 
 	/** Best guess at this machine's LAN IPv4 address; falls back to 127.0.0.1. */
@@ -143,6 +146,8 @@ private:
 	int32 GamePort = DefaultGamePort;
 	int32 MaxPlayers = DefaultMaxPlayers;
 	FString RoomLanguage = TEXT("zh");
+	FString RoomHostAccount;
+	FString RoomAdminsCsv;
 	int32 RoomVisitMode = 0;
 
 	FString PendingHostPuid;

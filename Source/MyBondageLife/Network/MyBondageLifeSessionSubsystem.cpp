@@ -73,6 +73,10 @@ bool UMyBondageLifeSessionSubsystem::HostRoom(const FString& InRoomName)
 	GamePort = DefaultGamePort;
 	MaxPlayers = RoomSettings.MaxPlayers > 0 ? RoomSettings.MaxPlayers : DefaultMaxPlayers;
 	SetRoomDisplayMeta(RoomSettings.Language, RoomSettings.VisitMode);
+	{
+		const UMyBondageLifeAccountSubsystem* Acc = GameInstance ? GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+		SetRoomOwnerInfo(Acc ? Acc->GetAccountName() : FString(), RoomSettings.Admins);
+	}
 	bInSession = true;
 	bHosting = true;
 
@@ -124,6 +128,7 @@ bool UMyBondageLifeSessionSubsystem::HostRoom(const FString& InRoomName)
 bool UMyBondageLifeSessionSubsystem::JoinRoom(const FMyBondageLifeRoomInfo& Room)
 {
 	SetRoomDisplayMeta(Room.Language, Room.VisitMode);
+	SetRoomOwnerInfo(Room.HostAccount, Room.Admins);
 	UGameInstance* GameInstance = GetGameInstance();
 	if (!GameInstance)
 	{
@@ -207,6 +212,10 @@ bool UMyBondageLifeSessionSubsystem::HostRoomWithEOS(const FString& InRoomName, 
 	GamePort = DefaultGamePort;
 	MaxPlayers = RoomSettings.MaxPlayers > 0 ? RoomSettings.MaxPlayers : DefaultMaxPlayers;
 	SetRoomDisplayMeta(RoomSettings.Language, RoomSettings.VisitMode);
+	{
+		const UMyBondageLifeAccountSubsystem* Acc = GameInstance ? GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+		SetRoomOwnerInfo(Acc ? Acc->GetAccountName() : FString(), RoomSettings.Admins);
+	}
 	bInSession = true;
 	bHosting = true;
 
