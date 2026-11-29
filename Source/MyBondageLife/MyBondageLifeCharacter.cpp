@@ -1306,6 +1306,21 @@ void AMyBondageLifeCharacter::ApplyBodyPartHiding()
 		for (const FName& Part : SlotEntry.Value) { AllParts.Add(Part); }
 	}
 
+	// HideDbg：定位 IgnoreOutfitHide 在脱/穿后失效的问题。
+	if (IgnoredSlots.Num() > 0)
+	{
+		FString IgnoreText, OutfitText;
+		for (const FName& S : IgnoredSlots) { IgnoreText += S.ToString() + TEXT(","); }
+		for (const FName& OutfitId : OutfitItemIds)
+		{
+			if (const FMyBondageLifeOutfitItem* OI = FMyBondageLifeOutfitCatalog::Find(OutfitId))
+			{
+				OutfitText += FString::Printf(TEXT("%d:%s,"), OI->Slot, *OI->Name);
+			}
+		}
+		UE_LOG(LogMyBondageLife, Log, TEXT("HideDbg: ignore=[%s] outfits=[%s] restraints=%d"), *IgnoreText, *OutfitText, RestraintItemIds.Num());
+	}
+
 	for (const FName& PartName : AllParts)
 	{
 		const int32 MaterialIndex = MeshComponent->GetMaterialIndex(PartName);
