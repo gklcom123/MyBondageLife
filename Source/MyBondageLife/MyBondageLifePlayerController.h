@@ -140,7 +140,8 @@ public:
 	FTimerHandle BgmProximityTimer;
 	bool bBgmInitDone = false;
 	FTimerHandle OutlineTimer;
-	TArray<TWeakObjectPtr<class UPrimitiveComponent>> OutlineMarked;
+	TArray<TPair<TWeakObjectPtr<class UMeshComponent>, TObjectPtr<class UMaterialInterface>>> OutlinePrevOverlays;
+	TWeakObjectPtr<class AActor> OutlineTarget;
 	void UpdateOutlineTrace();
 	TObjectPtr<class UMaterialInstanceDynamic> OutlineMID;
 	void ClearOutlineMarks();

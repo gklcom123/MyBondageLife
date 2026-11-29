@@ -94,11 +94,14 @@
 
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "Engine/Blueprint.h"
+#include "Engine/Blueprint.h"
+
 #include "Components/PrimitiveComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInterface.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/MeshComponent.h"
 
 
 namespace { static FString ApplyLibidoStutter(const FString& InText, float Libido); }
@@ -1904,6 +1907,7 @@ void AMyBondageLifePlayerController::SetupInputComponent()
 	{
 		SeatWorld->GetTimerManager().SetTimer(SeatProximityTimer, this,
 			&AMyBondageLifePlayerController::UpdateSeatProximity, 0.25f, true);
+	GetWorld()->GetTimerManager().SetTimer(OutlineTimer, FTimerDelegate::CreateUObject(this, &AMyBondageLifePlayerController::UpdateOutlineTrace), 0.2f, true);
 	GetWorld()->GetTimerManager().SetTimer(OutlineTimer, FTimerDelegate::CreateUObject(this, &AMyBondageLifePlayerController::UpdateOutlineTrace), 0.2f, true);
 	GetWorld()->GetTimerManager().SetTimer(BgmProximityTimer, FTimerDelegate::CreateUObject(this, &AMyBondageLifePlayerController::UpdateBgmProximity), 0.25f, true);
 
@@ -6668,15 +6672,15 @@ void AMyBondageLifePlayerController::ServerSetRoomBgm_Implementation(int32 BgmId
 
 void AMyBondageLifePlayerController::ClearOutlineMarks()
 {
-	for (const TWeakObjectPtr<UPrimitiveComponent>& Weak : OutlineMarked)
+	for (const TPair<TWeakObjectPtr<UMeshComponent>, TObjectPtr<UMaterialInterface>>& Entry : OutlinePrevOverlays)
 	{
-		if (UPrimitiveComponent* Comp = Weak.Get())
+		if (UMeshComponent* Comp = Entry.Key.Get())
 		{
-			Comp->SetRenderCustomDepth(false);
-			Comp->SetCustomDepthStencilValue(0);
+			Comp->SetOverlayMaterial(Entry.Value);
 		}
 	}
-	OutlineMarked.Reset();
+	OutlinePrevOverlays.Reset();
+	OutlineTarget = nullptr;
 }
 
 void AMyBondageLifePlayerController::UpdateOutlineTrace()
@@ -6699,32 +6703,26 @@ void AMyBondageLifePlayerController::UpdateOutlineTrace()
 		|| Target->IsA(AMyBondageLifeRoomBgmActor::StaticClass())
 		|| Target->GetClass()->FindPropertyByName(TEXT("SitOffset")) != nullptr);
 
-	if (!OutlineMID)
+	if (!bInteractable)
 	{
-		if (UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Effects/M_OutlineMy.M_OutlineMy")))
-		{
-			OutlineMID = UMaterialInstanceDynamic::Create(BaseMat, this);
-		}
+		if (OutlineTarget.IsValid() || OutlinePrevOverlays.Num() > 0) { ClearOutlineMarks(); }
+		return;
 	}
-	if (OutlineMID)
-	{
-		if (UCameraComponent* ViewCam = GetPawn() ? GetPawn()->FindComponentByClass<UCameraComponent>() : nullptr)
-		{
-			ViewCam->AddOrUpdateBlendable(OutlineMID, bInteractable ? 1.0f : 0.0f);
-		}
-	}
-
-	if (!bInteractable) { ClearOutlineMarks(); return; }
-	if (OutlineMarked.Num() > 0 && OutlineMarked[0].Get() && OutlineMarked[0]->GetOwner() == Target) { return; }
+	if (OutlineTarget.Get() == Target) { return; }
 
 	ClearOutlineMarks();
+
+	UMaterialInterface* Overlay = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Effects/M_OutlineLight_Inst.M_OutlineLight_Inst"));
+	if (!Overlay) { return; }
+
 	TArray<UPrimitiveComponent*> Comps;
 	Target->GetComponents<UPrimitiveComponent>(Comps);
 	for (UPrimitiveComponent* Comp : Comps)
 	{
-		if (!Comp) { continue; }
-		Comp->SetRenderCustomDepth(true);
-		Comp->SetCustomDepthStencilValue(1);
-		OutlineMarked.Add(Comp);
+		UMeshComponent* MeshComp = Cast<UMeshComponent>(Comp);
+		if (!MeshComp || !MeshComp->IsA<UStaticMeshComponent>()) { continue; }
+		OutlinePrevOverlays.Emplace(MeshComp, MeshComp->GetOverlayMaterial());
+		MeshComp->SetOverlayMaterial(Overlay);
 	}
+	OutlineTarget = Target;
 }
