@@ -8,6 +8,7 @@
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/TextBlock.h"
 #include "MyBondageLifeUIStyle.h"
+#include "Components/PanelWidget.h"
 
 TSharedRef<SWidget> UMyBondageLifeBgmButtonWidget::RebuildWidget()
 {

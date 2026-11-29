@@ -134,6 +134,8 @@ void UMyBondageLifeBgmListWidget::RebuildList()
 	{
 		UMyBondageLifeBgmButtonWidget* RowWidget = CreateWidget<UMyBondageLifeBgmButtonWidget>(this, ButtonClass);
 		if (!RowWidget) { continue; }
+		RowWidget->ClearFlags(RF_Transactional);
+		RowWidget->SetFlags(RF_Transient);
 		RowWidget->Setup(Item.Id, Item.Name.IsEmpty() ? FString::Printf(TEXT("#%d"), Item.Id) : Item.Name, Item.Id == CurrentId);
 		RowWidget->OnChosen.AddUniqueDynamic(this, &UMyBondageLifeBgmListWidget::HandleButtonChosen);
 		if (UVerticalBoxSlot* RowSlot = ListBox->AddChildToVerticalBox(RowWidget))
