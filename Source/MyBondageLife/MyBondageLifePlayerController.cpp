@@ -6692,17 +6692,23 @@ void AMyBondageLifePlayerController::UpdateOutlineTrace()
 	if (APlayerCameraManager* Cam = PlayerCameraManager)
 	{
 		Start = Cam->GetCameraLocation();
-		End = Start + Cam->GetCameraRotation().Vector() * 4000.0f;
+		End = Start + Cam->GetCameraRotation().Vector() * 1000.0f;
 	}
 
 	FHitResult Hit;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(OutlineTrace), false, GetPawn());
-	AActor* Target = GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Params) ? Hit.GetActor() : nullptr;
+	// 用球体扫描代替细射线：远处也更容易命中交互物。
+	AActor* Target = GetWorld()->SweepSingleByChannel(Hit, Start, End, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(80.0f), Params) ? Hit.GetActor() : nullptr;
 
 	// 正在与家具交互（坐着/被家具附着）时不做描边检测。
 	AMyBondageLifeCharacter* MyCharacter = Cast<AMyBondageLifeCharacter>(GetPawn());
-	const bool bInteracting = MyCharacter && (MyCharacter->IsSitting()
-		|| Cast<AMyBondageLifeFurnitureBase>(MyCharacter->GetAttachParentActor()) != nullptr);
+	// 坐着 / 被家具（笼子等）附着时视为交互中：关闭检测并清掉已有描边。
+	const bool bInteracting = MyCharacter && (MyCharacter->IsSitting() || MyCharacter->GetAttachParentActor() != nullptr);
+	if (bInteracting)
+	{
+		if (OutlineTarget.IsValid() || OutlinePrevOverlays.Num() > 0) { ClearOutlineMarks(); }
+		return;
+	}
 	const bool bInteractable = !bInteracting && Target && (Target->IsA(AMyBondageLifeFurnitureBase::StaticClass())
 		|| Target->IsA(AMyBondageLifeRoomBgmActor::StaticClass())
 		|| Target->GetClass()->FindPropertyByName(TEXT("SitOffset")) != nullptr);
