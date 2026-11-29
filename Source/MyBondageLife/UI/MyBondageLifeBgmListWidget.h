@@ -11,6 +11,7 @@ class UVerticalBox;
 class UTextBlock;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMyBondageLifeBgmChosen, int32, BgmId);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMyBondageLifeBgmPanelClosed);
 
 UCLASS()
 class UMyBondageLifeBgmRowProxy : public UObject
@@ -42,6 +43,9 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "BGM")
 	FMyBondageLifeBgmChosen OnBgmChosen;
+
+	UPROPERTY(BlueprintAssignable, Category = "BGM")
+	FMyBondageLifeBgmPanelClosed OnPanelClosed;
 
 protected:
 	void BuildLayout();

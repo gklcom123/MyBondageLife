@@ -34,6 +34,7 @@ protected:
 
 	int32 BgmId = 1;
 	FString BgmName;
+	bool bIsCurrent = false;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> NameText;
 	UPROPERTY(Transient) TObjectPtr<UButton> ConfirmButton;
 	bool bBuilt = false;

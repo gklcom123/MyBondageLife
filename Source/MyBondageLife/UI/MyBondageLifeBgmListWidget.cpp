@@ -101,6 +101,7 @@ void UMyBondageLifeBgmListWidget::OpenForBgm(int32 CurrentBgmId)
 void UMyBondageLifeBgmListWidget::ClosePanel()
 {
 	SetVisibility(ESlateVisibility::Collapsed);
+	OnPanelClosed.Broadcast();
 }
 
 void UMyBondageLifeBgmListWidget::HandleCloseClicked()

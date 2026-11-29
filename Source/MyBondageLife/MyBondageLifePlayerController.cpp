@@ -6554,6 +6554,7 @@ bool AMyBondageLifePlayerController::TryOpenBgmPanel()
 
 	BgmPanel.Get()->ClearFlags(RF_Transactional);
 	BgmPanel.Get()->SetFlags(RF_Transient);
+	BgmPanel.Get()->OnPanelClosed.AddUniqueDynamic(this, &AMyBondageLifePlayerController::CloseBgmPanel);
 	BgmPanel.Get()->OnBgmChosen.AddUniqueDynamic(this, &AMyBondageLifePlayerController::HandleBgmChosen);
 	BgmPanel.Get()->AddToViewport(60);
 	BgmPanel.Get()->OpenForBgm(NearBgmActor->GetCurrentBgmId());
