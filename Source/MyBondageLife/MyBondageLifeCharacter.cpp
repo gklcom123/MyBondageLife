@@ -2952,6 +2952,11 @@ void AMyBondageLifeCharacter::ApplyBodyProportions()
 	const bool bSmallShoulder = ShoulderIndex == 1;
 	SetVectorProperty(TEXT("ShoulderFix"), bSmallShoulder ? FVector(0.9f, 1.0f, 1.0f) : FVector(1.0f, 1.0f, 1.0f));
 	SetVectorProperty(TEXT("ShoulderFix_Spine04"), bSmallShoulder ? FVector(1.0f, 1.0f, 0.9f) : FVector(1.0f, 1.0f, 1.0f));
+
+	UE_LOG(LogMyBondageLife, Log, TEXT("BodyProps: char shoulder=%d animHasShoulderFix=%d hasSpine04=%d"),
+		ShoulderIndex,
+		Anim->GetClass()->FindPropertyByName(TEXT("ShoulderFix")) != nullptr ? 1 : 0,
+		Anim->GetClass()->FindPropertyByName(TEXT("ShoulderFix_Spine04")) != nullptr ? 1 : 0);
 }
 
 FVector AMyBondageLifeCharacter::GetBodyBoneScale(FName BoneName, int32 InBreastIndex, int32 InWaistIndex, int32 InThighIndex)
