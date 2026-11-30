@@ -91,6 +91,9 @@ protected:
 	UFUNCTION()
 	void HandleSettingsClicked();
 
+	UFUNCTION()
+	void HandleQuitClicked();
+
 	UPROPERTY(Transient)
 	TObjectPtr<class UMyBondageLifeSettingsWidget> SettingsWidget;
 

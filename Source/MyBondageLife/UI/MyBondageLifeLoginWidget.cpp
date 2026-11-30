@@ -5,6 +5,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/EditableTextBox.h"
@@ -195,6 +196,9 @@ void UMyBondageLifeLoginWidget::BuildLayout()
 	// 游戏设置（与游戏内设置界面一致）
 	UButton* SettingsButton = CreateActionButton(LoginPanel, TEXT("\u6E38\u620F\u8BBE\u7F6E"), ButtonHeight, true);
 	SettingsButton->OnClicked.AddDynamic(this, &UMyBondageLifeLoginWidget::HandleSettingsClicked);
+
+	UButton* QuitButton = CreateActionButton(LoginPanel, TEXT("\u9000\u51FA\u6E38\u620F"), ButtonHeight, true);
+	QuitButton->OnClicked.AddDynamic(this, &UMyBondageLifeLoginWidget::HandleQuitClicked);
 
 	LoginStatusLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("LoginStatusLabel"));
 	LoginStatusLabel->SetColorAndOpacity(FSlateColor(FLinearColor(0.85f, 0.45f, 0.45f)));
@@ -740,6 +744,11 @@ void UMyBondageLifeLoginWidget::RefreshOnlineCount()
 			}
 		});
 	}
+}
+
+void UMyBondageLifeLoginWidget::HandleQuitClicked()
+{
+	UKismetSystemLibrary::QuitGame(this, GetOwningPlayer(), EQuitPreference::Quit, false);
 }
 
 void UMyBondageLifeLoginWidget::HandleSettingsClicked()
