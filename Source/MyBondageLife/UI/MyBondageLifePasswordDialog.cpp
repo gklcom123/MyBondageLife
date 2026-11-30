@@ -5,6 +5,8 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/EditableTextBox.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
@@ -18,14 +20,36 @@ TSharedRef<SWidget> UMyBondageLifePasswordDialog::RebuildWidget()
 {
 	if (WidgetTree && !WidgetTree->RootWidget)
 	{
-		USizeBox* RootSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PasswordRootSize"));
-		WidgetTree->RootWidget = RootSize;
-		RootSize->SetWidthOverride(420.0f);
+		UCanvasPanel* RootCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("PasswordRootCanvas"));
+		WidgetTree->RootWidget = RootCanvas;
+
+		// 全屏暗色蒙版：挡住主界面点击。
+		UBorder* Dim = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("PasswordDim"));
+		Dim->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.55f));
+		Dim->SetVisibility(ESlateVisibility::Visible);
+		if (UCanvasPanelSlot* DimSlot = RootCanvas->AddChildToCanvas(Dim))
+		{
+			DimSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+			DimSlot->SetOffsets(FMargin(0.0f));
+			DimSlot->SetZOrder(0);
+		}
+
+		USizeBox* PanelSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PasswordPanelSize"));
+		PanelSize->SetWidthOverride(420.0f);
+		PanelSize->SetHeightOverride(240.0f);
+		if (UCanvasPanelSlot* PanelSlot = RootCanvas->AddChildToCanvas(PanelSize))
+		{
+			PanelSlot->SetAnchors(FAnchors(0.5f, 0.5f));
+			PanelSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+			PanelSlot->SetSize(FVector2D(420.0f, 240.0f));
+			PanelSlot->SetPosition(FVector2D(0.0f, 0.0f));
+			PanelSlot->SetZOrder(1);
+		}
 
 		UBorder* Background = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("PasswordBackground"));
-		Background->SetBrushColor(FLinearColor(0.06f, 0.06f, 0.08f, 0.96f));
+		Background->SetBrushColor(FLinearColor(0.06f, 0.06f, 0.08f, 0.98f));
 		Background->SetPadding(FMargin(18.0f));
-		RootSize->AddChild(Background);
+		PanelSize->AddChild(Background);
 
 		UVerticalBox* Box = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("PasswordBox"));
 		Background->SetContent(Box);

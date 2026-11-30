@@ -821,7 +821,7 @@ void UMainSceneWidget::JoinRoomByIndex(int32 RoomIndex)
 		PendingOnlineRoomLanguage = Room.Language;
 		PendingOnlineRoomVisitMode = Room.VisitMode;
 		PendingOnlineRoomMaxPlayers = Room.MaxPlayers;
-		if (!OnlineRoomPasswordDialog)
+		if (!IsValid(OnlineRoomPasswordDialog))
 		{
 			OnlineRoomPasswordDialog = CreateWidget<UMyBondageLifePasswordDialog>(this, UMyBondageLifePasswordDialog::StaticClass());
 			if (OnlineRoomPasswordDialog)
@@ -1622,7 +1622,6 @@ void UMainSceneWidget::HandleOnlineRoomPasswordConfirmed(const FString& Password
 	}
 	PendingOnlineRoomIndex = -1;
 	PendingOnlineRoomId.Reset();
-	bJoinInProgress = false;
 }
 
 void UMainSceneWidget::HandleOnlineRoomPasswordCancelled()
