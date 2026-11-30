@@ -114,8 +114,9 @@ public:
 	void SetSkinColorIndexPublic(int32 NewIndex) { SetSkinColorIndex(NewIndex); }
 	void ApplyBodyProportions();
 	UFUNCTION(BlueprintCallable, Category = "Appearance")
-	void SetBodyProportions(int32 NewBreast, int32 NewWaist, int32 NewThigh, int32 NewShoulder = 0);
-	void SetBodyProportionsPublic(int32 B, int32 W, int32 T, int32 S = 0) { SetBodyProportions(B, W, T, S); }
+	/** NewShoulder < 0 表示"保持当前肩宽不变"，兼容蓝图里旧的 3 参数调用。 */
+	void SetBodyProportions(int32 NewBreast, int32 NewWaist, int32 NewThigh, int32 NewShoulder = -1);
+	void SetBodyProportionsPublic(int32 B, int32 W, int32 T, int32 S = -1) { SetBodyProportions(B, W, T, S); }
 
 	UFUNCTION(BlueprintCallable, Category = "Body")
 	void SetShoulderIndexPublic(int32 S) { SetBodyProportions(BreastIndex, WaistIndex, ThighIndex, S); }

@@ -2875,7 +2875,11 @@ void AMyBondageLifeCharacter::SetBodyProportions(int32 NewBreast, int32 NewWaist
 	BreastIndex = FMath::Clamp(NewBreast, 0, 3);
 	WaistIndex = FMath::Clamp(NewWaist, 0, 2);
 	ThighIndex = FMath::Clamp(NewThigh, 0, 2);
-	ShoulderIndex = FMath::Clamp(NewShoulder, 0, 1);
+	// 蓝图里可能还在用 3 参数版本：此时不要动肩宽，否则每次生成角色都会把肩宽重置成 0。
+	if (NewShoulder >= 0)
+	{
+		ShoulderIndex = FMath::Clamp(NewShoulder, 0, 1);
+	}
 	ApplyBodyProportions();
 }
 
