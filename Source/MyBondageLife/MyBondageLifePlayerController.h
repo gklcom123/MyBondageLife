@@ -907,6 +907,8 @@ public:
 
 	UFUNCTION()
 	void HandleSystemChatMessage(const FString& Text);
+	FString LastSystemChatText;
+	double LastSystemChatTime = 0.0;
 
 	// ---------------------------------------------------------------- message center
 	UFUNCTION(BlueprintCallable, Category = "Message")

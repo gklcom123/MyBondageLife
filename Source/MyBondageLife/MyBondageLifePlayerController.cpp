@@ -3188,6 +3188,14 @@ void AMyBondageLifePlayerController::HandleSkinChanged(int32 InSkinId)
 }
 void AMyBondageLifePlayerController::HandleSystemChatMessage(const FString& Text)
 {
+	// 服务端偶尔会把同一条系统消息推送两次（发送方 + 房间广播），这里去重。
+	const double Now = FPlatformTime::Seconds();
+	if (Text == LastSystemChatText && Now - LastSystemChatTime < 1.0)
+	{
+		return;
+	}
+	LastSystemChatText = Text;
+	LastSystemChatTime = Now;
 	ShowSystemChatMessage(Text);
 }
 
