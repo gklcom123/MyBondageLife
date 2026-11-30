@@ -294,6 +294,7 @@ struct FMyBondageLifeUserProfile
 	int32 BreastIndex = 1;
 	int32 WaistIndex = 1;
 	int32 ThighIndex = 1;
+	int32 ShoulderIndex = 0;
 	int32 SkinColorIndex = 1;
 	int32 LastBgmId = 1;
 
@@ -490,8 +491,9 @@ public:
 	int32 GetBreastIndex() const { return BreastIndex; }
 	int32 GetWaistIndex() const { return WaistIndex; }
 	int32 GetThighIndex() const { return ThighIndex; }
+	int32 GetShoulderIndex() const { return ShoulderIndex; }
 
-	void RequestUpdateBodyProportions(int32 NewBreast, int32 NewWaist, int32 NewThigh);
+	void RequestUpdateBodyProportions(int32 NewBreast, int32 NewWaist, int32 NewThigh, int32 NewShoulder = 0);
 
 	int32 GetSkinColorIndex() const { return SkinColorIndex; }
 	int32 GetLastBgmId() const { return LastBgmId; }
@@ -1001,6 +1003,7 @@ private:
 	int32 BreastIndex = 1;
 	int32 WaistIndex = 1;
 	int32 ThighIndex = 1;
+	int32 ShoulderIndex = 0;
 	int32 SkinColorIndex = 1;
 	int32 LastBgmId = 1;
 

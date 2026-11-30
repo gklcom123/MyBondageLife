@@ -285,6 +285,10 @@ protected:
 	int32 BreastSizeIndex = 1;
 	int32 WaistSizeIndex = 1;
 	int32 ThighSizeIndex = 1;
+	UPROPERTY(Transient) TObjectPtr<UButton> ShoulderDownButton;
+	UPROPERTY(Transient) TObjectPtr<UButton> ShoulderUpButton;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> ShoulderValueLabel;
+	int32 ShoulderSizeIndex = 0;
 
 	void StepBodyProportion(int32 Kind, int32 Delta);
 	void RefreshBodyProportionLabels();
@@ -294,6 +298,8 @@ protected:
 	UFUNCTION() void HandleWaistUpClicked();
 	UFUNCTION() void HandleThighDownClicked();
 	UFUNCTION() void HandleThighUpClicked();
+	UFUNCTION() void HandleShoulderDownClicked();
+	UFUNCTION() void HandleShoulderUpClicked();
 
 	// 肤色
 	UPROPERTY(Transient) TObjectPtr<UButton> SkinColorDownButton;

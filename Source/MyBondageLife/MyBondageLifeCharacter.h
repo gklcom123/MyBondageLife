@@ -98,6 +98,9 @@ public:
 	int32 WaistIndex = 1;
 	UPROPERTY(ReplicatedUsing = OnRep_BodyProportions)
 	int32 ThighIndex = 1;
+	/** 肩宽：0=正常，1=小号（仅两档）。 */
+	UPROPERTY(ReplicatedUsing = OnRep_BodyProportions)
+	int32 ShoulderIndex = 0;
 
 	UFUNCTION() void OnRep_BodyProportions();
 
@@ -111,8 +114,11 @@ public:
 	void SetSkinColorIndexPublic(int32 NewIndex) { SetSkinColorIndex(NewIndex); }
 	void ApplyBodyProportions();
 	UFUNCTION(BlueprintCallable, Category = "Appearance")
-	void SetBodyProportions(int32 NewBreast, int32 NewWaist, int32 NewThigh);
-	void SetBodyProportionsPublic(int32 B, int32 W, int32 T) { SetBodyProportions(B, W, T); }
+	void SetBodyProportions(int32 NewBreast, int32 NewWaist, int32 NewThigh, int32 NewShoulder = 0);
+	void SetBodyProportionsPublic(int32 B, int32 W, int32 T, int32 S = 0) { SetBodyProportions(B, W, T, S); }
+
+	UFUNCTION(BlueprintCallable, Category = "Body")
+	void SetShoulderIndexPublic(int32 S) { SetBodyProportions(BreastIndex, WaistIndex, ThighIndex, S); }
 
 	/** AnimBP 用：按骨骼名返回身体比例缩放（Scale Bone 节点的 Scale 输入）。 */
 	UFUNCTION(BlueprintPure, Category = "Appearance", meta = (BlueprintThreadSafe))

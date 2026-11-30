@@ -306,6 +306,11 @@ bool UMyBondageLifeAccountSubsystem::ApplyAuthPayload(const TSharedPtr<FJsonObje
 		{
 			ThighIndex = FMath::Clamp(static_cast<int32>(ThighValue), 0, 2);
 		}
+		double ShoulderValue = 0.0;
+		if ((*UserObject)->TryGetNumberField(TEXT("shoulderIndex"), ShoulderValue))
+		{
+			ShoulderIndex = FMath::Clamp(static_cast<int32>(ShoulderValue), 0, 1);
+		}
 	}
 
 	double ClassValue = 1.0;
@@ -3740,20 +3745,22 @@ void UMyBondageLifeAccountSubsystem::RequestUpdateEye(int32 NewEyeIndex)
 		});
 }
 
-void UMyBondageLifeAccountSubsystem::RequestUpdateBodyProportions(int32 NewBreast, int32 NewWaist, int32 NewThigh)
+void UMyBondageLifeAccountSubsystem::RequestUpdateBodyProportions(int32 NewBreast, int32 NewWaist, int32 NewThigh, int32 NewShoulder)
 {
 	const int32 Breast = FMath::Clamp(NewBreast, 0, 3);
 	const int32 Waist = FMath::Clamp(NewWaist, 0, 2);
 	const int32 Thigh = FMath::Clamp(NewThigh, 0, 2);
+	const int32 Shoulder = FMath::Clamp(NewShoulder, 0, 1);
 
 	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetNumberField(TEXT("breastIndex"), Breast);
 	Body->SetNumberField(TEXT("waistIndex"), Waist);
 	Body->SetNumberField(TEXT("thighIndex"), Thigh);
+	Body->SetNumberField(TEXT("shoulderIndex"), Shoulder);
 
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 	SendFriendApiRequest(TEXT("PATCH"), TEXT("/users/me/body-proportions"), Body,
-		[WeakThis, Breast, Waist, Thigh](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, Breast, Waist, Thigh, Shoulder](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
 			if (!Self) { return; }
@@ -3765,6 +3772,7 @@ void UMyBondageLifeAccountSubsystem::RequestUpdateBodyProportions(int32 NewBreas
 			Self->BreastIndex = Breast;
 			Self->WaistIndex = Waist;
 			Self->ThighIndex = Thigh;
+			Self->ShoulderIndex = Shoulder;
 		});
 }
 

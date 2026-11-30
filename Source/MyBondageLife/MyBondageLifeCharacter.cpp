@@ -190,6 +190,7 @@ void AMyBondageLifeCharacter::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	DOREPLIFETIME(AMyBondageLifeCharacter, BreastIndex);
 	DOREPLIFETIME(AMyBondageLifeCharacter, WaistIndex);
 	DOREPLIFETIME(AMyBondageLifeCharacter, ThighIndex);
+	DOREPLIFETIME(AMyBondageLifeCharacter, ShoulderIndex);
 	DOREPLIFETIME(AMyBondageLifeCharacter, SkinColorIndex);
 	DOREPLIFETIME(AMyBondageLifeCharacter, LegBoundType);
 	DOREPLIFETIME(AMyBondageLifeCharacter, IgnoredRestraintSlots);
@@ -2869,11 +2870,12 @@ void AMyBondageLifeCharacter::OnRep_BodyProportions()
 	ApplyBodyProportions();
 }
 
-void AMyBondageLifeCharacter::SetBodyProportions(int32 NewBreast, int32 NewWaist, int32 NewThigh)
+void AMyBondageLifeCharacter::SetBodyProportions(int32 NewBreast, int32 NewWaist, int32 NewThigh, int32 NewShoulder)
 {
 	BreastIndex = FMath::Clamp(NewBreast, 0, 3);
 	WaistIndex = FMath::Clamp(NewWaist, 0, 2);
 	ThighIndex = FMath::Clamp(NewThigh, 0, 2);
+	ShoulderIndex = FMath::Clamp(NewShoulder, 0, 1);
 	ApplyBodyProportions();
 }
 
@@ -2940,6 +2942,11 @@ void AMyBondageLifeCharacter::ApplyBodyProportions()
 	SetVectorProperty(TEXT("SpineScaleFix"), SpineScaleFixValue);
 	SetVectorProperty(TEXT("NeckScale"), GetBodyBoneScale(TEXT("neck_01"), BreastIndex, WaistIndex, ThighIndex));
 	SetVectorProperty(TEXT("ThighScale"), GetBodyBoneScale(TEXT("thigh_l"), BreastIndex, WaistIndex, ThighIndex));
+
+	// 肩宽：两档（0=正常，1=小号）。
+	const bool bSmallShoulder = ShoulderIndex == 1;
+	SetVectorProperty(TEXT("ShoulderFix"), bSmallShoulder ? FVector(0.9f, 1.0f, 1.0f) : FVector(1.0f, 1.0f, 1.0f));
+	SetVectorProperty(TEXT("ShoulderFix_Spine04"), bSmallShoulder ? FVector(1.0f, 1.0f, 0.9f) : FVector(1.0f, 1.0f, 1.0f));
 }
 
 FVector AMyBondageLifeCharacter::GetBodyBoneScale(FName BoneName, int32 InBreastIndex, int32 InWaistIndex, int32 InThighIndex)
