@@ -560,8 +560,8 @@ void AMyBondageLifeCharacter::ApplyHairStyle()
 			BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, TEXT("head"));
 	}
 
-	HairComponent->SetVisibility(true, true);
-	HairComponent->SetHiddenInGame(false, true);
+	HairComponent->SetVisibility(!bHairHiddenByOutfit, true);
+	HairComponent->SetHiddenInGame(bHairHiddenByOutfit, true);
 
 	UE_LOG(LogMyBondageLife, Log,
 		TEXT("Hair: style %d -> %s (sameSkeleton=%d, headSocket=%d, extent=%s)"),
@@ -1308,6 +1308,18 @@ void AMyBondageLifeCharacter::ApplyBodyPartHiding()
 		for (const FName& Part : SlotEntry.Value) { AllParts.Add(Part); }
 	}
 
+
+	// 头发是独立组件（HairComponent），不在身体材质槽里：HideBodyParts 含 hair 时单独隐藏它。
+	bHairHiddenByOutfit = false;
+	for (const FName& Part : AllParts)
+	{
+		if (Part.ToString().Equals(TEXT("hair"), ESearchCase::IgnoreCase)) { bHairHiddenByOutfit = true; break; }
+	}
+	if (HairComponent)
+	{
+		HairComponent->SetVisibility(!bHairHiddenByOutfit, true);
+		HairComponent->SetHiddenInGame(bHairHiddenByOutfit, true);
+	}
 
 	for (const FName& PartName : AllParts)
 	{

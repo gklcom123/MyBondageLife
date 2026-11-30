@@ -496,6 +496,9 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_Outfits, BlueprintReadOnly, Category="Outfit", meta = (AllowPrivateAccess = "true"))
 	TArray<FName> OutfitItemIds;
 
+	/** 当前穿着的衣物是否要求隐藏头发（HideBodyParts 里含 hair）。 */
+	bool bHairHiddenByOutfit = false;
+
 	UPROPERTY(ReplicatedUsing = OnRep_Outfits, BlueprintReadOnly, Category="Outfit", meta = (AllowPrivateAccess = "true"))
 	TArray<FString> OutfitColorHex;
 
