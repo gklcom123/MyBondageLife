@@ -1704,6 +1704,20 @@ void AMyBondageLifePlayerController::OnPossess(APawn* InPawn)
 		}
 	}
 
+	// 本地玩家上线时，把账号里保存的身体比例（含肩宽）应用到角色；
+	// 否则角色会一直用默认值，直到打开衣柜手动改一次。
+	if (IsLocalController())
+	{
+		if (AMyBondageLifeCharacter* LocalCharacter = Cast<AMyBondageLifeCharacter>(InPawn))
+		{
+			if (const UMyBondageLifeAccountSubsystem* AccountSub = GetGameInstance()
+				? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
+			{
+				LocalCharacter->SetBodyProportions(AccountSub->GetBreastIndex(), AccountSub->GetWaistIndex(), AccountSub->GetThighIndex(), AccountSub->GetShoulderIndex());
+			}
+		}
+	}
+
 
 	ApplyCharacterNameToPawn();
 	// Remote players change our wardrobe through the service: poll it.
