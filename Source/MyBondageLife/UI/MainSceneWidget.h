@@ -96,6 +96,11 @@ protected:
 
 	UPROPERTY(Transient) TObjectPtr<class UMyBondageLifePasswordDialog> OnlineRoomPasswordDialog;
 	int32 PendingOnlineRoomIndex = -1;
+	FString PendingOnlineRoomId;
+	FString PendingOnlineRoomName;
+	FString PendingOnlineRoomLanguage;
+	FString PendingOnlineRoomVisitMode;
+	int32 PendingOnlineRoomMaxPlayers = 8;
 
 	/** Asks the room service for the current list. */
 	void RefreshRoomList();

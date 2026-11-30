@@ -970,7 +970,10 @@ void UMyBondageLifePlayerInfoWidget::HandleWardrobeClicked()
 	}
 
 	// Same rule as IsDisplayedCharacterFriend(): the player name is the account name.
-	FString Target;
+	// 优先使用角色上的账号名（在线房间 PlayerState 名可能是角色名）。
+	FString Target = Character->GetAccountName();
+	if (Target.IsEmpty())
+	{
 	if (const APlayerState* OwnerState = Character->GetPlayerState())
 	{
 		Target = OwnerState->GetPlayerName();
@@ -978,6 +981,7 @@ void UMyBondageLifePlayerInfoWidget::HandleWardrobeClicked()
 	if (Target.IsEmpty())
 	{
 		Target = Account->FindAccountByCharacterName(Character->GetCharacterName());
+	}
 	}
 
 	if (Target.IsEmpty() || !Account->IsFriend(Target))

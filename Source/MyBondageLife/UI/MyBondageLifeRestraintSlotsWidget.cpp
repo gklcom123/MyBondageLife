@@ -375,8 +375,13 @@ void UMyBondageLifeRestraintSlotsWidget::RefreshSlaveControlPanel()
 	UWidget* ControlPanel = WidgetTree->FindWidget(TEXT("W_Overlay_SlaveControlPanel"));
 	UButton* TractionButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_ControlBtn_Traction")));
 
-	const bool bShow = !ViewAccount.IsEmpty() && Account
-		&& Account->GetContractRoleWith(ViewAccount) == EMyBondageLifeContractRole::Master;
+	const EMyBondageLifeContractRole ViewRole = Account ? Account->GetContractRoleWith(ViewAccount) : EMyBondageLifeContractRole::None;
+	const bool bIsMaster = ViewRole == EMyBondageLifeContractRole::Master
+		|| ViewRole == EMyBondageLifeContractRole::TemporaryMaster;
+	// 只要目标有项圈或正被牵引，就显示面板（非主人只读）。
+	const bool bTargetHasCollar = Account && !Account->GetViewedRestraint(1).IsEmpty();
+	const bool bTargetTractioned = Account && !ViewAccount.IsEmpty() && Account->GetTractionFollowers().Contains(ViewAccount);
+	const bool bShow = !ViewAccount.IsEmpty() && Account && (bIsMaster || bTargetHasCollar || bTargetTractioned);
 
 	if (ControlPanel)
 	{
@@ -405,7 +410,7 @@ void UMyBondageLifeRestraintSlotsWidget::RefreshSlaveControlPanel()
 	const bool bCanTraction = bHasCollar && !bInFurnitureNow;
 		const bool bTractioned = Account && !ViewAccount.IsEmpty() && Account->GetTractionFollowers().Contains(ViewAccount);
 
-		TractionButton->SetIsEnabled(bShow && bCanTraction);
+		TractionButton->SetIsEnabled(bIsMaster && bCanTraction);
 		TractionButton->SetToolTipText(FText::FromString(bHasCollar ? FString() : TEXT("需要目标穿戴项圈")));
 
 		if (UTextBlock* Label = Cast<UTextBlock>(TractionButton->GetChildAt(0)))
@@ -435,7 +440,8 @@ void UMyBondageLifeRestraintSlotsWidget::HandleTractionClicked()
 	}
 
 	// 点击时再校验一次：必须是主人且目标戴项圈。
-	if (Account->GetContractRoleWith(ViewAccount) != EMyBondageLifeContractRole::Master)
+	const EMyBondageLifeContractRole ClickRole = Account->GetContractRoleWith(ViewAccount);
+	if (ClickRole != EMyBondageLifeContractRole::Master && ClickRole != EMyBondageLifeContractRole::TemporaryMaster)
 	{
 		return;
 	}

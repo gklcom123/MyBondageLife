@@ -40,7 +40,8 @@
 #include "Network/MyBondageLifeLanDiscoverySubsystem.h"
 #include "Network/MyBondageLifeRoomSubsystem.h"
 #include "Network/MyBondageLifeSessionSubsystem.h"
-#include "TimerManager.h"
+#include "TimerManager.h"
+
 #include "UI/MyBondageLifePasswordDialog.h"
 
 
@@ -815,10 +816,16 @@ void UMainSceneWidget::JoinRoomByIndex(int32 RoomIndex)
 	if (Room.bHasPassword)
 	{
 		PendingOnlineRoomIndex = RoomIndex;
+		PendingOnlineRoomId = Room.RoomId;
+		PendingOnlineRoomName = Room.RoomName;
+		PendingOnlineRoomLanguage = Room.Language;
+		PendingOnlineRoomVisitMode = Room.VisitMode;
+		PendingOnlineRoomMaxPlayers = Room.MaxPlayers;
 		if (!OnlineRoomPasswordDialog)
 		{
 			OnlineRoomPasswordDialog = CreateWidget<UMyBondageLifePasswordDialog>(this, UMyBondageLifePasswordDialog::StaticClass());
 			if (OnlineRoomPasswordDialog)
+		if (OnlineRoomPasswordDialog) { OnlineRoomPasswordDialog->AddToViewport(120); }
 			{
 				OnlineRoomPasswordDialog->OnConfirmed.AddUniqueDynamic(this, &UMainSceneWidget::HandleOnlineRoomPasswordConfirmed);
 				OnlineRoomPasswordDialog->OnCancelled.AddUniqueDynamic(this, &UMainSceneWidget::HandleOnlineRoomPasswordCancelled);
@@ -1271,6 +1278,10 @@ void UMainSceneWidget::SaveRoomInfoCache(const FMyBondageLifeRoomSettings& Setti
 	Root->SetNumberField(TEXT("maxPlayers"), Settings.MaxPlayers);
 	Root->SetNumberField(TEXT("visitMode"), Settings.VisitMode);
 	Root->SetStringField(TEXT("admins"), Settings.Admins);
+	if (const UMyBondageLifeAccountSubsystem* CacheAccount = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
+	{
+		Root->SetStringField(TEXT("account"), CacheAccount->GetAccountName());
+	}
 	Root->SetStringField(TEXT("whitelist"), Settings.Whitelist);
 	Root->SetStringField(TEXT("blacklist"), Settings.Blacklist);
 
@@ -1295,6 +1306,14 @@ bool UMainSceneWidget::LoadRoomInfoCache(FMyBondageLifeRoomSettings& OutSettings
 	double Number = 0.0;
 	if (Root->TryGetNumberField(TEXT("maxPlayers"), Number)) { OutSettings.MaxPlayers = static_cast<int32>(Number); }
 	if (Root->TryGetNumberField(TEXT("visitMode"), Number)) { OutSettings.VisitMode = static_cast<int32>(Number); }
+	// 只使用当前账号自己的缓存，避免回填别人的房间信息。
+	FString CachedAccount;
+	Root->TryGetStringField(TEXT("account"), CachedAccount);
+	const UMyBondageLifeAccountSubsystem* CurrentAccount = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	if (CachedAccount.IsEmpty() || !CurrentAccount || !CachedAccount.Equals(CurrentAccount->GetAccountName(), ESearchCase::IgnoreCase))
+	{
+		return false;
+	}
 	Root->TryGetStringField(TEXT("admins"), OutSettings.Admins);
 	Root->TryGetStringField(TEXT("whitelist"), OutSettings.Whitelist);
 	Root->TryGetStringField(TEXT("blacklist"), OutSettings.Blacklist);
@@ -1588,24 +1607,27 @@ void UMainSceneWidget::HandleRoomInfoConfirmClicked()
 
 void UMainSceneWidget::HandleOnlineRoomPasswordConfirmed(const FString& Password)
 {
-	if (DisplayedRooms.IsValidIndex(PendingOnlineRoomIndex))
+	if (!PendingOnlineRoomId.IsEmpty())
 	{
-		const FMyBondageLifeServerRoom Room = DisplayedRooms[PendingOnlineRoomIndex];
 		if (UMyBondageLifeRoomSubsystem* Rooms = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeRoomSubsystem>() : nullptr)
 		{
 			if (UMyBondageLifeSessionSubsystem* S = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr)
 			{
-				int32 ModeValue = Room.VisitMode == TEXT("admin") ? 1 : (Room.VisitMode == TEXT("admin_whitelist") ? 2 : 0);
-				S->SetRoomDisplayMeta(Room.Language, ModeValue);
+				int32 ModeValue = PendingOnlineRoomVisitMode == TEXT("admin") ? 1 : (PendingOnlineRoomVisitMode == TEXT("admin_whitelist") ? 2 : 0);
+				S->SetRoomDisplayMeta(PendingOnlineRoomLanguage, ModeValue);
+				S->SetJoinedRoomInfo(PendingOnlineRoomName, PendingOnlineRoomMaxPlayers);
 			}
-			if (UMyBondageLifeSessionSubsystem* S2 = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr) { S2->SetJoinedRoomInfo(Room.RoomName, Room.MaxPlayers); }
-			Rooms->JoinRoom(Room.RoomId, Password);
+			Rooms->JoinRoom(PendingOnlineRoomId, Password);
 		}
 	}
 	PendingOnlineRoomIndex = -1;
+	PendingOnlineRoomId.Reset();
+	bJoinInProgress = false;
 }
 
 void UMainSceneWidget::HandleOnlineRoomPasswordCancelled()
 {
 	PendingOnlineRoomIndex = -1;
+	PendingOnlineRoomId.Reset();
+	bJoinInProgress = false;
 }
