@@ -32,6 +32,8 @@ class MYBONDAGELIFE_API UMyBondageLifeBgmListWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
+	UMyBondageLifeBgmListWidget(const FObjectInitializer& ObjectInitializer);
+
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeConstruct() override;
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
@@ -59,5 +61,7 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> ListBox;
 	UPROPERTY(Transient) TObjectPtr<UButton> CloseButton;
 	bool bBuilt = false;
+	/** WBP_BGM_Button 的类：硬引用，保证打包后 cooker 保留并且不依赖运行时 AssetRegistry。 */
+	UPROPERTY() TSubclassOf<class UMyBondageLifeBgmButtonWidget> RowButtonClass;
 	UPROPERTY(Transient) TArray<TObjectPtr<class UMyBondageLifeBgmButtonWidget>> RowButtons;
 };

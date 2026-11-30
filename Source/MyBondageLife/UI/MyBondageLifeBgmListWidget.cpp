@@ -15,6 +15,17 @@
 #include "UI/MyBondageLifeBgmButtonWidget.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/Blueprint.h"
+#include "UObject/ConstructorHelpers.h"
+
+UMyBondageLifeBgmListWidget::UMyBondageLifeBgmListWidget(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	static ConstructorHelpers::FClassFinder<UMyBondageLifeBgmButtonWidget> RowCls(TEXT("/Game/UI/WBP_BGM_Button"));
+	if (RowCls.Succeeded())
+	{
+		RowButtonClass = RowCls.Class;
+	}
+}
 
 TSharedRef<SWidget> UMyBondageLifeBgmListWidget::RebuildWidget()
 {
@@ -117,7 +128,12 @@ void UMyBondageLifeBgmListWidget::RebuildList()
 	ListBox->ClearChildren();
 	RowButtons.Reset();
 
-	UClass* ButtonClass = nullptr;
+	UClass* ButtonClass = RowButtonClass ? RowButtonClass.Get() : nullptr;
+	if (!ButtonClass)
+	{
+		ButtonClass = LoadClass<UMyBondageLifeBgmButtonWidget>(nullptr, TEXT("/Game/UI/WBP_BGM_Button.WBP_BGM_Button_C"));
+	}
+	if (!ButtonClass)
 	{
 		IAssetRegistry& Registry = FAssetRegistryModule::GetRegistry();
 		TArray<FAssetData> Assets;
