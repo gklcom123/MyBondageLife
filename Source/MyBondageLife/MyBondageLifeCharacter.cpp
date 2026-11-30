@@ -2879,6 +2879,11 @@ void AMyBondageLifeCharacter::SetBodyProportions(int32 NewBreast, int32 NewWaist
 	ApplyBodyProportions();
 }
 
+void AMyBondageLifeCharacter::ServerSetBodyProportions_Implementation(int32 NewBreast, int32 NewWaist, int32 NewThigh, int32 NewShoulder)
+{
+	SetBodyProportions(NewBreast, NewWaist, NewThigh, NewShoulder);
+}
+
 void AMyBondageLifeCharacter::ApplyBodyProportions()
 {
 	USkeletalMeshComponent* BodyMesh = GetMesh();

@@ -120,6 +120,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Body")
 	void SetShoulderIndexPublic(int32 S) { SetBodyProportions(BreastIndex, WaistIndex, ThighIndex, S); }
 
+	/** 客户端把账号里的身体比例交给服务端，避免服务端默认值把客户端设置覆盖掉。 */
+	UFUNCTION(Server, Reliable)
+	void ServerSetBodyProportions(int32 NewBreast, int32 NewWaist, int32 NewThigh, int32 NewShoulder);
+
 	/** AnimBP 用：按骨骼名返回身体比例缩放（Scale Bone 节点的 Scale 输入）。 */
 	UFUNCTION(BlueprintPure, Category = "Appearance", meta = (BlueprintThreadSafe))
 	static FVector GetBodyBoneScale(FName BoneName, int32 InBreastIndex, int32 InWaistIndex, int32 InThighIndex);
