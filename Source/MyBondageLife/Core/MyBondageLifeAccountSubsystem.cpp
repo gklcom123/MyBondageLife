@@ -3752,6 +3752,12 @@ void UMyBondageLifeAccountSubsystem::RequestUpdateBodyProportions(int32 NewBreas
 	const int32 Thigh = FMath::Clamp(NewThigh, 0, 2);
 	const int32 Shoulder = FMath::Clamp(NewShoulder, 0, 1);
 
+	// 先本地生效，避免请求返回前角色/界面又被旧值覆盖。
+	BreastIndex = Breast;
+	WaistIndex = Waist;
+	ThighIndex = Thigh;
+	ShoulderIndex = Shoulder;
+
 	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetNumberField(TEXT("breastIndex"), Breast);
 	Body->SetNumberField(TEXT("waistIndex"), Waist);

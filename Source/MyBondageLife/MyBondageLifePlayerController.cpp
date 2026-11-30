@@ -146,14 +146,6 @@ void AMyBondageLifePlayerController::ApplyAccountBodyProportions()
 	LocalCharacter->SetBodyProportions(AccountSub->GetBreastIndex(), AccountSub->GetWaistIndex(), AccountSub->GetThighIndex(), AccountSub->GetShoulderIndex());
 	LocalCharacter->ServerSetBodyProportions(AccountSub->GetBreastIndex(), AccountSub->GetWaistIndex(), AccountSub->GetThighIndex(), AccountSub->GetShoulderIndex());
 
-	// 最多重复 10 次（5 秒），确保服务端复制回来的默认值不会把账号值压掉。
-	if (++BodyProportionsReapplyCount >= 10)
-	{
-		if (UWorld* PropsWorld = GetWorld())
-		{
-			PropsWorld->GetTimerManager().ClearTimer(BodyProportionsReapplyTimer);
-		}
-	}
 }
 
 void AMyBondageLifePlayerController::ShowLogin()
@@ -1733,14 +1725,6 @@ void AMyBondageLifePlayerController::OnPossess(APawn* InPawn)
 	// 本地玩家上线时，把账号里保存的身体比例（含肩宽）应用到角色；
 	// 否则角色会一直用默认值，直到打开衣柜手动改一次。
 	ApplyAccountBodyProportions();
-
-	// 登录资料可能在 possession 之后才到齐，短时间内重复应用几次。
-	BodyProportionsReapplyCount = 0;
-	if (UWorld* PropsWorld = GetWorld())
-	{
-		PropsWorld->GetTimerManager().SetTimer(BodyProportionsReapplyTimer, this,
-			&AMyBondageLifePlayerController::ApplyAccountBodyProportions, 0.5f, true);
-	}
 
 
 	ApplyCharacterNameToPawn();
