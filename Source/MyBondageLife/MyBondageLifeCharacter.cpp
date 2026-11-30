@@ -2952,18 +2952,18 @@ void AMyBondageLifeCharacter::ApplyBodyProportions()
 	SetVectorProperty(TEXT("NeckScale"), GetBodyBoneScale(TEXT("neck_01"), BreastIndex, WaistIndex, ThighIndex));
 	SetVectorProperty(TEXT("ThighScale"), GetBodyBoneScale(TEXT("thigh_l"), BreastIndex, WaistIndex, ThighIndex));
 
-	// 肩宽：两档（0=正常，1=小号）。
-	const bool bSmallShoulder = ShoulderIndex == 1;
-	SetVectorProperty(TEXT("ShoulderFix"), bSmallShoulder ? FVector(0.9f, 1.0f, 1.0f) : FVector(1.0f, 1.0f, 1.0f));
-	SetVectorProperty(TEXT("ShoulderFix_Spine04"), bSmallShoulder ? FVector(1.0f, 1.0f, 0.9f) : FVector(1.0f, 1.0f, 1.0f));
+	// 肩宽：两档（0=正常，1=小号），和上面一样通过 GetBodyBoneScale 取值。
+	SetVectorProperty(TEXT("ShoulderFix"), GetBodyBoneScale(TEXT("clavicle_l"), BreastIndex, WaistIndex, ThighIndex, ShoulderIndex));
+	SetVectorProperty(TEXT("ShoulderFix_Spine04"), GetBodyBoneScale(TEXT("spine_04"), BreastIndex, WaistIndex, ThighIndex, ShoulderIndex));
 }
 
-FVector AMyBondageLifeCharacter::GetBodyBoneScale(FName BoneName, int32 InBreastIndex, int32 InWaistIndex, int32 InThighIndex)
+FVector AMyBondageLifeCharacter::GetBodyBoneScale(FName BoneName, int32 InBreastIndex, int32 InWaistIndex, int32 InThighIndex, int32 InShoulderIndex)
 {
 	const FString Name = BoneName.ToString().ToLower();
 	const int32 Breast = FMath::Clamp(InBreastIndex, 0, 3);
 	const int32 Waist = FMath::Clamp(InWaistIndex, 0, 2);
 	const int32 Thigh = FMath::Clamp(InThighIndex, 0, 2);
+	const int32 Shoulder = FMath::Clamp(InShoulderIndex, 0, 1);
 
 	if (Name == TEXT("breast_l") || Name == TEXT("breast_r"))
 	{
@@ -2984,6 +2984,16 @@ FVector AMyBondageLifeCharacter::GetBodyBoneScale(FName BoneName, int32 InBreast
 		// Component Space + Replace 是"绝对缩放"：neck 固定 1，头部就保持正常大小。
 		return FVector(1.0f, 1.0f, 1.0f);
 		return FVector(1.0f, 1.0f, 1.0f);
+	}
+
+	if (Name == TEXT("clavicle_l") || Name == TEXT("clavicle_r") || Name == TEXT("shoulder"))
+	{
+		return Shoulder == 1 ? FVector(0.9f, 1.0f, 1.0f) : FVector(1.0f, 1.0f, 1.0f);
+	}
+
+	if (Name == TEXT("spine_04"))
+	{
+		return Shoulder == 1 ? FVector(1.0f, 1.0f, 0.9f) : FVector(1.0f, 1.0f, 1.0f);
 	}
 
 	if (Name == TEXT("thigh_l") || Name == TEXT("thigh_r"))

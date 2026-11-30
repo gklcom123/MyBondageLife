@@ -493,7 +493,8 @@ public:
 	int32 GetThighIndex() const { return ThighIndex; }
 	int32 GetShoulderIndex() const { return ShoulderIndex; }
 
-	void RequestUpdateBodyProportions(int32 NewBreast, int32 NewWaist, int32 NewThigh, int32 NewShoulder = 0);
+	/** NewShoulder < 0 表示本次不修改肩宽。 */
+	void RequestUpdateBodyProportions(int32 NewBreast, int32 NewWaist, int32 NewThigh, int32 NewShoulder = -1);
 
 	int32 GetSkinColorIndex() const { return SkinColorIndex; }
 	int32 GetLastBgmId() const { return LastBgmId; }

@@ -3750,13 +3750,16 @@ void UMyBondageLifeAccountSubsystem::RequestUpdateBodyProportions(int32 NewBreas
 	const int32 Breast = FMath::Clamp(NewBreast, 0, 3);
 	const int32 Waist = FMath::Clamp(NewWaist, 0, 2);
 	const int32 Thigh = FMath::Clamp(NewThigh, 0, 2);
-	const int32 Shoulder = FMath::Clamp(NewShoulder, 0, 1);
+	const int32 Shoulder = NewShoulder >= 0 ? FMath::Clamp(NewShoulder, 0, 1) : -1;
 
 	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetNumberField(TEXT("breastIndex"), Breast);
 	Body->SetNumberField(TEXT("waistIndex"), Waist);
 	Body->SetNumberField(TEXT("thighIndex"), Thigh);
-	Body->SetNumberField(TEXT("shoulderIndex"), Shoulder);
+	if (Shoulder >= 0)
+	{
+		Body->SetNumberField(TEXT("shoulderIndex"), Shoulder);
+	}
 
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 	SendFriendApiRequest(TEXT("PATCH"), TEXT("/users/me/body-proportions"), Body,
@@ -3772,7 +3775,7 @@ void UMyBondageLifeAccountSubsystem::RequestUpdateBodyProportions(int32 NewBreas
 			Self->BreastIndex = Breast;
 			Self->WaistIndex = Waist;
 			Self->ThighIndex = Thigh;
-			Self->ShoulderIndex = Shoulder;
+			if (Shoulder >= 0) { Self->ShoulderIndex = Shoulder; }
 		});
 }
 

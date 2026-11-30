@@ -127,7 +127,7 @@ public:
 
 	/** AnimBP 用：按骨骼名返回身体比例缩放（Scale Bone 节点的 Scale 输入）。 */
 	UFUNCTION(BlueprintPure, Category = "Appearance", meta = (BlueprintThreadSafe))
-	static FVector GetBodyBoneScale(FName BoneName, int32 InBreastIndex, int32 InWaistIndex, int32 InThighIndex);
+	static FVector GetBodyBoneScale(FName BoneName, int32 InBreastIndex, int32 InWaistIndex, int32 InThighIndex, int32 InShoulderIndex = 0);
 
 	/** UI 用：材质默认颜色。 */
 	FString GetOutfitDefaultColorHexForUI(int32 Slot, int32 Channel) const { return GetOutfitDefaultColorHex(Slot, Channel); }
