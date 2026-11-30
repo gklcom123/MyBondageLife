@@ -56,7 +56,7 @@ namespace
 		const TArray<FSkeletalMaterial>& Materials = Asset->GetMaterials();
 		for (int32 Index = 0; Index < Materials.Num(); ++Index)
 		{
-			if (Materials[Index].MaterialSlotName == SlotName)
+			if (Materials[Index].MaterialSlotName.ToString().Equals(SlotName.ToString(), ESearchCase::IgnoreCase))
 			{
 				return Component->GetMaterial(Index);
 			}
@@ -1566,7 +1566,8 @@ void AMyBondageLifeCharacter::ApplyOutfits()
 			for (int32 ShoeIndex = 0; ShoeIndex < ShoeMats.Num(); ++ShoeIndex)
 			{
 				const FName SlotName = ShoeMats[ShoeIndex].MaterialSlotName;
-				if (SlotName != FName(TEXT("sock1")) && SlotName != FName(TEXT("sock2"))) { continue; }
+				const FString SlotText = SlotName.ToString();
+				if (!SlotText.Equals(TEXT("sock1"), ESearchCase::IgnoreCase) && !SlotText.Equals(TEXT("sock2"), ESearchCase::IgnoreCase)) { continue; }
 				if (UMaterialInterface* SockMat = FindMaterialBySlotName(SocksMesh, SlotName))
 				{
 					ShoesMesh->SetMaterial(ShoeIndex, SockMat);
@@ -1816,7 +1817,8 @@ void AMyBondageLifeCharacter::ApplyOutfitColors()
 			for (int32 ShoeIndex4 = 0; ShoeIndex4 < ShoeMats4.Num(); ++ShoeIndex4)
 			{
 				const FName SlotName4 = ShoeMats4[ShoeIndex4].MaterialSlotName;
-				if (SlotName4 != FName(TEXT("sock1")) && SlotName4 != FName(TEXT("sock2"))) { continue; }
+				const FString SlotText4 = SlotName4.ToString();
+				if (!SlotText4.Equals(TEXT("sock1"), ESearchCase::IgnoreCase) && !SlotText4.Equals(TEXT("sock2"), ESearchCase::IgnoreCase)) { continue; }
 				if (UMaterialInterface* SockMat4 = FindMaterialBySlotName(SocksMesh4, SlotName4))
 				{
 					ShoesMesh4->SetMaterial(ShoeIndex4, SockMat4);
