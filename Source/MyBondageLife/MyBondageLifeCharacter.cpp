@@ -2886,6 +2886,19 @@ void AMyBondageLifeCharacter::ServerSetBodyProportions_Implementation(int32 NewB
 
 void AMyBondageLifeCharacter::ApplyBodyProportions()
 {
+	// 本地玩家以账号保存值为准：服务端复制下来的默认值（0/1）不能覆盖账号里的选择。
+	if (IsLocallyControlled())
+	{
+		if (const UMyBondageLifeAccountSubsystem* LocalAccount = GetGameInstance()
+			? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
+		{
+			BreastIndex = LocalAccount->GetBreastIndex();
+			WaistIndex = LocalAccount->GetWaistIndex();
+			ThighIndex = LocalAccount->GetThighIndex();
+			ShoulderIndex = LocalAccount->GetShoulderIndex();
+		}
+	}
+
 	USkeletalMeshComponent* BodyMesh = GetMesh();
 	if (!BodyMesh)
 	{
