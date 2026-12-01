@@ -5099,14 +5099,27 @@ void AMyBondageLifePlayerController::AttachHangingCables(AActor* Furniture)
 		}
 
 		FString SocketName = TEXT("hand_r");
-		if (const FStrProperty* SocketProp = CastField<FStrProperty>(Actor->GetClass()->FindPropertyByName(TEXT("HangingSlotName"))))
+		bool bSlotFound = false;
+		if (const FProperty* SlotProp = Actor->GetClass()->FindPropertyByName(TEXT("HangingSlotName")))
 		{
-			const FString Configured = SocketProp->GetPropertyValue_InContainer(Actor);
-			if (!Configured.IsEmpty())
+			if (const FStrProperty* StrProp = CastField<FStrProperty>(SlotProp))
 			{
-				SocketName = Configured;
+				const FString Configured = StrProp->GetPropertyValue_InContainer(Actor);
+				if (!Configured.IsEmpty()) { SocketName = Configured; bSlotFound = true; }
+			}
+			else if (const FNameProperty* NameProp = CastField<FNameProperty>(SlotProp))
+			{
+				const FName Configured = NameProp->GetPropertyValue_InContainer(Actor);
+				if (!Configured.IsNone()) { SocketName = Configured.ToString(); bSlotFound = true; }
+			}
+			else if (const FTextProperty* TextProp = CastField<FTextProperty>(SlotProp))
+			{
+				const FString Configured = TextProp->GetPropertyValue_InContainer(Actor).ToString();
+				if (!Configured.IsEmpty()) { SocketName = Configured; bSlotFound = true; }
 			}
 		}
+		UE_LOG(LogMyBondageLife, Log, TEXT("HangingCable: actor=%s class=%s slot=%s found=%d"),
+			*Actor->GetName(), *Actor->GetClass()->GetName(), *SocketName, bSlotFound ? 1 : 0);
 
 		Cable->SetAttachEndToComponent(CharMesh, FName(*SocketName));
 		Cable->EndLocation = FVector::ZeroVector;
