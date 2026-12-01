@@ -5067,6 +5067,7 @@ bool AMyBondageLifePlayerController::HandleFurnitureInteraction()
 void AMyBondageLifePlayerController::AttachHangingCables(AActor* Furniture)
 {
 	DetachHangingCables();
+	SetFunctionButtonListVisible(true);
 	AMyBondageLifeCharacter* OwnPawn = Cast<AMyBondageLifeCharacter>(GetPawn());
 	USkeletalMeshComponent* CharMesh = OwnPawn ? OwnPawn->GetMesh() : nullptr;
 	if (!Furniture || !CharMesh || !GetWorld())
@@ -5118,8 +5119,6 @@ void AMyBondageLifePlayerController::AttachHangingCables(AActor* Furniture)
 				if (!Configured.IsEmpty()) { SocketName = Configured; bSlotFound = true; }
 			}
 		}
-		UE_LOG(LogMyBondageLife, Log, TEXT("HangingCable: actor=%s class=%s slot=%s found=%d"),
-			*Actor->GetName(), *Actor->GetClass()->GetName(), *SocketName, bSlotFound ? 1 : 0);
 
 		Cable->SetAttachEndToComponent(CharMesh, FName(*SocketName));
 		Cable->EndLocation = FVector::ZeroVector;
@@ -5140,6 +5139,31 @@ void AMyBondageLifePlayerController::DetachHangingCables()
 		}
 	}
 	HangingCables.Reset();
+}
+
+void AMyBondageLifePlayerController::SetFunctionButtonListVisible(bool bVisible)
+{
+	if (!MainHudWidget || !MainHudWidget->WidgetTree)
+	{
+		return;
+	}
+
+	if (bVisible)
+	{
+		if (UWidget* List = FunctionBtnListWidget.Get())
+		{
+			List->SetVisibility(FunctionBtnListPrevVisibility);
+		}
+		FunctionBtnListWidget.Reset();
+		return;
+	}
+
+	if (UWidget* List = MainHudWidget->WidgetTree->FindWidget(TEXT("W_FunctionBtnList")))
+	{
+		FunctionBtnListWidget = List;
+		FunctionBtnListPrevVisibility = List->GetVisibility();
+		List->SetVisibility(ESlateVisibility::Collapsed);
+	}
 }
 
 void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBase* Furniture)
@@ -5193,6 +5217,9 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 	OwnPawn->ApplyFullAnmi(true);
 	OwnPawn->ServerSetFullAnmi(true);
 	AttachHangingCables(Furniture);
+	// 只有笼子类（或带悬挂缆索的）家具才隐藏主界面功能按钮列表。
+	const bool bCageLikeFurniture = Furniture->GetClass()->GetName().Contains(TEXT("Cage"), ESearchCase::IgnoreCase) || HangingCables.Num() > 0;
+	SetFunctionButtonListVisible(!bCageLikeFurniture);
 	FTransform SocketTransform = Furniture->GetInteractionTransform();
 	if (const UCapsuleComponent* Capsule = OwnPawn->GetCapsuleComponent())
 	{
@@ -5212,6 +5239,7 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 void AMyBondageLifePlayerController::DetachFromFurniture(bool bMoveForward)
 {
 	DetachHangingCables();
+	SetFunctionButtonListVisible(true);
 	AMyBondageLifeCharacter* OwnPawn = Cast<AMyBondageLifeCharacter>(GetPawn());
 	if (OwnPawn)
 	{
