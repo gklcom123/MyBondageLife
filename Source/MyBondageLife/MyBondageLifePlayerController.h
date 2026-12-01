@@ -664,6 +664,11 @@ public:
 	UPROPERTY(Transient)
 	TObjectPtr<AActor> ChainCableActor;
 
+	/** 家具交互时绑到角色身上的悬挂缆索（Actor_HangingCable 里的 Cable 组件）。 */
+	TArray<TWeakObjectPtr<class UCableComponent>> HangingCables;
+	void AttachHangingCables(AActor* Furniture);
+	void DetachHangingCables();
+
 	/** 统一 UI 字体：把已创建控件树里的所有 TextBlock 换成 AlimamaFangYuanTiVF-Thin-2_Font。 */
 	void ApplyUIFontsPass();
 	FTimerHandle UIFontTimer;

@@ -55,6 +55,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "CableComponent.h"
 #include "GameFramework/PlayerState.h"
 #include "InputMappingContext.h"
 #include "MyBondageLife.h"
@@ -5063,6 +5064,71 @@ bool AMyBondageLifePlayerController::HandleFurnitureInteraction()
 	return true;
 }
 
+void AMyBondageLifePlayerController::AttachHangingCables(AActor* Furniture)
+{
+	DetachHangingCables();
+	AMyBondageLifeCharacter* OwnPawn = Cast<AMyBondageLifeCharacter>(GetPawn());
+	USkeletalMeshComponent* CharMesh = OwnPawn ? OwnPawn->GetMesh() : nullptr;
+	if (!Furniture || !CharMesh || !GetWorld())
+	{
+		return;
+	}
+
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		AActor* Actor = *It;
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+		if (!Actor->GetClass()->GetName().Contains(TEXT("HangingCable"), ESearchCase::IgnoreCase))
+		{
+			continue;
+		}
+		const bool bChildOfFurniture = Actor->GetAttachParentActor() == Furniture;
+		const bool bNearFurniture = FVector::DistSquared(Actor->GetActorLocation(), Furniture->GetActorLocation()) < FMath::Square(800.0f);
+		if (!bChildOfFurniture && !bNearFurniture)
+		{
+			continue;
+		}
+
+		UCableComponent* Cable = Actor->FindComponentByClass<UCableComponent>();
+		if (!Cable)
+		{
+			continue;
+		}
+
+		FString SocketName = TEXT("hand_r");
+		if (const FStrProperty* SocketProp = CastField<FStrProperty>(Actor->GetClass()->FindPropertyByName(TEXT("HangingSlotName"))))
+		{
+			const FString Configured = SocketProp->GetPropertyValue_InContainer(Actor);
+			if (!Configured.IsEmpty())
+			{
+				SocketName = Configured;
+			}
+		}
+
+		Cable->SetAttachEndToComponent(CharMesh, FName(*SocketName));
+		Cable->EndLocation = FVector::ZeroVector;
+		HangingCables.Add(Cable);
+	}
+
+	UE_LOG(LogMyBondageLife, Log, TEXT("Furniture: attached %d hanging cable(s)."), HangingCables.Num());
+}
+
+void AMyBondageLifePlayerController::DetachHangingCables()
+{
+	for (const TWeakObjectPtr<UCableComponent>& WeakCable : HangingCables)
+	{
+		if (UCableComponent* Cable = WeakCable.Get())
+		{
+			Cable->SetAttachEndToComponent(nullptr);
+			Cable->EndLocation = FVector(0.0f, 8.0f, 0.0f);
+		}
+	}
+	HangingCables.Reset();
+}
+
 void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBase* Furniture)
 {
 	AMyBondageLifeCharacter* OwnPawn = Cast<AMyBondageLifeCharacter>(GetPawn());
@@ -5113,6 +5179,7 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 
 	OwnPawn->ApplyFullAnmi(true);
 	OwnPawn->ServerSetFullAnmi(true);
+	AttachHangingCables(Furniture);
 	FTransform SocketTransform = Furniture->GetInteractionTransform();
 	if (const UCapsuleComponent* Capsule = OwnPawn->GetCapsuleComponent())
 	{
@@ -5131,6 +5198,7 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 
 void AMyBondageLifePlayerController::DetachFromFurniture(bool bMoveForward)
 {
+	DetachHangingCables();
 	AMyBondageLifeCharacter* OwnPawn = Cast<AMyBondageLifeCharacter>(GetPawn());
 	if (OwnPawn)
 	{

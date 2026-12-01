@@ -32,7 +32,8 @@ public class MyBondageLife : ModuleRules
 			"EOSSDK",
 			"EOSShared",
 			"SocketSubsystemEOS",
-			"OnlineSubsystemUtils"
+			"OnlineSubsystemUtils",
+			"CableComponent"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
