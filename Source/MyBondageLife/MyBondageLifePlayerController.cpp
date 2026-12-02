@@ -5067,7 +5067,6 @@ bool AMyBondageLifePlayerController::HandleFurnitureInteraction()
 void AMyBondageLifePlayerController::AttachHangingCables(AActor* Furniture)
 {
 	DetachHangingCables();
-	SetFunctionButtonListVisible(true);
 	AMyBondageLifeCharacter* OwnPawn = Cast<AMyBondageLifeCharacter>(GetPawn());
 	USkeletalMeshComponent* CharMesh = OwnPawn ? OwnPawn->GetMesh() : nullptr;
 	if (!Furniture || !CharMesh || !GetWorld())
@@ -5219,16 +5218,8 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 	OwnPawn->ApplyFullAnmi(true);
 	OwnPawn->ServerSetFullAnmi(true);
 	AttachHangingCables(Furniture);
-	// 只有笼子类（或带悬挂缆索的）家具才隐藏主界面功能按钮列表。
-	const FString FurnitureClassName = Furniture->GetClass()->GetName();
-	const bool bCageLikeFurniture =
-		FurnitureClassName.Contains(TEXT("Cage"), ESearchCase::IgnoreCase)
-		|| FurnitureClassName.Contains(TEXT("Hanging"), ESearchCase::IgnoreCase)
-		|| FurnitureClassName.Contains(TEXT("Hang"), ESearchCase::IgnoreCase)
-		|| FurnitureClassName.Contains(TEXT("Suspension"), ESearchCase::IgnoreCase)
-		|| FurnitureClassName.Contains(TEXT("Rope"), ESearchCase::IgnoreCase)
-		|| HangingCables.Num() > 0;
-	SetFunctionButtonListVisible(!bCageLikeFurniture);
+	// 交互任何 MyBondageLifeFurnitureBase 家具时隐藏主界面功能按钮列表。
+	SetFunctionButtonListVisible(false);
 	FTransform SocketTransform = Furniture->GetInteractionTransform();
 	if (const UCapsuleComponent* Capsule = OwnPawn->GetCapsuleComponent())
 	{
@@ -5248,7 +5239,6 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 void AMyBondageLifePlayerController::DetachFromFurniture(bool bMoveForward)
 {
 	DetachHangingCables();
-	SetFunctionButtonListVisible(true);
 	AMyBondageLifeCharacter* OwnPawn = Cast<AMyBondageLifeCharacter>(GetPawn());
 	if (OwnPawn)
 	{
