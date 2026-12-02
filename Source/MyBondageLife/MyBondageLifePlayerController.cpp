@@ -5137,6 +5137,28 @@ void AMyBondageLifePlayerController::AttachHangingCables(AActor* Furniture)
 				if (bSlotFound) { break; }
 			}
 		}
+		if (!bSlotFound)
+		{
+			// 兜底：允许用 Tag 指定槽位，格式 "Slot:spine_hanging" 或直接写槽名（含 _hanging）。
+			auto ReadTagSlot = [&SocketName, &bSlotFound](const TArray<FName>& InTags)
+			{
+				for (const FName& Tag : InTags)
+				{
+					const FString TagText = Tag.ToString();
+					if (TagText.StartsWith(TEXT("Slot:"), ESearchCase::IgnoreCase) && TagText.Len() > 5)
+					{
+						SocketName = TagText.Mid(5); bSlotFound = true; return;
+					}
+					if (TagText.Contains(TEXT("hanging"), ESearchCase::IgnoreCase))
+					{
+						SocketName = TagText; bSlotFound = true; return;
+					}
+				}
+			};
+			ReadTagSlot(Actor->Tags);
+			if (!bSlotFound && Cable) { ReadTagSlot(Cable->ComponentTags); }
+		}
+
 		UE_LOG(LogMyBondageLife, Log, TEXT("HangingCable: actor=%s class=%s slot=%s found=%d cable=%s"),
 			*Actor->GetName(), *Actor->GetClass()->GetName(), *SocketName, bSlotFound ? 1 : 0, *Cable->GetName());
 		Cable->SetAttachEndToComponent(CharMesh, FName(*SocketName));
