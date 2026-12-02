@@ -5279,6 +5279,8 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 	{
 		SocketTransform.AddToTranslation(FVector(0.0f, 0.0f, Capsule->GetScaledCapsuleHalfHeight()));
 	}
+	// 家具组件可能带缩放：只取位置/朝向，避免角色被家具缩放放大。
+	SocketTransform.SetScale3D(OwnPawn->GetActorScale3D());
 	OwnPawn->SetActorTransform(SocketTransform, false, nullptr, ETeleportType::TeleportPhysics);
 	// 服务器也要传送，否则客机会被服务器位置纠正回原地。
 	OwnPawn->ServerTeleportToFurniture(SocketTransform.GetLocation(), SocketTransform.Rotator());
