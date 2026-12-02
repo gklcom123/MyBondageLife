@@ -6891,6 +6891,8 @@ void AMyBondageLifePlayerController::UpdateOutlineTrace()
 		{
 			UMeshComponent* MeshComp = Cast<UMeshComponent>(Comp);
 			if (!MeshComp || !MeshComp->IsA<UStaticMeshComponent>()) { continue; }
+			// 带 NoOutline Tag 的网格不参与描边（组件或 Actor 上任一位置标记即可）。
+			if (MeshComp->ComponentHasTag(TEXT("NoOutline")) || Actor->ActorHasTag(TEXT("NoOutline"))) { continue; }
 			OutlinePrevOverlays.Emplace(MeshComp, MeshComp->GetOverlayMaterial());
 			MeshComp->SetOverlayMaterial(Overlay);
 		}
