@@ -5102,25 +5102,41 @@ void AMyBondageLifePlayerController::AttachHangingCables(AActor* Furniture)
 
 		FString SocketName = TEXT("hand_r");
 		bool bSlotFound = false;
-		if (const FProperty* SlotProp = Actor->GetClass()->FindPropertyByName(TEXT("HangingSlotName")))
+		// 先找精确名，再找任何名字里带 HangingSlot / SlotName 的字符串类属性（子类可能从别的父类继承）。
+		auto ReadSlotFrom = [&SocketName, &bSlotFound](const FProperty* SlotProp, const UObject* TargetObject)
 		{
+			if (!SlotProp || !TargetObject) { return; }
 			if (const FStrProperty* StrProp = CastField<FStrProperty>(SlotProp))
 			{
-				const FString Configured = StrProp->GetPropertyValue_InContainer(Actor);
+				const FString Configured = StrProp->GetPropertyValue_InContainer(TargetObject);
 				if (!Configured.IsEmpty()) { SocketName = Configured; bSlotFound = true; }
 			}
 			else if (const FNameProperty* NameProp = CastField<FNameProperty>(SlotProp))
 			{
-				const FName Configured = NameProp->GetPropertyValue_InContainer(Actor);
+				const FName Configured = NameProp->GetPropertyValue_InContainer(TargetObject);
 				if (!Configured.IsNone()) { SocketName = Configured.ToString(); bSlotFound = true; }
 			}
 			else if (const FTextProperty* TextProp = CastField<FTextProperty>(SlotProp))
 			{
-				const FString Configured = TextProp->GetPropertyValue_InContainer(Actor).ToString();
+				const FString Configured = TextProp->GetPropertyValue_InContainer(TargetObject).ToString();
 				if (!Configured.IsEmpty()) { SocketName = Configured; bSlotFound = true; }
 			}
+		};
+		ReadSlotFrom(Actor->GetClass()->FindPropertyByName(TEXT("HangingSlotName")), Actor);
+		if (!bSlotFound)
+		{
+			for (TFieldIterator<FProperty> PropIt(Actor->GetClass()); PropIt; ++PropIt)
+			{
+				const FString PropName = PropIt->GetName();
+				if (!PropName.Contains(TEXT("HangingSlot"), ESearchCase::IgnoreCase)
+					&& !PropName.Contains(TEXT("SlotName"), ESearchCase::IgnoreCase))
+				{
+					continue;
+				}
+				ReadSlotFrom(*PropIt, Actor);
+				if (bSlotFound) { break; }
+			}
 		}
-
 		UE_LOG(LogMyBondageLife, Log, TEXT("HangingCable: actor=%s class=%s slot=%s found=%d cable=%s"),
 			*Actor->GetName(), *Actor->GetClass()->GetName(), *SocketName, bSlotFound ? 1 : 0, *Cable->GetName());
 		Cable->SetAttachEndToComponent(CharMesh, FName(*SocketName));
