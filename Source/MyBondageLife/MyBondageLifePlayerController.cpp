@@ -5121,6 +5121,8 @@ void AMyBondageLifePlayerController::AttachHangingCables(AActor* Furniture)
 			}
 		}
 
+		UE_LOG(LogMyBondageLife, Log, TEXT("HangingCable: actor=%s class=%s slot=%s found=%d cable=%s"),
+			*Actor->GetName(), *Actor->GetClass()->GetName(), *SocketName, bSlotFound ? 1 : 0, *Cable->GetName());
 		Cable->SetAttachEndToComponent(CharMesh, FName(*SocketName));
 		Cable->EndLocation = FVector::ZeroVector;
 		HangingCables.Add(Cable);
