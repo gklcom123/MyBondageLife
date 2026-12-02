@@ -5159,6 +5159,20 @@ void AMyBondageLifePlayerController::AttachHangingCables(AActor* Furniture)
 			if (!bSlotFound && Cable) { ReadTagSlot(Cable->ComponentTags); }
 		}
 
+		if (!bSlotFound)
+		{
+			FString Props;
+			for (TFieldIterator<FProperty> PropIt(Actor->GetClass()); PropIt; ++PropIt)
+			{
+				const FString PropName = PropIt->GetName();
+				if (PropName.Contains(TEXT("Slot"), ESearchCase::IgnoreCase) || PropName.Contains(TEXT("Hanging"), ESearchCase::IgnoreCase) || PropName.Contains(TEXT("Socket"), ESearchCase::IgnoreCase))
+				{
+					Props += PropName + TEXT(",");
+				}
+			}
+			UE_LOG(LogMyBondageLife, Log, TEXT("HangingCable: no slot on %s (super=%s) props=[%s]"),
+				*Actor->GetClass()->GetName(), Actor->GetClass()->GetSuperClass() ? *Actor->GetClass()->GetSuperClass()->GetName() : TEXT("None"), *Props);
+		}
 		UE_LOG(LogMyBondageLife, Log, TEXT("HangingCable: actor=%s class=%s slot=%s found=%d cable=%s"),
 			*Actor->GetName(), *Actor->GetClass()->GetName(), *SocketName, bSlotFound ? 1 : 0, *Cable->GetName());
 		Cable->SetAttachEndToComponent(CharMesh, FName(*SocketName));
