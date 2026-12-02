@@ -5086,9 +5086,11 @@ void AMyBondageLifePlayerController::AttachHangingCables(AActor* Furniture)
 		{
 			continue;
 		}
+		// 只认属于这个家具的缆索：子 Actor / Owner 指向它，或距离非常近（同一个小范围）。
 		const bool bChildOfFurniture = Actor->GetAttachParentActor() == Furniture;
-		const bool bNearFurniture = FVector::DistSquared(Actor->GetActorLocation(), Furniture->GetActorLocation()) < FMath::Square(800.0f);
-		if (!bChildOfFurniture && !bNearFurniture)
+		const bool bOwnedByFurniture = Actor->GetOwner() == Furniture;
+		const bool bVeryNearFurniture = FVector::DistSquared(Actor->GetActorLocation(), Furniture->GetActorLocation()) < FMath::Square(250.0f);
+		if (!bChildOfFurniture && !bOwnedByFurniture && !bVeryNearFurniture)
 		{
 			continue;
 		}
@@ -5218,7 +5220,14 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 	OwnPawn->ServerSetFullAnmi(true);
 	AttachHangingCables(Furniture);
 	// 只有笼子类（或带悬挂缆索的）家具才隐藏主界面功能按钮列表。
-	const bool bCageLikeFurniture = Furniture->GetClass()->GetName().Contains(TEXT("Cage"), ESearchCase::IgnoreCase) || HangingCables.Num() > 0;
+	const FString FurnitureClassName = Furniture->GetClass()->GetName();
+	const bool bCageLikeFurniture =
+		FurnitureClassName.Contains(TEXT("Cage"), ESearchCase::IgnoreCase)
+		|| FurnitureClassName.Contains(TEXT("Hanging"), ESearchCase::IgnoreCase)
+		|| FurnitureClassName.Contains(TEXT("Hang"), ESearchCase::IgnoreCase)
+		|| FurnitureClassName.Contains(TEXT("Suspension"), ESearchCase::IgnoreCase)
+		|| FurnitureClassName.Contains(TEXT("Rope"), ESearchCase::IgnoreCase)
+		|| HangingCables.Num() > 0;
 	SetFunctionButtonListVisible(!bCageLikeFurniture);
 	FTransform SocketTransform = Furniture->GetInteractionTransform();
 	if (const UCapsuleComponent* Capsule = OwnPawn->GetCapsuleComponent())
