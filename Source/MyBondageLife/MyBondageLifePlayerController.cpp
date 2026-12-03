@@ -42,6 +42,7 @@
 
 #include "Network/MyBondageLifeRoomSubsystem.h"
 #include "Core/MyBondageLifeFurnitureBase.h"
+#include "Core/MyBondageLifeDoor.h"
 
 #include "Components/AudioComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -1743,6 +1744,16 @@ void AMyBondageLifePlayerController::OnPossess(APawn* InPawn)
 	// mouse back to the game so the look axis keeps working.
 	EnsureInputSetup();
 
+	// 门状态拉取完成后应用到关卡里的所有门。
+	if (UGameInstance* DoorGI = GetGameInstance())
+	{
+		if (UMyBondageLifeAccountSubsystem* DoorAccount = DoorGI->GetSubsystem<UMyBondageLifeAccountSubsystem>())
+		{
+			DoorAccount->OnDoorsChanged.AddUniqueDynamic(this, &AMyBondageLifePlayerController::ApplyDoorStates);
+		}
+	}
+
+
 	// 统一字体：登录/菜单/游戏内控件都会在此后创建，用低频轮询持续覆盖。
 	// The engine's ignore counters live on the controller and survive a travel, so
 	// clear them before the input mode is applied for the new pawn.
@@ -1899,6 +1910,10 @@ void AMyBondageLifePlayerController::SetupInputComponent()
 	// R：靠近椅子时坐下 / 起身（家具相关交互统一用 R）
 	InputComponent->BindKey(EKeys::R, IE_Pressed, this,
 		&AMyBondageLifePlayerController::HandleSitKeyPressed);
+
+	// T：靠近门时锁门 / 解锁（仅房主）
+	InputComponent->BindKey(EKeys::T, IE_Pressed, this,
+		&AMyBondageLifePlayerController::HandleDoorLockKeyPressed);
 
 	// G：靠近好友时打开对方拘束页（人际交互，保持不变）
 	InputComponent->BindKey(EKeys::G, IE_Pressed, this,
@@ -3231,6 +3246,11 @@ void AMyBondageLifePlayerController::HandleInteractPressed()
 void AMyBondageLifePlayerController::HandleSitKeyPressed()
 {
 	if (TryOpenBgmPanel())
+	{
+		return;
+	}
+
+	if (HandleDoorInteraction())
 	{
 		return;
 	}
@@ -4785,6 +4805,7 @@ void AMyBondageLifePlayerController::RefreshFurnitureStatePeriodic()
 		bInFurniture = false;
 		}
 		Account->RefreshFurnitureState(Host);
+		Account->RefreshDoorStates(Host);
 	}
 }
 
@@ -4873,6 +4894,7 @@ void AMyBondageLifePlayerController::UpdateFurnitureProximity()
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
 
 	NearbyFurniture = nullptr;
+	NearbyDoor = nullptr;
 	if (World && OwnPawn && Account)
 	{
 		float Best = 260.0f;
@@ -4921,6 +4943,7 @@ void AMyBondageLifePlayerController::UpdateFurnitureProximity()
 			FurnitureHintWidget->SetVisibility(ESlateVisibility::Collapsed);
 		}
 
+		UpdateDoorProximity(OwnPawn, Account);
 		return;
 	}
 
@@ -5062,6 +5085,148 @@ bool AMyBondageLifePlayerController::HandleFurnitureInteraction()
 	}
 
 	return true;
+}
+
+void AMyBondageLifePlayerController::UpdateDoorProximity(AMyBondageLifeCharacter* OwnPawn, UMyBondageLifeAccountSubsystem* Account)
+{
+	if (!OwnPawn || !Account || !GetWorld() || bInFurniture)
+	{
+		return;
+	}
+
+	AMyBondageLifeDoor* BestDoor = nullptr;
+	float BestDistance = 300.0f;
+	for (TActorIterator<AMyBondageLifeDoor> It(GetWorld()); It; ++It)
+	{
+		AMyBondageLifeDoor* Door = *It;
+		if (!IsValid(Door) || Door->GetDoorName().IsEmpty())
+		{
+			continue;
+		}
+		const float Distance = FVector::Dist(OwnPawn->GetActorLocation(), Door->GetActorLocation());
+		if (Distance <= BestDistance)
+		{
+			BestDistance = Distance;
+			BestDoor = Door;
+		}
+	}
+
+	NearbyDoor = BestDoor;
+	if (!BestDoor)
+	{
+		if (FurnitureHintWidget)
+		{
+			FurnitureHintWidget->SetVisibility(ESlateVisibility::Collapsed);
+		}
+		return;
+	}
+
+	const FString HostAccount = GetFurnitureHostAccount();
+	const bool bIsHost = !HostAccount.IsEmpty()
+		&& Account->GetAccountName().Equals(HostAccount, ESearchCase::IgnoreCase);
+
+	FString Text;
+	if (BestDoor->IsLocked())
+	{
+		Text = bIsHost ? TEXT("按[T]解锁") : TEXT("该门已被锁");
+	}
+	else
+	{
+		Text = BestDoor->IsOpen() ? TEXT("按[R]关门") : TEXT("按[R]开门");
+		if (bIsHost && !BestDoor->IsOpen())
+		{
+			Text += TEXT("\n按[T]锁门");
+		}
+	}
+	ShowFurnitureHint(Text);
+}
+
+bool AMyBondageLifePlayerController::HandleDoorInteraction()
+{
+	AMyBondageLifeDoor* Door = NearbyDoor.Get();
+	if (!Door || bInFurniture || Door->IsLocked())
+	{
+		return false;
+	}
+
+	const bool bOpen = !Door->IsOpen();
+	ServerRequestDoorOpen(Door, bOpen);
+	if (UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
+	{
+		Account->RequestDoorOpen(GetFurnitureHostAccount(), Door->GetDoorName(), bOpen);
+	}
+	return true;
+}
+
+void AMyBondageLifePlayerController::HandleDoorLockKeyPressed()
+{
+	AMyBondageLifeDoor* Door = NearbyDoor.Get();
+	if (!Door || bInFurniture || Door->IsOpen())
+	{
+		return;
+	}
+	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	const FString HostAccount = GetFurnitureHostAccount();
+	if (!Account || HostAccount.IsEmpty()
+		|| !Account->GetAccountName().Equals(HostAccount, ESearchCase::IgnoreCase))
+	{
+		return;
+	}
+
+	const bool bLock = !Door->IsLocked();
+	ServerRequestDoorLock(Door, bLock);
+	Account->RequestDoorLock(HostAccount, Door->GetDoorName(), bLock);
+}
+
+void AMyBondageLifePlayerController::ApplyDoorStates()
+{
+	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	if (!Account || !GetWorld())
+	{
+		return;
+	}
+
+	for (TActorIterator<AMyBondageLifeDoor> It(GetWorld()); It; ++It)
+	{
+		AMyBondageLifeDoor* Door = *It;
+		if (!IsValid(Door) || Door->GetDoorName().IsEmpty())
+		{
+			continue;
+		}
+		if (const FMyBondageLifeDoorState* State = Account->FindDoor(Door->GetDoorName()))
+		{
+			Door->ApplyStateLocal(State->bOpen, State->bLocked);
+		}
+	}
+}
+
+void AMyBondageLifePlayerController::ServerRequestDoorOpen_Implementation(AMyBondageLifeDoor* Door, bool bOpen)
+{
+	if (!IsValid(Door) || Door->IsLocked())
+	{
+		return;
+	}
+	Door->ApplyOpenState(bOpen);
+}
+
+void AMyBondageLifePlayerController::ServerRequestDoorLock_Implementation(AMyBondageLifeDoor* Door, bool bLock)
+{
+	if (!IsValid(Door) || Door->IsOpen())
+	{
+		return;
+	}
+	const UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	const FString HostAccount = GetFurnitureHostAccount();
+	if (!Account || HostAccount.IsEmpty()
+		|| !Account->GetAccountName().Equals(HostAccount, ESearchCase::IgnoreCase))
+	{
+		return;
+	}
+	Door->ApplyLockedState(bLock);
 }
 
 void AMyBondageLifePlayerController::AttachHangingCables(AActor* Furniture)

@@ -396,6 +396,19 @@ struct FMyBondageLifeQuestEntry
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMyBondageLifeShopChanged);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FMyBondageLifeShopPurchaseFinished, bool, bSuccess, const FString&, ItemId, const FString&, ErrorCode);
 
+
+/** 一扇门的服务端状态。 */
+USTRUCT()
+struct FMyBondageLifeDoorState
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FString DoorName;
+	UPROPERTY() bool bOpen = false;
+	UPROPERTY() bool bLocked = false;
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMyBondageLifeDoorsChanged);
 UCLASS()
 class MYBONDAGELIFE_API UMyBondageLifeAccountSubsystem : public UGameInstanceSubsystem
 {
@@ -577,6 +590,13 @@ public:
 
 	// ---- 固定式家具 ----
 	void RefreshFurnitureState(const FString& HostAccount);
+
+	/** 读取某个房主房间内所有门的状态。 */
+	void RefreshDoorStates(const FString& HostAccount);
+	const TArray<FMyBondageLifeDoorState>& GetDoorStates() const { return DoorStates; }
+	const FMyBondageLifeDoorState* FindDoor(const FString& DoorName) const;
+	void RequestDoorOpen(const FString& HostAccount, const FString& DoorName, bool bOpen);
+	void RequestDoorLock(const FString& HostAccount, const FString& DoorName, bool bLocked);
 	void EnterFurniture(const FString& FurnitureId, const FString& HostAccount);
 	void ExitFurniture(const FString& FurnitureId, const FString& HostAccount);
 	void LockFurniture(const FString& FurnitureId, const FString& HostAccount);
@@ -643,11 +663,14 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Furniture")
 	FMyBondageLifeFurnitureChanged OnFurnitureChanged;
+	UPROPERTY(BlueprintAssignable) FMyBondageLifeDoorsChanged OnDoorsChanged;
 
 	UPROPERTY(BlueprintAssignable, Category = "Furniture")
 	FMyBondageLifeFurnitureFailed OnFurnitureFailed;
 
 	TArray<FMyBondageLifeFurnitureState> FurnitureStates;
+	TArray<FMyBondageLifeDoorState> DoorStates;
+	FString DoorHostAccount;
 	FString FurnitureHostAccount;
 	FString GetTractionLeader() const { return TractionLeader; }
 

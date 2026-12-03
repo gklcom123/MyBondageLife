@@ -30,6 +30,8 @@ class AMyBondageLifeCharacter;
  *  BeginPlay is decided by the persistent subsystems, so the flow also survives the
  *  travel that starts or joins a room.
  */
+class AMyBondageLifeDoor;
+
 UCLASS()
 class UMyBondageLifeShopItemProxy : public UObject
 {
@@ -799,6 +801,15 @@ public:
 	void ShowFurnitureHint(const FString& Text);
 
 	TWeakObjectPtr<class AMyBondageLifeFurnitureBase> NearbyFurniture;
+
+	/** 靠近的门。 */
+	TWeakObjectPtr<AMyBondageLifeDoor> NearbyDoor;
+	bool HandleDoorInteraction();
+	void UpdateDoorProximity(class AMyBondageLifeCharacter* Pawn, class UMyBondageLifeAccountSubsystem* Account);
+	UFUNCTION() void HandleDoorLockKeyPressed();
+	UFUNCTION() void ApplyDoorStates();
+	UFUNCTION(Server, Reliable) void ServerRequestDoorOpen(AMyBondageLifeDoor* Door, bool bOpen);
+	UFUNCTION(Server, Reliable) void ServerRequestDoorLock(AMyBondageLifeDoor* Door, bool bLock);
 	TWeakObjectPtr<class AMyBondageLifeFurnitureBase> ActiveFurniture;
 	bool bInFurniture = false;
 

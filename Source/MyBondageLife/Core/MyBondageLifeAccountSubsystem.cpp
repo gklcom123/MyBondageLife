@@ -3821,3 +3821,88 @@ void UMyBondageLifeAccountSubsystem::RequestUpdateRoomBgm(int32 NewBgmId)
 			Self->LastBgmId = Clamped;
 		});
 }
+
+// ---------------------------------------------------------------------------
+// 门（Door）
+// ---------------------------------------------------------------------------
+const FMyBondageLifeDoorState* UMyBondageLifeAccountSubsystem::FindDoor(const FString& InDoorName) const
+{
+	return DoorStates.FindByPredicate([&InDoorName](const FMyBondageLifeDoorState& Item)
+	{
+		return Item.DoorName.Equals(InDoorName, ESearchCase::IgnoreCase);
+	});
+}
+
+void UMyBondageLifeAccountSubsystem::RefreshDoorStates(const FString& HostAccount)
+{
+	if (HostAccount.IsEmpty())
+	{
+		return;
+	}
+	DoorHostAccount = HostAccount;
+	const FString Path = FString::Printf(TEXT("/door/state?hostAccount=%s"), *HostAccount);
+	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	SendFriendApiRequest(TEXT("GET"), Path, nullptr,
+		[WeakThis](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		{
+			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
+			if (!Self || !bOk || !Json.IsValid())
+			{
+				return;
+			}
+			Self->DoorStates.Reset();
+			const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
+			if (!Json->TryGetArrayField(TEXT("doors"), Items) || !Items)
+			{
+				Json->TryGetArrayField(TEXT("items"), Items);
+			}
+			if (Items)
+			{
+				for (const TSharedPtr<FJsonValue>& Value : *Items)
+				{
+					const TSharedPtr<FJsonObject> Object = Value.IsValid() ? Value->AsObject() : nullptr;
+					if (!Object.IsValid()) { continue; }
+					FMyBondageLifeDoorState State;
+					Object->TryGetStringField(TEXT("doorName"), State.DoorName);
+					Object->TryGetBoolField(TEXT("open"), State.bOpen);
+					Object->TryGetBoolField(TEXT("locked"), State.bLocked);
+					if (!State.DoorName.IsEmpty()) { Self->DoorStates.Add(State); }
+				}
+			}
+			Self->OnDoorsChanged.Broadcast();
+		});
+}
+
+void UMyBondageLifeAccountSubsystem::RequestDoorOpen(const FString& HostAccount, const FString& DoorName, bool bOpen)
+{
+	if (DoorName.IsEmpty()) { return; }
+	const FString Action = bOpen ? TEXT("open") : TEXT("close");
+	const FString Path = FString::Printf(TEXT("/door/%s/%s"), *DoorName, *Action);
+	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("hostAccount"), HostAccount);
+	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	const FString HostCopy = HostAccount;
+	SendFriendApiRequest(TEXT("POST"), Path, Body,
+		[WeakThis, HostCopy](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		{
+			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
+			if (Self && bOk) { Self->RefreshDoorStates(HostCopy); }
+		});
+}
+
+void UMyBondageLifeAccountSubsystem::RequestDoorLock(const FString& HostAccount, const FString& DoorName, bool bLocked)
+{
+	if (DoorName.IsEmpty()) { return; }
+	const FString Action = bLocked ? TEXT("lock") : TEXT("unlock");
+	const FString Path = FString::Printf(TEXT("/door/%s/%s"), *DoorName, *Action);
+	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("hostAccount"), HostAccount);
+	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	const FString HostCopy = HostAccount;
+	SendFriendApiRequest(TEXT("POST"), Path, Body,
+		[WeakThis, HostCopy](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		{
+			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
+			if (Self && bOk) { Self->RefreshDoorStates(HostCopy); }
+		});
+}
