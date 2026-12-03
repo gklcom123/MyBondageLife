@@ -29,6 +29,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerState.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Kismet/GameplayStatics.h"
 #include "Animation/AnimInstance.h"
 #include "GameFramework/Controller.h"
@@ -55,6 +56,8 @@ namespace
 
 AMyBondageLifeCharacter::AMyBondageLifeCharacter()
 {
+	static ConstructorHelpers::FObjectFinder<USoundBase> GagCueFinder(TEXT("/Game/Sound/Gag/Gag_Cue.Gag_Cue"));
+	if (GagCueFinder.Succeeded()) { GagSoundCue = GagCueFinder.Object; }
 	// Set size for collision capsule
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.0f);
 
@@ -308,6 +311,8 @@ void AMyBondageLifeCharacter::DoJumpEnd()
 void AMyBondageLifeCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+
+	RefreshGagAudio();
 
 	// Reference values must be taken before anything is scaled.
 	CaptureBasePose();
@@ -915,6 +920,7 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 	RefreshRestraintPose();
 	ApplyRestraintMovementLimits();
 	RefreshGagPose();
+	RefreshGagAudio();
 
 	UE_LOG(LogMyBondageLife, Log, TEXT("Restraint: %d item(s) applied (arm=%d leg=%d cantmove=%d pet=%d)."),
 		RestraintItemIds.Num(), bRestraintArm ? 1 : 0, bRestraintLeg ? 1 : 0, bCantMove ? 1 : 0, bInPetMode ? 1 : 0);
@@ -3058,5 +3064,80 @@ void AMyBondageLifeCharacter::ApplySkinColor()
 			BodyMesh->SetMaterial(MaterialIndex, Mid);
 		}
 		Mid->SetTextureParameterValue(SkinBaseParam, Target);
+	}
+}
+
+// ---------------------------------------------------------------------------
+// 堵嘴音效
+// ---------------------------------------------------------------------------
+bool AMyBondageLifeCharacter::CanPlayGagSound() const
+{
+	if (!bRestraintInGag)
+	{
+		return false;
+	}
+
+	for (const FName& ItemId : RestraintItemIds)
+	{
+		const FMyBondageLifeRestraintItem* Item = FMyBondageLifeRestraintCatalog::Find(ItemId);
+		if (!Item || !Item->bInGag)
+		{
+			continue;
+		}
+		// Enum_GagType: 5 = 密封头套，11 = 密封头套XL —— 这两种不播放堵嘴音。
+		if (Item->bHasGagType && (Item->GagType == 5 || Item->GagType == 11))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void AMyBondageLifeCharacter::RefreshGagAudio()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	if (CanPlayGagSound())
+	{
+		if (!GetWorldTimerManager().IsTimerActive(GagSoundTimer))
+		{
+			ScheduleNextGagSound();
+		}
+	}
+	else
+	{
+		GetWorldTimerManager().ClearTimer(GagSoundTimer);
+	}
+}
+
+void AMyBondageLifeCharacter::ScheduleNextGagSound()
+{
+	GetWorldTimerManager().SetTimer(
+		GagSoundTimer,
+		this,
+		&AMyBondageLifeCharacter::PlayGagSound,
+		FMath::FRandRange(8.0f, 10.0f),
+		false);
+}
+
+void AMyBondageLifeCharacter::PlayGagSound()
+{
+	if (!HasAuthority() || !CanPlayGagSound())
+	{
+		return;
+	}
+
+	MulticastPlayGagSound(GetActorLocation());
+	ScheduleNextGagSound();
+}
+
+void AMyBondageLifeCharacter::MulticastPlayGagSound_Implementation(FVector Location)
+{
+	if (GagSoundCue)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, GagSoundCue, Location);
 	}
 }

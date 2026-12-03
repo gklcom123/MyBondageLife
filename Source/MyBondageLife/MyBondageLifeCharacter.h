@@ -367,6 +367,22 @@ public:
 	UFUNCTION(BlueprintPure, Category="Restraint")
 	bool GetGagActive() const { return bRestraintInGag; }
 
+	/** 堵嘴音效：随机 8–10 秒播放一次（密封头套/XL 除外）。 */
+	void RefreshGagAudio();
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayGagSound(FVector Location);
+
+protected:
+	bool CanPlayGagSound() const;
+	void ScheduleNextGagSound();
+	void PlayGagSound();
+	FTimerHandle GagSoundTimer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class USoundBase> GagSoundCue;
+
+public:
+
 	/**
 	 *  当前嘴部拘束对应的混淆档位（Garbler 的 id，如 "BallGag"）。
 	 *  没戴 / 没配 GagType 时：没戴返回 None，配了旧数据则回退到默认口球档位。
