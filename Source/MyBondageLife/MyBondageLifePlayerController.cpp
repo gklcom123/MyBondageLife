@@ -5144,6 +5144,10 @@ void AMyBondageLifePlayerController::UpdateDoorProximity(AMyBondageLifeCharacter
 bool AMyBondageLifePlayerController::HandleDoorInteraction()
 {
 	AMyBondageLifeDoor* Door = NearbyDoor.Get();
+	if (!Door || Door->GetDoorName().Len() > 64 || Door->GetDoorName().IsEmpty())
+	{
+		return false;
+	}
 	if (!Door || bInFurniture || Door->IsLocked())
 	{
 		return false;
@@ -5218,11 +5222,27 @@ void AMyBondageLifePlayerController::ServerRequestDoorLock_Implementation(AMyBon
 	{
 		return;
 	}
-	const UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
-		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
 	const FString HostAccount = GetFurnitureHostAccount();
-	if (!Account || HostAccount.IsEmpty()
-		|| !Account->GetAccountName().Equals(HostAccount, ESearchCase::IgnoreCase))
+	if (HostAccount.IsEmpty())
+	{
+		return;
+	}
+
+	// 监听服务器上 Account 永远是房主账号，必须额外区分远端客机：
+	// 只有本地控制器（房主自己）或账号确实等于房主的调用者才能锁门。
+	FString CallerAccount;
+	if (const AMyBondageLifeCharacter* CallerPawn = Cast<AMyBondageLifeCharacter>(GetPawn()))
+	{
+		CallerAccount = CallerPawn->GetAccountName();
+	}
+	if (CallerAccount.IsEmpty())
+	{
+		if (const APlayerState* CallerState = GetPlayerState<APlayerState>())
+		{
+			CallerAccount = CallerState->GetPlayerName();
+		}
+	}
+	if (!IsLocalController() && !CallerAccount.Equals(HostAccount, ESearchCase::IgnoreCase))
 	{
 		return;
 	}

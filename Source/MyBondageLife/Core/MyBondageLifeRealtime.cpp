@@ -167,6 +167,18 @@ void UMyBondageLifeAccountSubsystem::HandleRealtimeMessage(const FString& InMess
 		return;
 	}
 
+	// 门状态变化：重新拉取该房主的门状态（本地操作已经由复制同步，这里兜底其它端/断线重连）
+	if (Type == TEXT("door.updated"))
+	{
+		FString InHostAccount;
+		Json->TryGetStringField(TEXT("hostAccount"), InHostAccount);
+		if (!InHostAccount.IsEmpty())
+		{
+			RefreshDoorStates(InHostAccount);
+		}
+		return;
+	}
+
 	if (Type == TEXT("romance_request") || Type == TEXT("marriage_request"))
 	{
 		RefreshNotifications();
