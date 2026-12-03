@@ -33,24 +33,38 @@ void AMyBondageLifeDoor::CacheDoorParts()
 	}
 	bPartsCached = true;
 
-	if (!DoorPivot)
+	// 约定：蓝图里把门轴场景组件命名为 DoorPivot（或用 Tag "DoorPivot"）；
+	// 都找不到时退化为根组件下的第一个场景组件。
+	CachedPivot = nullptr;
+	TArray<USceneComponent*> Components;
+	GetComponents<USceneComponent>(Components);
+	for (USceneComponent* Component : Components)
 	{
-		// 默认约定：蓝图里把门轴场景组件命名为 DoorPivot。
-		TArray<USceneComponent*> Components;
-		GetComponents<USceneComponent>(Components);
+		if (!Component || Component == GetRootComponent())
+		{
+			continue;
+		}
+		if (Component->GetFName() == TEXT("DoorPivot") || Component->ComponentHasTag(TEXT("DoorPivot")))
+		{
+			CachedPivot = Component;
+			break;
+		}
+	}
+	if (!CachedPivot)
+	{
 		for (USceneComponent* Component : Components)
 		{
-			if (Component && Component->GetFName() == TEXT("DoorPivot"))
+			if (Component && Component != GetRootComponent())
 			{
-				DoorPivot = Component;
+				CachedPivot = Component;
 				break;
 			}
 		}
 	}
 
-	if (DoorPivot)
+	if (CachedPivot)
 	{
-		ClosedPivotRotation = DoorPivot->GetRelativeRotation();
+		ClosedPivotRotation = CachedPivot->GetRelativeRotation();
 	}
 
 	DoorMeshes.Reset();
@@ -92,12 +106,12 @@ void AMyBondageLifeDoor::RefreshDoorVisuals()
 {
 	CacheDoorParts();
 
-	if (DoorPivot)
+	if (CachedPivot)
 	{
 		const FRotator Target = bOpen
 			? ClosedPivotRotation + FRotator(0.0f, 90.0f, 0.0f)
 			: ClosedPivotRotation;
-		DoorPivot->SetRelativeRotation(Target);
+		CachedPivot->SetRelativeRotation(Target);
 	}
 
 	for (int32 Index = 0; Index < DoorMeshes.Num(); ++Index)

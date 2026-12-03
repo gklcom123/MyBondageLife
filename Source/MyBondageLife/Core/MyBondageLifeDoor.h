@@ -32,10 +32,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door")
 	FString DoorName;
 
-	/** 门轴：开关门时绕它的水平方向旋转 90°。留空则自动查找名为 DoorPivot 的组件。 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door")
-	TObjectPtr<USceneComponent> DoorPivot;
-
 	UFUNCTION(BlueprintPure, Category = "Door")
 	bool IsOpen() const { return bOpen; }
 
@@ -81,6 +77,10 @@ protected:
 
 	/** 每个门体网格原始碰撞配置，用于关门时还原。 */
 	TArray<FName> DoorMeshProfiles;
+
+	/** 运行时找到的门轴组件（蓝图里名为 DoorPivot 的场景组件）。 */
+	UPROPERTY(Transient)
+	TObjectPtr<USceneComponent> CachedPivot;
 
 	bool bPartsCached = false;
 };
