@@ -5095,7 +5095,8 @@ void AMyBondageLifePlayerController::UpdateDoorProximity(AMyBondageLifeCharacter
 	}
 
 	AMyBondageLifeDoor* BestDoor = nullptr;
-	float BestDistance = 300.0f;
+	float BestDistance = 0.0f;
+	bool bHasBest = false;
 	for (TActorIterator<AMyBondageLifeDoor> It(GetWorld()); It; ++It)
 	{
 		AMyBondageLifeDoor* Door = *It;
@@ -5104,9 +5105,10 @@ void AMyBondageLifePlayerController::UpdateDoorProximity(AMyBondageLifeCharacter
 			continue;
 		}
 		const float Distance = FVector::Dist(OwnPawn->GetActorLocation(), Door->GetActorLocation());
-		if (Distance <= BestDistance)
+		if (Distance <= Door->InteractRange && (!bHasBest || Distance < BestDistance))
 		{
 			BestDistance = Distance;
+			bHasBest = true;
 			BestDoor = Door;
 		}
 	}

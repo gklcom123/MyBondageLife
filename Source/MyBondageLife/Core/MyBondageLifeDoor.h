@@ -32,6 +32,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door")
 	FString DoorName;
 
+	/** 玩家多近才能与这扇门交互（厘米）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Door", meta = (ClampMin = "50.0", ClampMax = "2000.0"))
+	float InteractRange = 300.0f;
+
 	UFUNCTION(BlueprintPure, Category = "Door")
 	bool IsOpen() const { return bOpen; }
 
