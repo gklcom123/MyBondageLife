@@ -9,7 +9,9 @@
 
 AMyBondageLifeDoor::AMyBondageLifeDoor()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = true;
+	PrimaryActorTick.TickInterval = 0.0f;
 	bReplicates = true;
 	SetReplicateMovement(false);
 
@@ -22,7 +24,13 @@ void AMyBondageLifeDoor::BeginPlay()
 	Super::BeginPlay();
 
 	CacheDoorParts();
-	RefreshDoorVisuals();
+
+	// 出生时直接按当前状态摆好，不播过渡。
+	OpenAlpha = bOpen ? 1.0f : 0.0f;
+	TargetOpenAlpha = OpenAlpha;
+	bPivotReady = true;
+	UpdatePivotTransform();
+	ApplyDoorCollision(!bOpen);
 }
 
 void AMyBondageLifeDoor::CacheDoorParts()
@@ -85,9 +93,31 @@ void AMyBondageLifeDoor::CacheDoorParts()
 
 void AMyBondageLifeDoor::ApplyOpenState(bool bNewOpen)
 {
+	const bool bChanged = bOpen != bNewOpen;
 	bOpen = bNewOpen;
+
 	CacheDoorParts();
-	RefreshDoorVisuals();
+	TargetOpenAlpha = bOpen ? 1.0f : 0.0f;
+
+	if (!bPivotReady || !bChanged)
+	{
+		OpenAlpha = TargetOpenAlpha;
+		bPivotReady = true;
+		UpdatePivotTransform();
+		ApplyDoorCollision(!bOpen);
+		return;
+	}
+
+	// 开门立刻放行；关门等旋转结束再恢复碰撞。
+	if (bOpen)
+	{
+		ApplyDoorCollision(false);
+		bPendingBlockCollision = false;
+	}
+	else
+	{
+		bPendingBlockCollision = true;
+	}
 }
 
 void AMyBondageLifeDoor::ApplyLockedState(bool bNewLocked)
@@ -100,20 +130,28 @@ void AMyBondageLifeDoor::ApplyStateLocal(bool bNewOpen, bool bNewLocked)
 	bOpen = bNewOpen;
 	bLocked = bNewLocked;
 	CacheDoorParts();
-	RefreshDoorVisuals();
+
+	TargetOpenAlpha = bOpen ? 1.0f : 0.0f;
+	// 拉取/复制到的初始状态直接摆好，不做过渡动画。
+	OpenAlpha = TargetOpenAlpha;
+	bPivotReady = true;
+	UpdatePivotTransform();
+	ApplyDoorCollision(!bOpen);
+	bPendingBlockCollision = false;
 }
-void AMyBondageLifeDoor::RefreshDoorVisuals()
+
+void AMyBondageLifeDoor::UpdatePivotTransform()
 {
-	CacheDoorParts();
-
-	if (CachedPivot)
+	if (!CachedPivot)
 	{
-		const FRotator Target = bOpen
-			? ClosedPivotRotation + FRotator(0.0f, 90.0f, 0.0f)
-			: ClosedPivotRotation;
-		CachedPivot->SetRelativeRotation(Target);
+		return;
 	}
+	const FRotator Target = ClosedPivotRotation + FRotator(0.0f, 90.0f * OpenAlpha, 0.0f);
+	CachedPivot->SetRelativeRotation(Target);
+}
 
+void AMyBondageLifeDoor::ApplyDoorCollision(bool bBlock)
+{
 	for (int32 Index = 0; Index < DoorMeshes.Num(); ++Index)
 	{
 		UStaticMeshComponent* Mesh = DoorMeshes[Index].Get();
@@ -122,7 +160,7 @@ void AMyBondageLifeDoor::RefreshDoorVisuals()
 			continue;
 		}
 
-		if (bOpen)
+		if (!bBlock)
 		{
 			Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		}
@@ -137,10 +175,66 @@ void AMyBondageLifeDoor::RefreshDoorVisuals()
 	}
 }
 
+void AMyBondageLifeDoor::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (!bPivotReady || !CachedPivot)
+	{
+		return;
+	}
+	if (FMath::IsNearlyEqual(OpenAlpha, TargetOpenAlpha, 0.001f))
+	{
+		if (bPendingBlockCollision)
+		{
+			OpenAlpha = TargetOpenAlpha;
+			UpdatePivotTransform();
+			ApplyDoorCollision(true);
+			bPendingBlockCollision = false;
+		}
+		return;
+	}
+
+	const float Speed = OpenCloseDuration > KINDA_SMALL_NUMBER
+		? 1.0f / OpenCloseDuration
+		: 1000000.0f;
+	OpenAlpha = FMath::FInterpConstantTo(OpenAlpha, TargetOpenAlpha, DeltaSeconds, Speed);
+	UpdatePivotTransform();
+
+	if (FMath::IsNearlyEqual(OpenAlpha, TargetOpenAlpha, 0.001f) && bPendingBlockCollision)
+	{
+		OpenAlpha = TargetOpenAlpha;
+		UpdatePivotTransform();
+		ApplyDoorCollision(true);
+		bPendingBlockCollision = false;
+	}
+}
+
 void AMyBondageLifeDoor::OnRep_Open()
 {
 	CacheDoorParts();
-	RefreshDoorVisuals();
+
+	const float NewTarget = bOpen ? 1.0f : 0.0f;
+	if (!bPivotReady)
+	{
+		OpenAlpha = NewTarget;
+		TargetOpenAlpha = NewTarget;
+		bPivotReady = true;
+		UpdatePivotTransform();
+		ApplyDoorCollision(!bOpen);
+		return;
+	}
+
+	TargetOpenAlpha = NewTarget;
+	if (bOpen)
+	{
+		ApplyDoorCollision(false);
+		bPendingBlockCollision = false;
+	}
+	else
+	{
+		bPendingBlockCollision = true;
+	}
 }
 
 void AMyBondageLifeDoor::OnRep_Locked()
