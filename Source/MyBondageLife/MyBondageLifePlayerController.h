@@ -670,10 +670,6 @@ public:
 	TArray<TWeakObjectPtr<class UCableComponent>> HangingCables;
 	void AttachHangingCables(AActor* Furniture);
 	void SetFunctionButtonListVisible(bool bVisible);
-	TWeakObjectPtr<class UWidget> FunctionBtnListWidget;
-	ESlateVisibility FunctionBtnListPrevVisibility = ESlateVisibility::Visible;
-	/** 是否已经由我们隐藏过，避免重复隐藏时把"折叠状态"记录成原始可见性。 */
-	bool bFunctionBtnListHidden = false;
 	void DetachHangingCables();
 
 	/** 统一 UI 字体：把已创建控件树里的所有 TextBlock 换成 AlimamaFangYuanTiVF-Thin-2_Font。 */
