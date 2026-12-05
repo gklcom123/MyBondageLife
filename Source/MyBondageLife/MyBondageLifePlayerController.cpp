@@ -5392,11 +5392,27 @@ void AMyBondageLifePlayerController::SetFunctionButtonListVisible(bool bVisible)
 
 	if (bVisible)
 	{
-		if (UWidget* List = FunctionBtnListWidget.Get())
+		if (!bFunctionBtnListHidden)
+		{
+			return;
+		}
+		UWidget* List = FunctionBtnListWidget.Get();
+		if (!List)
+		{
+			List = MainHudWidget->WidgetTree->FindWidget(TEXT("W_FunctionBtnList"));
+		}
+		if (List)
 		{
 			List->SetVisibility(FunctionBtnListPrevVisibility);
 		}
 		FunctionBtnListWidget.Reset();
+		bFunctionBtnListHidden = false;
+		return;
+	}
+
+	// 已经隐藏过就不要重复记录：否则会把 Collapsed 当成"原始可见性"，退出后仍然隐藏。
+	if (bFunctionBtnListHidden)
+	{
 		return;
 	}
 
@@ -5405,8 +5421,10 @@ void AMyBondageLifePlayerController::SetFunctionButtonListVisible(bool bVisible)
 		FunctionBtnListWidget = List;
 		FunctionBtnListPrevVisibility = List->GetVisibility();
 		List->SetVisibility(ESlateVisibility::Collapsed);
+		bFunctionBtnListHidden = true;
 	}
 }
+
 
 void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBase* Furniture)
 {
