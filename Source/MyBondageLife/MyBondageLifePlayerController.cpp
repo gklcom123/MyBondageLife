@@ -5470,6 +5470,7 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 
 void AMyBondageLifePlayerController::DetachFromFurniture(bool bMoveForward)
 {
+	SetFunctionButtonListVisible(true);
 	DetachHangingCables();
 	AMyBondageLifeCharacter* OwnPawn = Cast<AMyBondageLifeCharacter>(GetPawn());
 	if (OwnPawn)
