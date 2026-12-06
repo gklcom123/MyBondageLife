@@ -240,6 +240,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Emote")
 	void StopEmote();
 
+	/** 动画蓝图 EmoteAnmi 开关（表情播放期间为 true）。 */
+	void SetEmoteAnimFlag(bool bActive);
+	void ApplyEmoteAnimFlag();
+	bool bEmoteAnimFlag = false;
+	int32 EmoteAnimFlagRetries = 0;
+
 	UFUNCTION(Server, Reliable)
 	void ServerPlayEmote(const FString& MontagePath, bool bIgnoreHeel);
 

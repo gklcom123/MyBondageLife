@@ -2092,7 +2092,36 @@ void AMyBondageLifeCharacter::OnRep_RestraintColors()
 {
 	SetRestraintColors(RestraintColorArray);
 }
-void AMyBondageLifeCharacter::PlayEmote(UAnimMontage* Montage, bool bIgnoreHeel)
+
+void AMyBondageLifeCharacter::SetEmoteAnimFlag(bool bActive)
+{
+	bEmoteAnimFlag = bActive;
+	EmoteAnimFlagRetries = 0;
+	ApplyEmoteAnimFlag();
+}
+
+void AMyBondageLifeCharacter::ApplyEmoteAnimFlag()
+{
+	UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (Anim)
+	{
+		if (FBoolProperty* FlagProperty = CastField<FBoolProperty>(
+			Anim->GetClass()->FindPropertyByName(TEXT("EmoteAnmi"))))
+		{
+			FlagProperty->SetPropertyValue_InContainer(Anim, bEmoteAnimFlag);
+			return;
+		}
+	}
+
+	// AnimBP / 变量可能晚一点才就绪，短时间重试几次。
+	if (EmoteAnimFlagRetries < 20 && GetWorld())
+	{
+		++EmoteAnimFlagRetries;
+		FTimerHandle RetryHandle;
+		GetWorld()->GetTimerManager().SetTimer(RetryHandle,
+			FTimerDelegate::CreateWeakLambda(this, [this]() { ApplyEmoteAnimFlag(); }), 0.1f, false);
+	}
+}void AMyBondageLifeCharacter::PlayEmote(UAnimMontage* Montage, bool bIgnoreHeel)
 {
 	if (!Montage)
 	{
@@ -2115,10 +2144,13 @@ void AMyBondageLifeCharacter::PlayEmote(UAnimMontage* Montage, bool bIgnoreHeel)
 	CurrentEmote = Montage;
 	bEmoteIgnoreHeel = bIgnoreHeel;
 	ApplyOutfitCapsule();
+	SetEmoteAnimFlag(true);
 }
 
 void AMyBondageLifeCharacter::StopEmote()
 {
+	SetEmoteAnimFlag(false);
+
 	if (!CurrentEmote)
 	{
 		return;
