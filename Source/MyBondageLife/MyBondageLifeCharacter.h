@@ -235,16 +235,21 @@ public:
 
 	// ---------------------------------------------------------------- emote
 	UFUNCTION(BlueprintCallable, Category="Emote")
-	void PlayEmote(class UAnimMontage* Montage);
+	void PlayEmote(class UAnimMontage* Montage, bool bIgnoreHeel = false);
 
 	UFUNCTION(BlueprintCallable, Category="Emote")
 	void StopEmote();
 
 	UFUNCTION(Server, Reliable)
-	void ServerPlayEmote(const FString& MontagePath);
+	void ServerPlayEmote(const FString& MontagePath, bool bIgnoreHeel);
 
 	UFUNCTION(NetMulticast, Reliable)
-	void MulticastPlayEmote(const FString& MontagePath);
+	void MulticastPlayEmote(const FString& MontagePath, bool bIgnoreHeel);
+
+	/** 表情播放期间忽略高跟鞋 FeetOffset（由表情表的 IgnoreHeel 决定）。 */
+	UPROPERTY(ReplicatedUsing = OnRep_EmoteIgnoreHeel)
+	bool bEmoteIgnoreHeel = false;
+	UFUNCTION() void OnRep_EmoteIgnoreHeel();
 
 	UFUNCTION(NetMulticast, Reliable)
 	void MulticastSystemMessage(const FString& Text);

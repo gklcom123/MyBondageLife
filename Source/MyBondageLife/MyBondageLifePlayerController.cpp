@@ -3622,15 +3622,15 @@ void AMyBondageLifePlayerController::HandleEmotePicked(FName EmoteId)
 		return;
 	}
 
-	EmoteCharacter->PlayEmote(Montage);
+	EmoteCharacter->PlayEmote(Montage, Item->bIgnoreHeel);
 
 	// 让其他玩家也看到这个表情
 	if (!HasAuthority())
 	{
-		EmoteCharacter->ServerPlayEmote(Item->Montage.ToSoftObjectPath().ToString());
+		EmoteCharacter->ServerPlayEmote(Item->Montage.ToSoftObjectPath().ToString(), Item->bIgnoreHeel);
 	}else
 	{
-		EmoteCharacter->MulticastPlayEmote(Item->Montage.ToSoftObjectPath().ToString());
+		EmoteCharacter->MulticastPlayEmote(Item->Montage.ToSoftObjectPath().ToString(), Item->bIgnoreHeel);
 	}
 
 	// 服务端系统广播，不受口球影响

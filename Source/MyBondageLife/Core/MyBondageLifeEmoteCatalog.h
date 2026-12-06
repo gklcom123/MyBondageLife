@@ -16,6 +16,8 @@ struct FMyBondageLifeEmoteItem
 	int32 StateCondition = 0;      // Enum_CharState bitmask
 	bool bArmBound = false;
 	bool bLegBound = false;
+	/** 播放该表情时忽略衣物高跟鞋的 FeetOffset。 */
+	bool bIgnoreHeel = false;
 	TSoftObjectPtr<UTexture2D> Icon;
 };
 

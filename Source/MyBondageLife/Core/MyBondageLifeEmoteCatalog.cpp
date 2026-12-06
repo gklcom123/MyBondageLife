@@ -158,6 +158,7 @@ void FMyBondageLifeEmoteCatalog::Refresh()
 		Item.StateCondition = ReadInt(RowStruct, RowData, { TEXT("StateCondition") });
 		Item.bArmBound = ReadBool(RowStruct, RowData, { TEXT("CanPlay_ArmBound") });
 		Item.bLegBound = ReadBool(RowStruct, RowData, { TEXT("CanPlay_LegBound") });
+		Item.bIgnoreHeel = ReadBool(RowStruct, RowData, { TEXT("IgnoreHeel") });
 
 		TSoftObjectPtr<> MontagePtr;
 		ReadObject(RowStruct, RowData, { TEXT("Anmi") }, UAnimMontage::StaticClass(), MontagePtr);

@@ -194,6 +194,7 @@ void AMyBondageLifeCharacter::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	DOREPLIFETIME(AMyBondageLifeCharacter, WaistIndex);
 	DOREPLIFETIME(AMyBondageLifeCharacter, ThighIndex);
 	DOREPLIFETIME(AMyBondageLifeCharacter, ShoulderIndex);
+	DOREPLIFETIME(AMyBondageLifeCharacter, bEmoteIgnoreHeel);
 	DOREPLIFETIME(AMyBondageLifeCharacter, SkinColorIndex);
 	DOREPLIFETIME(AMyBondageLifeCharacter, LegBoundType);
 	DOREPLIFETIME(AMyBondageLifeCharacter, IgnoredRestraintSlots);
@@ -425,7 +426,7 @@ void AMyBondageLifeCharacter::Tick(float DeltaSeconds)
 		{
 			if (EmoteAnim->Montage_IsPlaying(CurrentEmote) == false)
 			{
-				CurrentEmote = nullptr;
+				StopEmote();
 			}
 		}
 	}
@@ -1627,7 +1628,8 @@ void AMyBondageLifeCharacter::ApplyOutfitCapsule()
 		bOutfitBaseCaptured = true;
 	}
 
-	const float NewHalfHeight = OutfitBaseHalfHeight + OutfitFeetOffset;
+	const float EffectiveFeetOffset = bEmoteIgnoreHeel ? 0.0f : OutfitFeetOffset;
+	const float NewHalfHeight = OutfitBaseHalfHeight + EffectiveFeetOffset;
 	Capsule->SetCapsuleSize(Capsule->GetUnscaledCapsuleRadius(), NewHalfHeight, true);
 	BodyMesh->SetRelativeLocation(FVector(
 		BodyMesh->GetRelativeLocation().X,
@@ -2090,7 +2092,7 @@ void AMyBondageLifeCharacter::OnRep_RestraintColors()
 {
 	SetRestraintColors(RestraintColorArray);
 }
-void AMyBondageLifeCharacter::PlayEmote(UAnimMontage* Montage)
+void AMyBondageLifeCharacter::PlayEmote(UAnimMontage* Montage, bool bIgnoreHeel)
 {
 	if (!Montage)
 	{
@@ -2111,6 +2113,8 @@ void AMyBondageLifeCharacter::PlayEmote(UAnimMontage* Montage)
 
 	AnimInstance->Montage_Play(Montage, 1.0f, EMontagePlayReturnType::MontageLength, 0.0f, false);
 	CurrentEmote = Montage;
+	bEmoteIgnoreHeel = bIgnoreHeel;
+	ApplyOutfitCapsule();
 }
 
 void AMyBondageLifeCharacter::StopEmote()
@@ -2128,13 +2132,18 @@ void AMyBondageLifeCharacter::StopEmote()
 		}
 	}
 	CurrentEmote = nullptr;
+	if (bEmoteIgnoreHeel)
+	{
+		bEmoteIgnoreHeel = false;
+		ApplyOutfitCapsule();
+	}
 }
-void AMyBondageLifeCharacter::ServerPlayEmote_Implementation(const FString& MontagePath)
+void AMyBondageLifeCharacter::ServerPlayEmote_Implementation(const FString& MontagePath, bool bIgnoreHeel)
 {
-	MulticastPlayEmote(MontagePath);
+	MulticastPlayEmote(MontagePath, bIgnoreHeel);
 }
 
-void AMyBondageLifeCharacter::MulticastPlayEmote_Implementation(const FString& MontagePath)
+void AMyBondageLifeCharacter::MulticastPlayEmote_Implementation(const FString& MontagePath, bool bIgnoreHeel)
 {
 	if (MontagePath.IsEmpty())
 	{
@@ -2143,7 +2152,7 @@ void AMyBondageLifeCharacter::MulticastPlayEmote_Implementation(const FString& M
 
 	if (UAnimMontage* Montage = LoadObject<UAnimMontage>(nullptr, *MontagePath))
 	{
-		PlayEmote(Montage);
+		PlayEmote(Montage, bIgnoreHeel);
 	}
 }
 void AMyBondageLifeCharacter::ServerAnnounceSystemMessage_Implementation(const FString& Text)
@@ -3140,4 +3149,8 @@ void AMyBondageLifeCharacter::MulticastPlayGagSound_Implementation(FVector Locat
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, GagSoundCue, Location);
 	}
+}
+void AMyBondageLifeCharacter::OnRep_EmoteIgnoreHeel()
+{
+	ApplyOutfitCapsule();
 }
