@@ -32,6 +32,10 @@ public:
 
 	FName GetItemId() const { return ItemId; }
 
+	/** 蓝图里把传入的纹理贴到 W_BtnImg。 */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Restraint")
+	void RefreshImage(UTexture2D* Icon);
+
 	UPROPERTY(BlueprintAssignable, Category = "Restraint")
 	FMyBondageLifeRestraintItemPicked OnPicked;
 

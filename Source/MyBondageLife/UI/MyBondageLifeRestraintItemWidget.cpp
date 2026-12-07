@@ -54,6 +54,10 @@ void UMyBondageLifeRestraintItemWidget::SetupItem(FName InItemId, const FString&
 	{
 		Button->SetIsEnabled(bOwned);
 	}
+	if (Icon)
+	{
+		RefreshImage(Icon);
+	}
 }
 
 void UMyBondageLifeRestraintItemWidget::HandleButtonClicked()
