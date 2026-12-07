@@ -901,12 +901,14 @@ public:
 	void TickStruggle();
 	void CheckStruggleDirection(int32 Direction);
 	void FailStruggle();
+	void ExecuteStruggleFail();
 	void FinishStruggle();
 	void CleanupStruggle(bool bSuccess);
 	void PlayStruggleEmote();
 
 	UPROPERTY(Transient) TObjectPtr<UMyBondageLifeQTEWidget> StruggleWidget;
 	bool bStruggleActive = false;
+	bool bStrugglePendingFail = false;
 	int32 StruggleSlot = INDEX_NONE;
 	FName StruggleItemId;
 	int32 StruggleRound = 0;

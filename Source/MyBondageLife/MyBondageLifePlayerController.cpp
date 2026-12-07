@@ -5451,7 +5451,7 @@ void AMyBondageLifePlayerController::TickStruggle()
 
 void AMyBondageLifePlayerController::HandleStruggleKeyPressed(FKey Key)
 {
-	if (!bStruggleActive)
+	if (!bStruggleActive || bStrugglePendingFail)
 	{
 		return;
 	}
@@ -5468,7 +5468,7 @@ void AMyBondageLifePlayerController::HandleStruggleKeyPressed(FKey Key)
 
 void AMyBondageLifePlayerController::CheckStruggleDirection(int32 Direction)
 {
-	if (!bStruggleActive || !StruggleSequence.IsValidIndex(StruggleIndex))
+	if (!bStruggleActive || bStrugglePendingFail || !StruggleSequence.IsValidIndex(StruggleIndex))
 	{
 		return;
 	}
@@ -5500,6 +5500,24 @@ void AMyBondageLifePlayerController::CheckStruggleDirection(int32 Direction)
 }
 
 void AMyBondageLifePlayerController::FailStruggle()
+{
+	if (!bStruggleActive || bStrugglePendingFail)
+	{
+		return;
+	}
+	bStrugglePendingFail = true;
+	GetWorldTimerManager().ClearTimer(StruggleTickTimer);
+
+	if (StruggleWidget)
+	{
+		StruggleWidget->FailQTEClick();
+	}
+	// 让蓝图播完失败反馈（0.5 秒）后再关闭面板、恢复 HUD 和广播。
+	GetWorldTimerManager().SetTimer(StruggleTickTimer, this,
+		&AMyBondageLifePlayerController::ExecuteStruggleFail, 0.5f, false);
+}
+
+void AMyBondageLifePlayerController::ExecuteStruggleFail()
 {
 	ShowBoardcastText(TEXT("挣扎失败~再继续尝试吧"));
 	CleanupStruggle(false);
@@ -5539,6 +5557,7 @@ void AMyBondageLifePlayerController::FinishStruggle()
 void AMyBondageLifePlayerController::CleanupStruggle(bool bSuccess)
 {
 	bStruggleActive = false;
+	bStrugglePendingFail = false;
 	GetWorldTimerManager().ClearTimer(StruggleTickTimer);
 
 	if (StruggleWidget)

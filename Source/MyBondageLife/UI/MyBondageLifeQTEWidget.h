@@ -31,6 +31,10 @@ public:
 	UFUNCTION(BlueprintImplementableEvent, Category = "QTE")
 	void SuccessQTEClick();
 
+	/** 点错或时间耗尽时调用；C++ 会等 0.5 秒再关闭面板。 */
+	UFUNCTION(BlueprintImplementableEvent, Category = "QTE")
+	void FailQTEClick();
+
 	/** 每轮剩余时间比例（1 → 0）。 */
 	UFUNCTION(BlueprintCallable, Category = "QTE")
 	void SetStruggleProgress(float Percent);
