@@ -8,6 +8,8 @@
 
 class UButton;
 class UCanvasPanel;
+class UUniformGridPanel;
+class UMyBondageLifeRestraintItemWidget;
 class UImage;
 class UTextBlock;
 class UMyBondageLifeRestraintPickerWidget;
@@ -74,6 +76,13 @@ public:
 
 	UPROPERTY(BlueprintReadOnly, Category = "Restraint", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UCanvasPanel> PickerGrid;
+
+	/** 统一网格面板（W_Picker_UGrid），每行最多 9 个。 */
+	UPROPERTY(Transient)
+	TObjectPtr<UUniformGridPanel> PickerUGrid;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMyBondageLifeRestraintItemWidget>> ItemWidgets;
+	UFUNCTION() void HandleItemPicked(FName ItemId);
 
 	UPROPERTY(BlueprintReadOnly, Category = "Restraint", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UButton> LockActionButton;

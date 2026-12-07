@@ -11,6 +11,9 @@
 #include "Components/Image.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "Components/UniformGridPanel.h"
+#include "Components/UniformGridSlot.h"
+#include "UI/MyBondageLifeRestraintItemWidget.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Core/MyBondageLifeAccountSubsystem.h"
@@ -102,6 +105,7 @@ void UMyBondageLifeRestraintPickerWidget::BuildLayout()
 	// Adopt the designed widgets when the blueprint provides them.
 	PickerTitle = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("W_Picker_Title")));
 	PickerGrid = Cast<UCanvasPanel>(WidgetTree->FindWidget(TEXT("W_Picker_Grid")));
+	PickerUGrid = Cast<UUniformGridPanel>(WidgetTree->FindWidget(TEXT("W_Picker_UGrid")));
 	LockActionButton = FindNamedButton(WidgetTree, TEXT("W_Picker_LockAction"));
 
 	RemoveButton = FindNamedButton(WidgetTree, TEXT("W_Picker_Remove"));
@@ -243,7 +247,7 @@ void UMyBondageLifeRestraintPickerWidget::RefreshContents()
 		return;
 	}
 
-	if (!PickerGrid)
+	if (!PickerGrid && !PickerUGrid)
 	{
 		// Nothing to fill, but the 脱下 / 上锁 state still has to be right.
 		const FString WornOnly = ViewAccount.IsEmpty()
@@ -264,8 +268,10 @@ void UMyBondageLifeRestraintPickerWidget::RefreshContents()
 		? Account->GetViewedLock(PickerSlot)
 		: Account->GetRestraintLock(PickerSlot);
 
-	PickerGrid->ClearChildren();
+	if (PickerGrid) { PickerGrid->ClearChildren(); }
+	if (PickerUGrid) { PickerUGrid->ClearChildren(); }
 	ItemProxies.Reset();
+	ItemWidgets.Reset();
 
 	if (PickerTitle)
 	{
@@ -305,6 +311,33 @@ void UMyBondageLifeRestraintPickerWidget::RefreshContents()
 			{
 				continue;
 			}
+			const bool bOwnedForGrid = Account->OwnsRestraint(Item->ItemId);
+			if (PickerUGrid)
+			{
+				UClass* ItemClass = LoadClass<UMyBondageLifeRestraintItemWidget>(nullptr,
+					TEXT("/Game/UI/WBP_RestraintItem.WBP_RestraintItem_C"));
+				if (!ItemClass)
+				{
+					ItemClass = UMyBondageLifeRestraintItemWidget::StaticClass();
+				}
+				UMyBondageLifeRestraintItemWidget* ItemWidget = CreateWidget<UMyBondageLifeRestraintItemWidget>(this, ItemClass);
+				if (ItemWidget)
+				{
+					ItemWidget->SetupItem(Item->ItemId, FMyBondageLifeRestraintCatalog::GetDisplayName(Item->ItemId), bOwnedForGrid);
+					ItemWidget->OnPicked.AddUniqueDynamic(this, &UMyBondageLifeRestraintPickerWidget::HandleItemPicked);
+					if (UUniformGridSlot* GridSlot = PickerUGrid->AddChildToUniformGrid(ItemWidget))
+					{
+						GridSlot->SetRow(Index / 9);
+						GridSlot->SetColumn(Index % 9);
+						GridSlot->SetHorizontalAlignment(HAlign_Center);
+						GridSlot->SetVerticalAlignment(VAlign_Center);
+					}
+					ItemWidgets.Add(ItemWidget);
+				}
+				++Index;
+				continue;
+			}
+
 			const int32 Col = Index % 4;
 			const int32 Row = Index / 4;
 			++Index;
@@ -575,3 +608,9 @@ void UMyBondageLifeRestraintPickerWidget::HandleRemoveClicked()
 	ClosePicker();
 }
 
+
+
+void UMyBondageLifeRestraintPickerWidget::HandleItemPicked(FName ItemId)
+{
+	HandleItemClicked(ItemId);
+}
