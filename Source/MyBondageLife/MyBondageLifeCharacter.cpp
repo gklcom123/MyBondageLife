@@ -3237,3 +3237,12 @@ void AMyBondageLifeCharacter::HandleEmoteSoundFinished()
 		EmoteAudioComponent->Play();
 	}
 }
+FName AMyBondageLifeCharacter::GetRestraintItemIdForSlot(int32 Slot) const
+{
+	const int32 Index = RestraintSlots.IndexOfByKey(Slot);
+	if (Index != INDEX_NONE && RestraintItemIds.IsValidIndex(Index))
+	{
+		return RestraintItemIds[Index];
+	}
+	return NAME_None;
+}

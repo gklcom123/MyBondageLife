@@ -151,6 +151,9 @@ public:
 	}
 	FString GetRestraintDefaultColorHexForUI(int32 Slot, int32 Channel) const { return GetRestraintDefaultColorHex(Slot, Channel); }
 
+	/** 指定拘束槽当前穿戴的道具 Id；没有则 NAME_None。 */
+	FName GetRestraintItemIdForSlot(int32 Slot) const;
+
 protected:
 
 	/** Jump Input Action */

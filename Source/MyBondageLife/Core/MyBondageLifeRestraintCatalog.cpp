@@ -299,6 +299,8 @@ void FMyBondageLifeRestraintCatalog::Refresh()
 		Item.bCantVisiable = ReadBool(RowStruct, RowData, { TEXT("CantVisiable"), TEXT("CantVisible") });
 		Item.Libido = ReadFloat(RowStruct, RowData, { TEXT("Libido") });
 		Item.WearTime = ReadFloat(RowStruct, RowData, { TEXT("WearTime") });
+		Item.StruggleTime = ReadFloat(RowStruct, RowData, { TEXT("Struggle_Time") });
+		Item.StruggleLevel = ReadInt(RowStruct, RowData, { TEXT("Struggle_Level") });
 		Item.Price = ReadFloat(RowStruct, RowData, { TEXT("Price") });
 		if (Item.Price > 0.0f)
 		{

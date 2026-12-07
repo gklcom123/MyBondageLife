@@ -31,6 +31,7 @@ class AMyBondageLifeCharacter;
  *  travel that starts or joins a room.
  */
 class AMyBondageLifeDoor;
+class UMyBondageLifeQTEWidget;
 
 UCLASS()
 class UMyBondageLifeShopItemProxy : public UObject
@@ -891,6 +892,29 @@ public:
 	UFUNCTION()
 	void HandleShopCloseClicked();
 	void ShowBoardcastText(const FString& Text);
+
+	/** 自己解除拘束前先进入挣扎 QTE；返回 true 表示已经接管，不要直接脱下。 */
+	bool TryStartStruggleFromSlot(int32 Slot);
+
+	void HandleStruggleKeyPressed(FKey Key);
+	void StartStruggleRound();
+	void TickStruggle();
+	void CheckStruggleDirection(int32 Direction);
+	void FailStruggle();
+	void FinishStruggle();
+	void CleanupStruggle(bool bSuccess);
+	void PlayStruggleEmote();
+
+	UPROPERTY(Transient) TObjectPtr<UMyBondageLifeQTEWidget> StruggleWidget;
+	bool bStruggleActive = false;
+	int32 StruggleSlot = INDEX_NONE;
+	FName StruggleItemId;
+	int32 StruggleRound = 0;
+	int32 StruggleIndex = 0;
+	float StruggleRoundDuration = 0.0f;
+	float StruggleTimeLeft = 0.0f;
+	TArray<int32> StruggleSequence;
+	FTimerHandle StruggleTickTimer;
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UUserWidget> ShopPanelWidget;

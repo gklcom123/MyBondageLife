@@ -67,6 +67,7 @@
 #include "UI/MyBondageLifeEmoteWidgets.h"
 #include "Core/MyBondageLifeEmoteCatalog.h"
 #include "UI/MyBondageLifeSitHintWidget.h"
+#include "UI/MyBondageLifeQTEWidget.h"
 #include "MyBondageLifeCharacter.h"
 #include "Network/MyBondageLifeSessionSubsystem.h"
 #include "UI/MainSceneWidget.h"
@@ -1914,6 +1915,16 @@ void AMyBondageLifePlayerController::SetupInputComponent()
 	// T：靠近门时锁门 / 解锁（仅房主）
 	InputComponent->BindKey(EKeys::T, IE_Pressed, this,
 		&AMyBondageLifePlayerController::HandleDoorLockKeyPressed);
+
+	// 挣扎 QTE：WASD / 方向键（平时不影响移动，仅 QTE 激活时响应）
+	InputComponent->BindKey(EKeys::W, IE_Pressed, this, &AMyBondageLifePlayerController::HandleStruggleKeyPressed);
+	InputComponent->BindKey(EKeys::A, IE_Pressed, this, &AMyBondageLifePlayerController::HandleStruggleKeyPressed);
+	InputComponent->BindKey(EKeys::S, IE_Pressed, this, &AMyBondageLifePlayerController::HandleStruggleKeyPressed);
+	InputComponent->BindKey(EKeys::D, IE_Pressed, this, &AMyBondageLifePlayerController::HandleStruggleKeyPressed);
+	InputComponent->BindKey(EKeys::Up, IE_Pressed, this, &AMyBondageLifePlayerController::HandleStruggleKeyPressed);
+	InputComponent->BindKey(EKeys::Down, IE_Pressed, this, &AMyBondageLifePlayerController::HandleStruggleKeyPressed);
+	InputComponent->BindKey(EKeys::Left, IE_Pressed, this, &AMyBondageLifePlayerController::HandleStruggleKeyPressed);
+	InputComponent->BindKey(EKeys::Right, IE_Pressed, this, &AMyBondageLifePlayerController::HandleStruggleKeyPressed);
 
 	// G：靠近好友时打开对方拘束页（人际交互，保持不变）
 	InputComponent->BindKey(EKeys::G, IE_Pressed, this,
@@ -5249,6 +5260,281 @@ void AMyBondageLifePlayerController::ServerRequestDoorLock_Implementation(AMyBon
 		return;
 	}
 	Door->ApplyLockedState(bLock);
+}
+
+// ---------------------------------------------------------------------------
+// 挣扎 QTE
+// ---------------------------------------------------------------------------
+bool AMyBondageLifePlayerController::TryStartStruggleFromSlot(int32 Slot)
+{
+	if (bStruggleActive)
+	{
+		return true;
+	}
+	AMyBondageLifeCharacter* StrugglingChar = Cast<AMyBondageLifeCharacter>(GetPawn());
+	if (!StrugglingChar)
+	{
+		return false;
+	}
+
+	// 上身（2）以外的槽位：必须先解除上身拘束。
+	if (Slot != 2 && !StrugglingChar->GetRestraintItemIdForSlot(2).IsNone())
+	{
+		ShowBoardcastText(TEXT("你必须先解除上身拘束"));
+		return true;
+	}
+
+	const FName ItemId = StrugglingChar->GetRestraintItemIdForSlot(Slot);
+	if (ItemId.IsNone())
+	{
+		return false;
+	}
+	const FMyBondageLifeRestraintItem* Item = FMyBondageLifeRestraintCatalog::Find(ItemId);
+	if (!Item || Item->StruggleTime <= 0.0f || Item->StruggleLevel <= 0)
+	{
+		return false;
+	}
+
+	StruggleSlot = Slot;
+	StruggleItemId = ItemId;
+	StruggleRoundDuration = Item->StruggleTime;
+	StruggleTimeLeft = StruggleRoundDuration;
+	bStruggleActive = true;
+	StruggleRound = 0;
+	StruggleIndex = 0;
+
+	// 关闭衣柜、隐藏主 HUD
+	if (WardrobeWidget)
+	{
+		WardrobeWidget->SetPanelOpen(false);
+	}
+	if (MainHudWidget)
+	{
+		MainHudWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	// 创建 QTE 面板
+	UClass* WidgetClass = LoadClass<UMyBondageLifeQTEWidget>(nullptr, TEXT("/Game/UI/WBP_QTE.WBP_QTE_C"));
+	if (!WidgetClass)
+	{
+		WidgetClass = UMyBondageLifeQTEWidget::StaticClass();
+	}
+	StruggleWidget = CreateWidget<UMyBondageLifeQTEWidget>(this, WidgetClass);
+	if (!StruggleWidget)
+	{
+		bStruggleActive = false;
+		if (MainHudWidget) { MainHudWidget->SetVisibility(ESlateVisibility::Visible); }
+		return false;
+	}
+	StruggleWidget->AddToViewport(90);
+
+	// 禁用角色操作，仅保留 QTE 按键
+	SetIgnoreMoveInput(true);
+	SetIgnoreLookInput(true);
+	StrugglingChar->bBlockMoveInput = true;
+
+	PlayStruggleEmote();
+
+	StruggleWidget->SetStruggleProgress(1.0f);
+	StartStruggleRound();
+
+	GetWorldTimerManager().SetTimer(StruggleTickTimer, this,
+		&AMyBondageLifePlayerController::TickStruggle, 0.02f, true);
+	return true;
+}
+
+void AMyBondageLifePlayerController::PlayStruggleEmote()
+{
+	AMyBondageLifeCharacter* StrugglingChar = Cast<AMyBondageLifeCharacter>(GetPawn());
+	if (!StrugglingChar)
+	{
+		return;
+	}
+
+	const TArray<FMyBondageLifeEmoteItem>& Emotes = FMyBondageLifeEmoteCatalog::GetItems();
+	// DownBody(3) 有拘束 -> 第 3 行；否则第 4 行。
+	const bool bDownBodyBound = !StrugglingChar->GetRestraintItemIdForSlot(3).IsNone();
+	const int32 RowIndex = bDownBodyBound ? 2 : 3;
+	if (!Emotes.IsValidIndex(RowIndex))
+	{
+		return;
+	}
+
+	const FMyBondageLifeEmoteItem& Emote = Emotes[RowIndex];
+	if (UAnimMontage* Montage = Emote.Montage.LoadSynchronous())
+	{
+		StrugglingChar->PlayEmote(Montage, Emote.bIgnoreHeel, Emote.PlaySound.ToSoftObjectPath().ToString());
+	}
+}
+
+void AMyBondageLifePlayerController::StartStruggleRound()
+{
+	if (!bStruggleActive || !StruggleWidget)
+	{
+		return;
+	}
+	if (StruggleRound >= 3)
+	{
+		FinishStruggle();
+		return;
+	}
+
+	const FMyBondageLifeRestraintItem* Item = FMyBondageLifeRestraintCatalog::Find(StruggleItemId);
+	const int32 Level = Item ? FMath::Max(1, Item->StruggleLevel) : 1;
+
+	StruggleSequence.Reset();
+	for (int32 Index = 0; Index < Level; ++Index)
+	{
+		StruggleSequence.Add(FMath::RandRange(0, 3));
+	}
+	StruggleIndex = 0;
+	StruggleTimeLeft = StruggleRoundDuration;
+
+	StruggleWidget->SetStruggleProgress(1.0f);
+	StruggleWidget->CreateQTEBlock(StruggleSequence, this);
+}
+
+void AMyBondageLifePlayerController::TickStruggle()
+{
+	if (!bStruggleActive)
+	{
+		return;
+	}
+
+	StruggleTimeLeft -= 0.02f;
+	if (StruggleTimeLeft <= 0.0f)
+	{
+		StruggleTimeLeft = 0.0f;
+		if (StruggleWidget)
+		{
+			StruggleWidget->SetStruggleProgress(0.0f);
+		}
+		FailStruggle();
+		return;
+	}
+
+	if (StruggleWidget && StruggleRoundDuration > 0.0f)
+	{
+		StruggleWidget->SetStruggleProgress(StruggleTimeLeft / StruggleRoundDuration);
+	}
+}
+
+void AMyBondageLifePlayerController::HandleStruggleKeyPressed(FKey Key)
+{
+	if (!bStruggleActive)
+	{
+		return;
+	}
+
+	int32 Direction = -1;
+	if (Key == EKeys::W || Key == EKeys::Up) { Direction = 0; }
+	else if (Key == EKeys::S || Key == EKeys::Down) { Direction = 1; }
+	else if (Key == EKeys::A || Key == EKeys::Left) { Direction = 2; }
+	else if (Key == EKeys::D || Key == EKeys::Right) { Direction = 3; }
+	else { return; }
+
+	CheckStruggleDirection(Direction);
+}
+
+void AMyBondageLifePlayerController::CheckStruggleDirection(int32 Direction)
+{
+	if (!bStruggleActive || !StruggleSequence.IsValidIndex(StruggleIndex))
+	{
+		return;
+	}
+
+	if (StruggleSequence[StruggleIndex] != Direction)
+	{
+		FailStruggle();
+		return;
+	}
+
+	++StruggleIndex;
+	if (StruggleWidget)
+	{
+		StruggleWidget->SuccessQTEClick();
+	}
+
+	if (StruggleIndex >= StruggleSequence.Num())
+	{
+		++StruggleRound;
+		if (StruggleRound >= 3)
+		{
+			FinishStruggle();
+		}
+		else
+		{
+			StartStruggleRound();
+		}
+	}
+}
+
+void AMyBondageLifePlayerController::FailStruggle()
+{
+	ShowBoardcastText(TEXT("挣扎失败~再继续尝试吧"));
+	CleanupStruggle(false);
+}
+
+void AMyBondageLifePlayerController::FinishStruggle()
+{
+	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	AMyBondageLifeCharacter* StrugglingChar = Cast<AMyBondageLifeCharacter>(GetPawn());
+	const FMyBondageLifeRestraintItem* Item = FMyBondageLifeRestraintCatalog::Find(StruggleItemId);
+
+	ShowBoardcastText(TEXT("成功挣脱~"));
+	if (Account && StrugglingChar)
+	{
+		const FString CharName = Account->GetCharacterName();
+		const FString ItemName = Item ? Item->Name : StruggleItemId.ToString();
+		Account->BroadcastSystemText(FString::Printf(TEXT("%s成功挣脱了%s"), *CharName, *ItemName), FString());
+	}
+	if (Account && StruggleSlot != INDEX_NONE)
+	{
+		Account->UnequipRestraint(StruggleSlot);
+	}
+
+	const int32 SuccessSlot = StruggleSlot;
+	CleanupStruggle(true);
+
+	// 成功：自动打开衣柜并切到拘束页
+	ToggleWardrobe();
+	if (WardrobeWidget)
+	{
+		WardrobeWidget->BP_SelectTab(2);
+	}
+	UE_LOG(LogMyBondageLife, Log, TEXT("Struggle: success, slot=%d"), SuccessSlot);
+}
+
+void AMyBondageLifePlayerController::CleanupStruggle(bool bSuccess)
+{
+	bStruggleActive = false;
+	GetWorldTimerManager().ClearTimer(StruggleTickTimer);
+
+	if (StruggleWidget)
+	{
+		StruggleWidget->RemoveFromParent();
+		StruggleWidget = nullptr;
+	}
+
+	if (MainHudWidget)
+	{
+		MainHudWidget->SetVisibility(ESlateVisibility::Visible);
+	}
+
+	SetIgnoreMoveInput(false);
+	SetIgnoreLookInput(false);
+	if (AMyBondageLifeCharacter* StrugglingChar = Cast<AMyBondageLifeCharacter>(GetPawn()))
+	{
+		StrugglingChar->bBlockMoveInput = false;
+		StrugglingChar->StopEmote();
+	}
+
+	StruggleSequence.Reset();
+	StruggleIndex = 0;
+	StruggleRound = 0;
+	StruggleSlot = INDEX_NONE;
+	StruggleItemId = NAME_None;
 }
 
 void AMyBondageLifePlayerController::AttachHangingCables(AActor* Furniture)

@@ -61,6 +61,12 @@ struct FMyBondageLifeRestraintItem
 	/** 穿戴所需时间（秒）；<=0 表示瞬间穿戴。 */
 	float WearTime = 0.0f;
 
+	/** 挣扎：每轮限时（秒）。 <=0 表示不允许挣扎。 */
+	float StruggleTime = 0.0f;
+
+	/** 挣扎：每轮需要点击的箭头数量。 */
+	int32 StruggleLevel = 0;
+
 	/** 价格；0 = 免费（初始拥有）。 */
 	float Price = 0.0f;
 
