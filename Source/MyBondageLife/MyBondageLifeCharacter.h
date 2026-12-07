@@ -154,6 +154,9 @@ public:
 	/** 指定拘束槽当前穿戴的道具 Id；没有则 NAME_None。 */
 	FName GetRestraintItemIdForSlot(int32 Slot) const;
 
+	/** 当前穿戴拘束的槽位列表（与 RestraintItemIds 平行）。 */
+	const TArray<int32>& GetWornRestraintSlots() const { return RestraintSlots; }
+
 protected:
 
 	/** Jump Input Action */

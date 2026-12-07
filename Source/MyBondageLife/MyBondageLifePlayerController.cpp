@@ -691,6 +691,35 @@ void AMyBondageLifePlayerController::ExecuteChatCommand(const FString& CommandLi
 		return;
 	}
 
+	if (Name == TEXT("removeallrestraint"))
+	{
+		AMyBondageLifeCharacter* RemoveChar = Cast<AMyBondageLifeCharacter>(GetPawn());
+		if (!RemoveChar)
+		{
+			return;
+		}
+
+		int32 RemovedCount = 0;
+		const TArray<int32> WornSlots = RemoveChar->GetWornRestraintSlots();
+		for (int32 Slot : WornSlots)
+		{
+			// 跳过带锁的拘束。
+			if (Account->HasRestraintLock(Slot))
+			{
+				continue;
+			}
+			if (RemoveChar->GetRestraintItemIdForSlot(Slot).IsNone())
+			{
+				continue;
+			}
+			Account->UnequipRestraint(Slot);
+			++RemovedCount;
+		}
+		ShowSystemChatMessage(FString::Printf(TEXT("已解除 %d 件未上锁的拘束"), RemovedCount));
+		return;
+	}
+
+
 	ShowSystemChatMessage(FString::Printf(TEXT("未知指令：/%s"), *Name));
 }
 
