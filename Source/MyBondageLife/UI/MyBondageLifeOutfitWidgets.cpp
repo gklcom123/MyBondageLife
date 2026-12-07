@@ -471,11 +471,6 @@ void UMyBondageLifeOutfitPickerWidget::OpenForSlot(int32 InSlot, const TMap<int3
 	const FString* Current = Equipped.Find(InSlot);
 	EquippedItemId = Current ? *Current : FString();
 
-	if (PickerTitle)
-	{
-		PickerTitle->SetText(FText::FromString(
-			FString::Printf(TEXT("%s : 选择衣物"), *FMyBondageLifeOutfitCatalog::GetSlotName(InSlot))));
-	}
 
 	RefreshContents();
 
