@@ -5267,6 +5267,7 @@ void AMyBondageLifePlayerController::ServerRequestDoorLock_Implementation(AMyBon
 // ---------------------------------------------------------------------------
 bool AMyBondageLifePlayerController::TryStartStruggleFromSlot(int32 Slot)
 {
+	UE_LOG(LogMyBondageLife, Log, TEXT("Struggle: request slot=%d"), Slot);
 	if (bStruggleActive)
 	{
 		return true;

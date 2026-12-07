@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UI/MyBondageLifeRestraintPickerWidget.h"
+#include "UI/MyBondageLifeRestraintPickerWidget.h"
+
 #include "UI/MyBondageLifeUIStyle.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -20,7 +21,8 @@
 #include "MyBondageLifePlayerController.h"
 #include "MyBondageLifeCharacter.h"
 #include "GameFramework/PlayerState.h"
-#include "Core/MyBondageLifeRestraintCatalog.h"
+#include "Core/MyBondageLifeRestraintCatalog.h"
+
 
 namespace { static void ApplyPickerUIFont(UTextBlock* Label, int32 Size) { if (!Label) { return; } FSlateFontInfo Font = Label->GetFont(); Font.Size = Size; Font.FontObject = MyBondageLifeUI::LoadUIFont(); Label->SetFont(Font); } }
 
@@ -501,6 +503,14 @@ void UMyBondageLifeRestraintPickerWidget::HandleItemClicked(FName ItemId)
 		}
 		else
 		{
+			if (AMyBondageLifePlayerController* PC = Cast<AMyBondageLifePlayerController>(GetOwningPlayer()))
+			{
+				if (PC->TryStartStruggleFromSlot(PickerSlot))
+				{
+					ClosePicker();
+					return;
+				}
+			}
 			Account->UnequipRestraint(PickerSlot);
 		}
 	}
@@ -547,6 +557,14 @@ void UMyBondageLifeRestraintPickerWidget::HandleRemoveClicked()
 
 	if (ViewAccount.IsEmpty())
 	{
+			if (AMyBondageLifePlayerController* PC = Cast<AMyBondageLifePlayerController>(GetOwningPlayer()))
+			{
+				if (PC->TryStartStruggleFromSlot(PickerSlot))
+				{
+					ClosePicker();
+					return;
+				}
+			}
 		Account->UnequipRestraint(PickerSlot);
 	}
 	else
