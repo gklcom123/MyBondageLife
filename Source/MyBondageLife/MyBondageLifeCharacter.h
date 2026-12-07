@@ -235,7 +235,7 @@ public:
 
 	// ---------------------------------------------------------------- emote
 	UFUNCTION(BlueprintCallable, Category="Emote")
-	void PlayEmote(class UAnimMontage* Montage, bool bIgnoreHeel = false);
+	void PlayEmote(class UAnimMontage* Montage, bool bIgnoreHeel = false, const FString& SoundPath = FString());
 
 	UFUNCTION(BlueprintCallable, Category="Emote")
 	void StopEmote();
@@ -246,11 +246,20 @@ public:
 	bool bEmoteAnimFlag = false;
 	int32 EmoteAnimFlagRetries = 0;
 
+	/** 表情音效（循环播放，直到表情结束）。 */
+	UPROPERTY(Transient)
+	TObjectPtr<class UAudioComponent> EmoteAudioComponent;
+	bool bEmoteSoundWanted = false;
+	void StartEmoteSound(const FString& SoundPath);
+	void StopEmoteSound();
+	UFUNCTION()
+	void HandleEmoteSoundFinished();
+
 	UFUNCTION(Server, Reliable)
-	void ServerPlayEmote(const FString& MontagePath, bool bIgnoreHeel);
+	void ServerPlayEmote(const FString& MontagePath, bool bIgnoreHeel, const FString& SoundPath);
 
 	UFUNCTION(NetMulticast, Reliable)
-	void MulticastPlayEmote(const FString& MontagePath, bool bIgnoreHeel);
+	void MulticastPlayEmote(const FString& MontagePath, bool bIgnoreHeel, const FString& SoundPath);
 
 	/** 表情播放期间忽略高跟鞋 FeetOffset（由表情表的 IgnoreHeel 决定）。 */
 	UPROPERTY(ReplicatedUsing = OnRep_EmoteIgnoreHeel)

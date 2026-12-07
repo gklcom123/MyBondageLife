@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Core/MyBondageLifeEmoteCatalog.h"
+#include "Sound/SoundCue.h"
 
 #include "Animation/AnimMontage.h"
 #include "Engine/DataTable.h"
@@ -159,6 +160,10 @@ void FMyBondageLifeEmoteCatalog::Refresh()
 		Item.bArmBound = ReadBool(RowStruct, RowData, { TEXT("CanPlay_ArmBound") });
 		Item.bLegBound = ReadBool(RowStruct, RowData, { TEXT("CanPlay_LegBound") });
 		Item.bIgnoreHeel = ReadBool(RowStruct, RowData, { TEXT("IgnoreHeel") });
+
+		TSoftObjectPtr<> SoundPtr;
+		ReadObject(RowStruct, RowData, { TEXT("PlaySound") }, USoundCue::StaticClass(), SoundPtr);
+		Item.PlaySound = TSoftObjectPtr<USoundCue>(SoundPtr.ToSoftObjectPath());
 
 		TSoftObjectPtr<> MontagePtr;
 		ReadObject(RowStruct, RowData, { TEXT("Anmi") }, UAnimMontage::StaticClass(), MontagePtr);

@@ -31,6 +31,8 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Kismet/GameplayStatics.h"
+#include "Components/AudioComponent.h"
+#include "Sound/SoundCue.h"
 #include "Animation/AnimInstance.h"
 #include "GameFramework/Controller.h"
 #include "EnhancedInputComponent.h"
@@ -2121,7 +2123,7 @@ void AMyBondageLifeCharacter::ApplyEmoteAnimFlag()
 		GetWorld()->GetTimerManager().SetTimer(RetryHandle,
 			FTimerDelegate::CreateWeakLambda(this, [this]() { ApplyEmoteAnimFlag(); }), 0.1f, false);
 	}
-}void AMyBondageLifeCharacter::PlayEmote(UAnimMontage* Montage, bool bIgnoreHeel)
+}void AMyBondageLifeCharacter::PlayEmote(UAnimMontage* Montage, bool bIgnoreHeel, const FString& SoundPath)
 {
 	if (!Montage)
 	{
@@ -2145,11 +2147,13 @@ void AMyBondageLifeCharacter::ApplyEmoteAnimFlag()
 	bEmoteIgnoreHeel = bIgnoreHeel;
 	ApplyOutfitCapsule();
 	SetEmoteAnimFlag(true);
+	StartEmoteSound(SoundPath);
 }
 
 void AMyBondageLifeCharacter::StopEmote()
 {
 	SetEmoteAnimFlag(false);
+	StopEmoteSound();
 
 	if (!CurrentEmote)
 	{
@@ -2170,12 +2174,12 @@ void AMyBondageLifeCharacter::StopEmote()
 		ApplyOutfitCapsule();
 	}
 }
-void AMyBondageLifeCharacter::ServerPlayEmote_Implementation(const FString& MontagePath, bool bIgnoreHeel)
+void AMyBondageLifeCharacter::ServerPlayEmote_Implementation(const FString& MontagePath, bool bIgnoreHeel, const FString& SoundPath)
 {
-	MulticastPlayEmote(MontagePath, bIgnoreHeel);
+	MulticastPlayEmote(MontagePath, bIgnoreHeel, SoundPath);
 }
 
-void AMyBondageLifeCharacter::MulticastPlayEmote_Implementation(const FString& MontagePath, bool bIgnoreHeel)
+void AMyBondageLifeCharacter::MulticastPlayEmote_Implementation(const FString& MontagePath, bool bIgnoreHeel, const FString& SoundPath)
 {
 	if (MontagePath.IsEmpty())
 	{
@@ -2184,7 +2188,7 @@ void AMyBondageLifeCharacter::MulticastPlayEmote_Implementation(const FString& M
 
 	if (UAnimMontage* Montage = LoadObject<UAnimMontage>(nullptr, *MontagePath))
 	{
-		PlayEmote(Montage, bIgnoreHeel);
+		PlayEmote(Montage, bIgnoreHeel, SoundPath);
 	}
 }
 void AMyBondageLifeCharacter::ServerAnnounceSystemMessage_Implementation(const FString& Text)
@@ -3185,4 +3189,51 @@ void AMyBondageLifeCharacter::MulticastPlayGagSound_Implementation(FVector Locat
 void AMyBondageLifeCharacter::OnRep_EmoteIgnoreHeel()
 {
 	ApplyOutfitCapsule();
+}
+void AMyBondageLifeCharacter::StartEmoteSound(const FString& SoundPath)
+{
+	StopEmoteSound();
+
+	if (SoundPath.IsEmpty())
+	{
+		return;
+	}
+	USoundCue* Cue = LoadObject<USoundCue>(nullptr, *SoundPath);
+	if (!Cue)
+	{
+		return;
+	}
+
+	EmoteAudioComponent = UGameplayStatics::SpawnSoundAtLocation(
+		this, Cue, GetActorLocation(), FRotator::ZeroRotator, 1.0f, 1.0f, 0.0f, nullptr, nullptr, false);
+	if (!EmoteAudioComponent)
+	{
+		return;
+	}
+
+	bEmoteSoundWanted = true;
+	EmoteAudioComponent->bAutoDestroy = false;
+	EmoteAudioComponent->OnAudioFinished.AddDynamic(this, &AMyBondageLifeCharacter::HandleEmoteSoundFinished);
+	EmoteAudioComponent->Play();
+}
+
+void AMyBondageLifeCharacter::StopEmoteSound()
+{
+	bEmoteSoundWanted = false;
+	if (EmoteAudioComponent)
+	{
+		EmoteAudioComponent->OnAudioFinished.RemoveAll(this);
+		EmoteAudioComponent->Stop();
+		EmoteAudioComponent->DestroyComponent();
+		EmoteAudioComponent = nullptr;
+	}
+}
+
+void AMyBondageLifeCharacter::HandleEmoteSoundFinished()
+{
+	// SoundCue 不一定带 Loop 节点：播完就重新播，保证表情期间一直循环。
+	if (bEmoteSoundWanted && EmoteAudioComponent)
+	{
+		EmoteAudioComponent->Play();
+	}
 }

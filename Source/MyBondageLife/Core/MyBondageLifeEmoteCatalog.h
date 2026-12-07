@@ -18,6 +18,9 @@ struct FMyBondageLifeEmoteItem
 	bool bLegBound = false;
 	/** 播放该表情时忽略衣物高跟鞋的 FeetOffset。 */
 	bool bIgnoreHeel = false;
+
+	/** 播放表情时循环播放的音效（SoundCue）。 */
+	TSoftObjectPtr<USoundCue> PlaySound;
 	TSoftObjectPtr<UTexture2D> Icon;
 };
 
