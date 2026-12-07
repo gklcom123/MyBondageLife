@@ -1577,6 +1577,18 @@ void UMyBondageLifeWardrobeWidget::PickRestraintItem(FName ItemId)
 
 	if (ItemId.IsNone())
 	{
+		// 自己解除自己的拘束：先进行挣扎 QTE。
+		if (!bFriendMode)
+		{
+			if (AMyBondageLifePlayerController* PC = Cast<AMyBondageLifePlayerController>(GetOwningPlayer()))
+			{
+				if (PC->TryStartStruggleFromSlot(PickerSlot))
+				{
+					return;
+				}
+			}
+		}
+
 		bClosePanelsOnNextChange = true;
 		if (bFriendMode) { Account->UnequipRestraintFor(FriendAccount, PickerSlot); } else { Account->UnequipRestraint(PickerSlot); }
 		if (!bFriendMode)
