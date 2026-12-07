@@ -323,7 +323,7 @@ void UMyBondageLifeRestraintPickerWidget::RefreshContents()
 				UMyBondageLifeRestraintItemWidget* ItemWidget = CreateWidget<UMyBondageLifeRestraintItemWidget>(this, ItemClass);
 				if (ItemWidget)
 				{
-					ItemWidget->SetupItem(Item->ItemId, FMyBondageLifeRestraintCatalog::GetDisplayName(Item->ItemId), bOwnedForGrid);
+					ItemWidget->SetupItem(Item->ItemId, FMyBondageLifeRestraintCatalog::GetDisplayName(Item->ItemId), bOwnedForGrid, Item->Icon.LoadSynchronous());
 					ItemWidget->OnPicked.AddUniqueDynamic(this, &UMyBondageLifeRestraintPickerWidget::HandleItemPicked);
 					if (UUniformGridSlot* GridSlot = PickerUGrid->AddChildToUniformGrid(ItemWidget))
 					{

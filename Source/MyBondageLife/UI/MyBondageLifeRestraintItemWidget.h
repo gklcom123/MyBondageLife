@@ -8,6 +8,7 @@
 
 class UButton;
 class UTextBlock;
+class UTexture2D;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMyBondageLifeRestraintItemPicked, FName, ItemId);
 
@@ -27,7 +28,7 @@ public:
 	virtual void NativeConstruct() override;
 
 	/** 初始化：道具 Id、显示名、是否已拥有（未拥有时按钮不可点）。 */
-	void SetupItem(FName InItemId, const FString& DisplayName, bool bOwned);
+	void SetupItem(FName InItemId, const FString& DisplayName, bool bOwned, UTexture2D* Icon = nullptr);
 
 	FName GetItemId() const { return ItemId; }
 

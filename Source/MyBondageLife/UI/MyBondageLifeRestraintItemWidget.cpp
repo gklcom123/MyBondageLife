@@ -5,6 +5,8 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
+#include "Engine/Texture2D.h"
+#include "Styling/SlateBrush.h"
 
 void UMyBondageLifeRestraintItemWidget::NativeConstruct()
 {
@@ -27,7 +29,7 @@ void UMyBondageLifeRestraintItemWidget::NativeConstruct()
 	}
 }
 
-void UMyBondageLifeRestraintItemWidget::SetupItem(FName InItemId, const FString& DisplayName, bool bOwned)
+void UMyBondageLifeRestraintItemWidget::SetupItem(FName InItemId, const FString& DisplayName, bool bOwned, UTexture2D* Icon)
 {
 	ItemId = InItemId;
 
