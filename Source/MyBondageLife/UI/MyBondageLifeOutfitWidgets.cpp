@@ -364,10 +364,20 @@ TSharedRef<SWidget> UMyBondageLifeOutfitPickerWidget::RebuildWidget()
 
 void UMyBondageLifeOutfitPickerWidget::BuildLayout()
 {
-	PickerPanel = Cast<UBorder>(WidgetTree->FindWidget(TEXT("W_OutfitPicker_Panel")));
-	PickerTitle = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("W_OutfitPicker_Title")));
+	PickerPanel = Cast<UBorder>(WidgetTree->FindWidget(TEXT("W_Picker_Panel")));
+	if (!PickerPanel)
+	{
+		PickerPanel = Cast<UBorder>(WidgetTree->FindWidget(TEXT("W_OutfitPicker_Panel")));
+	}
+	PickerTitle = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("W_Picker_Title")));
+	if (!PickerTitle)
+	{
+		PickerTitle = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("W_OutfitPicker_Title")));
+	}
 	PickerList = Cast<UPanelWidget>(WidgetTree->FindWidget(TEXT("W_OutfitPicker_List")));
 	PickerUGrid = Cast<UUniformGridPanel>(WidgetTree->FindWidget(TEXT("W_Picker_UGrid")));
+	UE_LOG(LogMyBondageLife, Log, TEXT("OutfitPicker: panel=%d title=%d ugrid=%d list=%d"),
+		PickerPanel ? 1 : 0, PickerTitle ? 1 : 0, PickerUGrid ? 1 : 0, PickerList ? 1 : 0);
 	RemoveButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_Picker_Remove")));
 	if (!RemoveButton)
 	{
@@ -379,7 +389,7 @@ void UMyBondageLifeOutfitPickerWidget::BuildLayout()
 		CancelButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_OutfitPicker_Cancel")));
 	}
 
-	if (!PickerPanel)
+	if (!PickerPanel && !PickerUGrid)
 	{
 		// 没有设计版面板时自己搭一个，否则点击槽位看不到任何东西。
 		UCanvasPanel* PickerRoot = Cast<UCanvasPanel>(WidgetTree->RootWidget);
@@ -478,7 +488,7 @@ void UMyBondageLifeOutfitPickerWidget::OpenForSlot(int32 InSlot, const TMap<int3
 
 void UMyBondageLifeOutfitPickerWidget::ClosePicker()
 {
-	if (!PickerPanel)
+	if (!PickerPanel && !PickerUGrid)
 	{
 		// 没有设计版面板时自己搭一个，否则点击槽位看不到任何东西。
 		UCanvasPanel* PickerRoot = Cast<UCanvasPanel>(WidgetTree->RootWidget);
