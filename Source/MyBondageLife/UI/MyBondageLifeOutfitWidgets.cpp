@@ -368,8 +368,16 @@ void UMyBondageLifeOutfitPickerWidget::BuildLayout()
 	PickerTitle = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("W_OutfitPicker_Title")));
 	PickerList = Cast<UPanelWidget>(WidgetTree->FindWidget(TEXT("W_OutfitPicker_List")));
 	PickerUGrid = Cast<UUniformGridPanel>(WidgetTree->FindWidget(TEXT("W_Picker_UGrid")));
-	RemoveButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_OutfitPicker_Remove")));
-	UButton* CancelButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_OutfitPicker_Cancel")));
+	RemoveButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_Picker_Remove")));
+	if (!RemoveButton)
+	{
+		RemoveButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_OutfitPicker_Remove")));
+	}
+	UButton* CancelButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_Picker_Cancel")));
+	if (!CancelButton)
+	{
+		CancelButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_OutfitPicker_Cancel")));
+	}
 
 	if (!PickerPanel)
 	{
