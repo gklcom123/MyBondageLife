@@ -172,6 +172,10 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<class UBorder> PickerPanel;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> PickerTitle;
 	UPROPERTY(Transient) TObjectPtr<UPanelWidget> PickerList;
+	/** 统一网格面板（W_Picker_UGrid），每行最多 9 个。 */
+	UPROPERTY(Transient) TObjectPtr<class UUniformGridPanel> PickerUGrid;
+	UPROPERTY(Transient) TArray<TObjectPtr<class UMyBondageLifeOutfitItemWidget>> ItemWidgets;
+	UFUNCTION() void HandleItemPicked(FName ItemId);
 	UPROPERTY(Transient) TObjectPtr<UButton> RemoveButton;
 
 	bool bLayoutBuilt = false;

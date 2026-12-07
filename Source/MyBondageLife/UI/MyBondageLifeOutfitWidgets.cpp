@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "UI/MyBondageLifeOutfitWidgets.h"
+#include "UI/MyBondageLifeOutfitWidgets.h"
+
+
 #include "UI/MyBondageLifeUIStyle.h"
 #include "Core/MyBondageLifeRestraintCatalog.h"
 
@@ -12,6 +14,9 @@
 #include "Components/Image.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "Components/UniformGridPanel.h"
+#include "Components/UniformGridSlot.h"
+#include "UI/MyBondageLifeOutfitItemWidget.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Components/WrapBox.h"
@@ -362,6 +367,7 @@ void UMyBondageLifeOutfitPickerWidget::BuildLayout()
 	PickerPanel = Cast<UBorder>(WidgetTree->FindWidget(TEXT("W_OutfitPicker_Panel")));
 	PickerTitle = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("W_OutfitPicker_Title")));
 	PickerList = Cast<UPanelWidget>(WidgetTree->FindWidget(TEXT("W_OutfitPicker_List")));
+	PickerUGrid = Cast<UUniformGridPanel>(WidgetTree->FindWidget(TEXT("W_Picker_UGrid")));
 	RemoveButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_OutfitPicker_Remove")));
 	UButton* CancelButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_OutfitPicker_Cancel")));
 
@@ -525,6 +531,12 @@ void UMyBondageLifeOutfitPickerWidget::ClosePicker()
 		OwnCancel->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeOutfitPickerWidget::HandleCancelClicked);
 	}
 
+	// 关掉时清空动态生成的格子，避免旧 World / 撤销栈继续引用这些控件。
+	if (PickerList) { PickerList->ClearChildren(); }
+	if (PickerUGrid) { PickerUGrid->ClearChildren(); }
+	ItemWidgets.Reset();
+	ItemProxies.Reset();
+
 	if (PickerPanel)
 	{
 		PickerPanel->SetVisibility(ESlateVisibility::Collapsed);
@@ -534,13 +546,20 @@ void UMyBondageLifeOutfitPickerWidget::ClosePicker()
 
 void UMyBondageLifeOutfitPickerWidget::RefreshContents()
 {
-	if (!PickerList)
+	if (!PickerList && !PickerUGrid)
 	{
 		return;
 	}
 
-	PickerList->ClearChildren();
+	if (PickerList) { PickerList->ClearChildren(); }
+	if (PickerUGrid) { PickerUGrid->ClearChildren(); }
+	ItemProxies.Reset();
+	ItemWidgets.Reset();
 
+	const UMyBondageLifeAccountSubsystem* ShopAccount = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+
+	int32 Index = 0;
 	for (const FMyBondageLifeOutfitItem* Item : FMyBondageLifeOutfitCatalog::GetItemsForSlot(PickerSlot))
 	{
 		if (!Item)
@@ -548,33 +567,54 @@ void UMyBondageLifeOutfitPickerWidget::RefreshContents()
 			continue;
 		}
 
+		const FString DisplayName = Item->Name.IsEmpty() ? Item->ItemId.ToString() : Item->Name;
+		const bool bOwned = ShopAccount ? ShopAccount->OwnsOutfit(Item->ItemId) : true;
+
+		if (PickerUGrid)
+		{
+			UClass* ItemClass = LoadClass<UMyBondageLifeOutfitItemWidget>(nullptr,
+				TEXT("/Game/UI/WBP_OutfitItem.WBP_OutfitItem_C"));
+			if (!ItemClass)
+			{
+				ItemClass = UMyBondageLifeOutfitItemWidget::StaticClass();
+			}
+			UMyBondageLifeOutfitItemWidget* ItemWidget = CreateWidget<UMyBondageLifeOutfitItemWidget>(this, ItemClass);
+			if (ItemWidget)
+			{
+				ItemWidget->SetupItem(Item->ItemId, DisplayName, bOwned, Item->Icon.LoadSynchronous());
+				ItemWidget->OnPicked.AddUniqueDynamic(this, &UMyBondageLifeOutfitPickerWidget::HandleItemPicked);
+				if (UUniformGridSlot* GridSlot = PickerUGrid->AddChildToUniformGrid(ItemWidget))
+				{
+					GridSlot->SetRow(Index / 9);
+					GridSlot->SetColumn(Index % 9);
+					GridSlot->SetHorizontalAlignment(HAlign_Center);
+					GridSlot->SetVerticalAlignment(VAlign_Center);
+				}
+				ItemWidgets.Add(ItemWidget);
+			}
+			++Index;
+			continue;
+		}
+
 		UTextBlock* Label = nullptr;
-		FString DisplayName = Item->Name.IsEmpty() ? Item->ItemId.ToString() : Item->Name;
 		UButton* Button = MakeFlatButton(WidgetTree, DisplayName, Label);
+		Button->SetIsEnabled(bOwned);
+		if (!bOwned && Label)
+		{
+			Label->SetText(FText::FromString(DisplayName + TEXT("（未购买）")));
+			Label->SetColorAndOpacity(FSlateColor(FLinearColor(0.85f, 0.10f, 0.10f, 1.0f)));
+		}
 
-	// 商店：付费且未购买的道具置灰并标红。
-	bool bOwned = true;
-	if (const UMyBondageLifeAccountSubsystem* ShopAccount = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
-	{
-		bOwned = ShopAccount->OwnsOutfit(Item->ItemId);
-	}
-	Button->SetIsEnabled(bOwned);
-	if (!bOwned && Label)
-	{
-		Label->SetText(FText::FromString(DisplayName + TEXT("（未购买）")));
-		Label->SetColorAndOpacity(FSlateColor(FLinearColor(0.85f, 0.10f, 0.10f, 1.0f)));
-	}
-
-		FString ItemId = Item->ItemId.ToString();
+		const FString ItemId = Item->ItemId.ToString();
 		UMyBondageLifeOutfitItemProxy* Proxy = NewObject<UMyBondageLifeOutfitItemProxy>(this);
 		Proxy->Owner = this;
 		Proxy->ItemId = ItemId;
 		ItemProxies.Add(Proxy);
 		Button->OnClicked.AddUniqueDynamic(Proxy, &UMyBondageLifeOutfitItemProxy::HandleClicked);
 
-		if (UPanelWidget* List = PickerList)
+		if (PickerList)
 		{
-			List->AddChild(Button);
+			PickerList->AddChild(Button);
 		}
 	}
 
@@ -664,4 +704,10 @@ void UMyBondageLifeOutfitColorProxy::HandleClicked()
 void UMyBondageLifeOutfitSlotsWidget::HandleColorClicked(int32 SlotIndex, int32 Channel)
 {
 	OnColorRequested.Broadcast(SlotIndex, Channel);
+}
+
+
+void UMyBondageLifeOutfitPickerWidget::HandleItemPicked(FName ItemId)
+{
+	ChooseItem(ItemId.ToString());
 }
