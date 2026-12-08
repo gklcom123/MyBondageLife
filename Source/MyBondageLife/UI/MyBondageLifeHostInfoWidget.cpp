@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MyBondageLife.h"
 #include "MyBondageLifeHostInfoWidget.h"
+#include "MyBondageLife.h"
 #include "MyBondageLifeUIStyle.h"
 
 #include "Blueprint/WidgetTree.h"

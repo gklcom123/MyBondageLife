@@ -6,6 +6,7 @@
 
 class UAnimMontage;
 class UTexture2D;
+class USoundCue;
 
 /** One row of DT_Emote (ST_Emote). */
 struct FMyBondageLifeEmoteItem
