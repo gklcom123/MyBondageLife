@@ -5398,6 +5398,20 @@ void AMyBondageLifePlayerController::PlayStruggleEmote()
 	}
 
 	const TArray<FMyBondageLifeEmoteItem>& Emotes = FMyBondageLifeEmoteCatalog::GetItems();
+
+	// 宠物状态：固定使用 DT_Emote 里行名为 5 的表情。
+	if (StrugglingChar->IsPetModeActive())
+	{
+		if (const FMyBondageLifeEmoteItem* PetEmote = FMyBondageLifeEmoteCatalog::Find(FName(TEXT("5"))))
+		{
+			if (UAnimMontage* PetMontage = PetEmote->Montage.LoadSynchronous())
+			{
+				StrugglingChar->PlayEmote(PetMontage, PetEmote->bIgnoreHeel, PetEmote->PlaySound.ToSoftObjectPath().ToString());
+				return;
+			}
+		}
+	}
+
 	// DownBody(3) 有拘束 -> 第 3 行；否则第 4 行。
 	const bool bDownBodyBound = !StrugglingChar->GetRestraintItemIdForSlot(3).IsNone();
 	const int32 RowIndex = bDownBodyBound ? 2 : 3;
