@@ -815,6 +815,7 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 	RestraintBlindLevel = 0;
 	bRestraintLeg = false;
 	bCantMove = false;
+	const bool bWasInPetMode = bInPetMode;
 	bInPetMode = false;
 	ActiveUpAnmi = nullptr;
 	ActiveGagAnmi = nullptr;
@@ -927,6 +928,11 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 
 	UE_LOG(LogMyBondageLife, Log, TEXT("Restraint: %d item(s) applied (arm=%d leg=%d cantmove=%d pet=%d)."),
 		RestraintItemIds.Num(), bRestraintArm ? 1 : 0, bRestraintLeg ? 1 : 0, bCantMove ? 1 : 0, bInPetMode ? 1 : 0);
+
+	if (bWasInPetMode != bInPetMode)
+	{
+		OnPetModeChanged(bInPetMode);
+	}
 
 	RestraintHiddenParts = HiddenParts;
 	LegBoundType = NewLegBoundType;
@@ -3250,4 +3256,9 @@ FName AMyBondageLifeCharacter::GetRestraintItemIdForSlot(int32 Slot) const
 bool AMyBondageLifeCharacter::IsRestraintItemWorn(FName ItemId) const
 {
 	return ItemId != NAME_None && RestraintItemIds.Contains(ItemId);
+}
+
+void AMyBondageLifeCharacter::OnRep_InPetMode()
+{
+	OnPetModeChanged(bInPetMode);
 }

@@ -486,8 +486,12 @@ protected:
 	UFUNCTION(BlueprintPure, Category="Restraint")
 	bool IsCantMoveActive() const { return bCantMove; }
 
-	UFUNCTION(BlueprintPure, Category="Restraint")
+	UFUNCTION(BlueprintPure, Category = "Pet")
 	bool IsInPetModeActive() const { return bInPetMode; }
+
+	/** 宠物状态变化（进入/退出），蓝图可在这里切换 AnimBP 姿态。 */
+	UFUNCTION(BlueprintImplementableEvent, Category = "Pet")
+	void OnPetModeChanged(bool bPetMode);
 
 	UFUNCTION()
 	void OnRep_Restraints();
@@ -573,8 +577,11 @@ protected:
 	UPROPERTY(Replicated, BlueprintReadOnly, Category="Restraint", meta = (AllowPrivateAccess = "true"))
 	bool bCantMove = false;
 
-	UPROPERTY(Replicated, BlueprintReadOnly, Category="Restraint", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(ReplicatedUsing = OnRep_InPetMode, BlueprintReadOnly, Category="Restraint", meta = (AllowPrivateAccess = "true"))
 	bool bInPetMode = false;
+
+	UFUNCTION()
+	void OnRep_InPetMode();
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UAnimMontage> ActiveGagAnmi;
