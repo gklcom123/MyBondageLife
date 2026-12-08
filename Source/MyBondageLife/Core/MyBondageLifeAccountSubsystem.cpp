@@ -1563,8 +1563,28 @@ void UMyBondageLifeAccountSubsystem::UnequipRestraint(int32 Slot)
 		return;
 	}
 
+	const FString RemovedItemId = GetEquippedRestraint(Slot);
 	EquippedRestraints.Remove(Slot);
 	OnRestraintsChanged.Broadcast();
+
+	// 前置被解除：依赖它的拘束一并解除（无视锁）。
+	if (!RemovedItemId.IsEmpty())
+	{
+		const FName RemovedId(*RemovedItemId);
+		TArray<int32> DependentSlots;
+		for (const TPair<int32, FString>& Pair : EquippedRestraints)
+		{
+			const FMyBondageLifeRestraintItem* Worn = FMyBondageLifeRestraintCatalog::Find(FName(*Pair.Value));
+			if (Worn && Worn->MustEquipId == RemovedId)
+			{
+				DependentSlots.Add(Pair.Key);
+			}
+		}
+		for (int32 DependentSlot : DependentSlots)
+		{
+			UnequipRestraint(DependentSlot);
+		}
+	}
 
 	const FString Path = FString::Printf(TEXT("/users/me/restraints/%d"), Slot);
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
