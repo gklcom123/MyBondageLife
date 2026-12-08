@@ -7470,6 +7470,8 @@ void AMyBondageLifePlayerController::UpdateOutlineTrace()
 bool AMyBondageLifePlayerController::CanEquipRestraintFor(const FString& TargetAccount, FName ItemId)
 {
 	const FMyBondageLifeRestraintItem* Item = FMyBondageLifeRestraintCatalog::Find(ItemId);
+	UE_LOG(LogMyBondageLife, Log, TEXT("MustEquip: item=%s found=%d must=%s"),
+		*ItemId.ToString(), Item ? 1 : 0, Item ? *Item->MustEquipId.ToString() : TEXT("None"));
 	if (!Item || Item->MustEquipId.IsNone())
 	{
 		return true;

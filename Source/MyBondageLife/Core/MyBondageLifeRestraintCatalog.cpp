@@ -167,7 +167,8 @@ namespace
 	{
 		for (TFieldIterator<FProperty> It(RowStruct); It; ++It)
 		{
-			if (!It->GetName().Equals(PropertyName, ESearchCase::IgnoreCase))
+			// DataTable 里的成员名可能带后缀（如 MustEquipId_），用前缀匹配。
+			if (!It->GetName().StartsWith(PropertyName, ESearchCase::IgnoreCase))
 			{
 				continue;
 			}
