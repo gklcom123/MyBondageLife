@@ -816,7 +816,7 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 	bRestraintLeg = false;
 	bCantMove = false;
 	const bool bWasInPetMode = bInPetMode;
-	bInPetMode = false;
+	bool bDerivedPetMode = false;
 	ActiveUpAnmi = nullptr;
 	ActiveGagAnmi = nullptr;
 
@@ -859,7 +859,7 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 			NewLegBoundType = static_cast<uint8>(FMath::Max<int32>(NewLegBoundType, Item->LegBoundType));
 		}
 		bCantMove |= Item->bCantMove;
-		bInPetMode |= Item->bInPetMode;
+		bDerivedPetMode |= Item->bInPetMode;
 
 
 		// Several items may bring a pose: the lowest slot wins (configuration error).
@@ -926,8 +926,14 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 	RefreshGagPose();
 	RefreshGagAudio();
 
+	// 客户端不要把复制来的 bInPetMode 覆盖掉：客户端只负责显示，服务器才是权威。
+	if (HasAuthority())
+	{
+		bInPetMode = bDerivedPetMode;
+	}
+
 	UE_LOG(LogMyBondageLife, Log, TEXT("Restraint: %d item(s) applied (arm=%d leg=%d cantmove=%d pet=%d)."),
-		RestraintItemIds.Num(), bRestraintArm ? 1 : 0, bRestraintLeg ? 1 : 0, bCantMove ? 1 : 0, bInPetMode ? 1 : 0);
+		RestraintItemIds.Num(), bRestraintArm ? 1 : 0, bRestraintLeg ? 1 : 0, bCantMove ? 1 : 0, bDerivedPetMode ? 1 : 0);
 
 	if (bWasInPetMode != bInPetMode)
 	{

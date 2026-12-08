@@ -396,6 +396,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Restraint")
 	bool GetGagActive() const { return bRestraintInGag; }
 
+	/** 宠物状态（任意拘束 InPetMode 为 true）。 */
+	UFUNCTION(BlueprintPure, Category = "Pet")
+	bool IsPetModeActive() const { return bInPetMode; }
+
 	/** 堵嘴音效：随机 8–10 秒播放一次（密封头套/XL 除外）。 */
 	void RefreshGagAudio();
 	UFUNCTION(NetMulticast, Unreliable)
