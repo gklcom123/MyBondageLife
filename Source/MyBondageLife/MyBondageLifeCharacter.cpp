@@ -773,7 +773,7 @@ void AMyBondageLifeCharacter::ApplyMoveSpeed()
 	float Speed = bRunning ? RunSpeed : WalkSpeed;
 	if (bInPetMode)
 	{
-		Speed *= 0.7f;
+		Speed *= 0.4f;
 	}
 	Movement->MaxWalkSpeed = Speed;
 }
