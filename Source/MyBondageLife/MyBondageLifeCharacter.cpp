@@ -931,6 +931,7 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 
 	if (bWasInPetMode != bInPetMode)
 	{
+		ApplyOutfitCapsule();
 		OnPetModeChanged(bInPetMode);
 	}
 
@@ -1636,7 +1637,7 @@ void AMyBondageLifeCharacter::ApplyOutfitCapsule()
 		bOutfitBaseCaptured = true;
 	}
 
-	const float EffectiveFeetOffset = bEmoteIgnoreHeel ? 0.0f : OutfitFeetOffset;
+	const float EffectiveFeetOffset = (bEmoteIgnoreHeel || bInPetMode) ? 0.0f : OutfitFeetOffset;
 	const float NewHalfHeight = OutfitBaseHalfHeight + EffectiveFeetOffset;
 	Capsule->SetCapsuleSize(Capsule->GetUnscaledCapsuleRadius(), NewHalfHeight, true);
 	BodyMesh->SetRelativeLocation(FVector(
