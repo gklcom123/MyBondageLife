@@ -1590,6 +1590,13 @@ void UMyBondageLifeWardrobeWidget::PickRestraintItem(FName ItemId)
 		}
 
 		bClosePanelsOnNextChange = true;
+		if (AMyBondageLifePlayerController* LockPC = Cast<AMyBondageLifePlayerController>(GetOwningPlayer()))
+		{
+			if (!LockPC->CanRemoveRestraintFromSlot(bFriendMode ? FriendAccount : FString(), PickerSlot))
+			{
+				return;
+			}
+		}
 		if (bFriendMode) { Account->UnequipRestraintFor(FriendAccount, PickerSlot); } else { Account->UnequipRestraint(PickerSlot); }
 		if (!bFriendMode)
 		{

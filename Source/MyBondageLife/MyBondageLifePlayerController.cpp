@@ -5307,6 +5307,11 @@ void AMyBondageLifePlayerController::ServerRequestDoorLock_Implementation(AMyBon
 // ---------------------------------------------------------------------------
 bool AMyBondageLifePlayerController::TryStartStruggleFromSlot(int32 Slot)
 {
+	// 依赖物上锁时不允许移除前置，也不进入挣扎。
+	if (!CanRemoveRestraintFromSlot(FString(), Slot))
+	{
+		return true;
+	}
 	UE_LOG(LogMyBondageLife, Log, TEXT("Struggle: request slot=%d"), Slot);
 	if (bStruggleActive)
 	{
@@ -7532,4 +7537,47 @@ bool AMyBondageLifePlayerController::CanEquipRestraintFor(const FString& TargetA
 
 	ShowBoardcastText(FString::Printf(TEXT("你必须先穿戴[%s]才能穿戴这件物品"), *Required->Name));
 	return false;
+}
+
+bool AMyBondageLifePlayerController::CanRemoveRestraintFromSlot(const FString& TargetAccount, int32 Slot)
+{
+	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	if (!Account)
+	{
+		return true;
+	}
+
+	const bool bOther = !TargetAccount.IsEmpty();
+	const FString RemovedId = bOther ? Account->GetViewedRestraint(Slot) : Account->GetEquippedRestraint(Slot);
+	if (RemovedId.IsEmpty())
+	{
+		return true;
+	}
+
+	const FName RemovedName(*RemovedId);
+	for (int32 OtherSlot = 0; OtherSlot < FMyBondageLifeRestraintCatalog::SlotCount; ++OtherSlot)
+	{
+		const FString WornId = bOther ? Account->GetViewedRestraint(OtherSlot) : Account->GetEquippedRestraint(OtherSlot);
+		if (WornId.IsEmpty())
+		{
+			continue;
+		}
+		const FMyBondageLifeRestraintItem* Worn = FMyBondageLifeRestraintCatalog::Find(FName(*WornId));
+		if (!Worn || Worn->MustEquipId != RemovedName)
+		{
+			continue;
+		}
+
+		const bool bLocked = bOther
+			? Account->GetViewedLock(OtherSlot).LockType > 0
+			: Account->HasRestraintLock(OtherSlot);
+		if (bLocked)
+		{
+			ShowBoardcastText(FString::Printf(
+				TEXT("正在穿戴[%s]，需要先移除这一件的锁，才能移除该拘束"), *Worn->Name));
+			return false;
+		}
+	}
+	return true;
 }

@@ -512,6 +512,13 @@ void UMyBondageLifeRestraintPickerWidget::HandleItemClicked(FName ItemId)
 	{
 		if (bOther)
 		{
+			if (AMyBondageLifePlayerController* LockPC = Cast<AMyBondageLifePlayerController>(GetOwningPlayer()))
+			{
+				if (!LockPC->CanRemoveRestraintFromSlot(ViewAccount, PickerSlot))
+				{
+					return;
+				}
+			}
 			Account->UnequipRestraintFor(ViewAccount, PickerSlot);
 		}
 		else
@@ -521,6 +528,13 @@ void UMyBondageLifeRestraintPickerWidget::HandleItemClicked(FName ItemId)
 				if (PC->TryStartStruggleFromSlot(PickerSlot))
 				{
 					ClosePicker();
+					return;
+				}
+			}
+			if (AMyBondageLifePlayerController* LockPC = Cast<AMyBondageLifePlayerController>(GetOwningPlayer()))
+			{
+				if (!LockPC->CanRemoveRestraintFromSlot(ViewAccount, PickerSlot))
+				{
 					return;
 				}
 			}
@@ -578,10 +592,24 @@ void UMyBondageLifeRestraintPickerWidget::HandleRemoveClicked()
 					return;
 				}
 			}
+			if (AMyBondageLifePlayerController* LockPC = Cast<AMyBondageLifePlayerController>(GetOwningPlayer()))
+			{
+				if (!LockPC->CanRemoveRestraintFromSlot(ViewAccount, PickerSlot))
+				{
+					return;
+				}
+			}
 		Account->UnequipRestraint(PickerSlot);
 	}
 	else
 	{
+			if (AMyBondageLifePlayerController* LockPC = Cast<AMyBondageLifePlayerController>(GetOwningPlayer()))
+			{
+				if (!LockPC->CanRemoveRestraintFromSlot(ViewAccount, PickerSlot))
+				{
+					return;
+				}
+			}
 		Account->UnequipRestraintFor(ViewAccount, PickerSlot);
 	}
 

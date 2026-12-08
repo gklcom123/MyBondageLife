@@ -899,6 +899,9 @@ public:
 	/** 穿戴前置校验：TargetAccount 为空表示自己。返回 false 时已弹出提示。 */
 	bool CanEquipRestraintFor(const FString& TargetAccount, FName ItemId);
 
+	/** 解除前置前检查依赖物是否上锁；返回 false 时已弹出提示。 */
+	bool CanRemoveRestraintFromSlot(const FString& TargetAccount, int32 Slot);
+
 	void HandleStruggleKeyPressed(FKey Key);
 	void StartStruggleRound();
 	void TickStruggle();
