@@ -583,6 +583,11 @@ protected:
 	UFUNCTION()
 	void OnRep_InPetMode();
 
+	/** 宠物状态：摄像机弹簧臂固定下调 50。 */
+	void ApplyPetCameraOffset();
+	FVector DefaultCameraBoomLocation = FVector::ZeroVector;
+	bool bCameraBoomBaseCached = false;
+
 	UPROPERTY(Transient)
 	TObjectPtr<class UAnimMontage> ActiveGagAnmi;
 

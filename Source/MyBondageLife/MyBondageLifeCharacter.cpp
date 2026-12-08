@@ -932,6 +932,7 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 	if (bWasInPetMode != bInPetMode)
 	{
 		ApplyOutfitCapsule();
+		ApplyPetCameraOffset();
 		OnPetModeChanged(bInPetMode);
 	}
 
@@ -3261,5 +3262,28 @@ bool AMyBondageLifeCharacter::IsRestraintItemWorn(FName ItemId) const
 
 void AMyBondageLifeCharacter::OnRep_InPetMode()
 {
+	ApplyOutfitCapsule();
+	ApplyPetCameraOffset();
 	OnPetModeChanged(bInPetMode);
+}
+
+void AMyBondageLifeCharacter::ApplyPetCameraOffset()
+{
+	USpringArmComponent* Boom = GetCameraBoom();
+	if (!Boom)
+	{
+		return;
+	}
+	if (!bCameraBoomBaseCached)
+	{
+		DefaultCameraBoomLocation = Boom->GetRelativeLocation();
+		bCameraBoomBaseCached = true;
+	}
+
+	FVector Location = DefaultCameraBoomLocation;
+	if (bInPetMode)
+	{
+		Location.Z -= 50.0f;
+	}
+	Boom->SetRelativeLocation(Location);
 }
