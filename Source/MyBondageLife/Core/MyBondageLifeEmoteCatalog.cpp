@@ -26,6 +26,43 @@ namespace
 		return false;
 	}
 
+
+	/** 读取 TArray<枚举/字节>，返回每个元素的整数值。 */
+	TArray<int32> ReadIntArray(const UScriptStruct* RowStruct, const uint8* RowData, std::initializer_list<const TCHAR*> Prefixes)
+	{
+		TArray<int32> Values;
+		for (TFieldIterator<FProperty> It(RowStruct); It; ++It)
+		{
+			if (!MatchesName(*It, Prefixes))
+			{
+				continue;
+			}
+			const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(*It);
+			if (!ArrayProperty)
+			{
+				continue;
+			}
+			FScriptArrayHelper Helper(ArrayProperty, ArrayProperty->ContainerPtrToValuePtr<void>(RowData));
+			for (int32 Index = 0; Index < Helper.Num(); ++Index)
+			{
+				const void* ElementPtr = Helper.GetRawPtr(Index);
+				if (const FEnumProperty* EnumProperty = CastField<FEnumProperty>(ArrayProperty->Inner))
+				{
+					if (const FNumericProperty* Underlying = EnumProperty->GetUnderlyingProperty())
+					{
+						const void* ValuePtr = EnumProperty->ContainerPtrToValuePtr<void>(ElementPtr);
+						Values.Add(static_cast<int32>(Underlying->GetSignedIntPropertyValue(ValuePtr)));
+					}
+				}
+				else if (const FByteProperty* ByteProperty = CastField<FByteProperty>(ArrayProperty->Inner))
+				{
+					Values.Add(static_cast<int32>(ByteProperty->GetPropertyValue(ElementPtr)));
+				}
+			}
+			return Values;
+		}
+		return Values;
+	}
 	int32 ReadInt(const UScriptStruct* RowStruct, const uint8* RowData, std::initializer_list<const TCHAR*> Prefixes)
 	{
 		for (TFieldIterator<FProperty> It(RowStruct); It; ++It)
@@ -168,7 +205,7 @@ void FMyBondageLifeEmoteCatalog::Refresh()
 		FMyBondageLifeEmoteItem Item;
 		Item.EmoteId = RowName;
 		Item.Name = ReadNameText(RowStruct, RowData);
-		Item.StateCondition = ReadInt(RowStruct, RowData, { TEXT("StateCondition") });
+		Item.StateConditions = ReadIntArray(RowStruct, RowData, { TEXT("StateCondition") });
 		for (TFieldIterator<FProperty> PropIt(RowStruct); PropIt; ++PropIt)
 		{
 			if (PropIt->GetName().StartsWith(TEXT("StateCondition"), ESearchCase::IgnoreCase))
@@ -226,11 +263,12 @@ const FMyBondageLifeEmoteItem* FMyBondageLifeEmoteCatalog::Find(FName EmoteId)
 	return nullptr;
 }
 
-bool FMyBondageLifeEmoteCatalog::MatchesState(const FMyBondageLifeEmoteItem& Item, int32 StateBit)
+bool FMyBondageLifeEmoteCatalog::MatchesState(const FMyBondageLifeEmoteItem& Item, int32 StateValue)
 {
-	if (Item.StateCondition == 0)
+	// StateCondition 是多选数组；空数组表示不限制。
+	if (Item.StateConditions.Num() == 0)
 	{
-		return true;   // 未配置 = 任意状态
+		return true;
 	}
-	return (Item.StateCondition & StateBit) != 0;
+	return Item.StateConditions.Contains(StateValue);
 }

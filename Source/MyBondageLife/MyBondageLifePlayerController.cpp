@@ -3645,9 +3645,9 @@ void AMyBondageLifePlayerController::HandleEmotePicked(FName EmoteId)
 	{
 		StateBit = 1;
 	}
-	UE_LOG(LogMyBondageLife, Log, TEXT("Emote state: bit=%d pet=%d sitting=%d stateCondition=%d emote=%s"),
+	UE_LOG(LogMyBondageLife, Log, TEXT("Emote state: bit=%d pet=%d sitting=%d stateConditions=%d emote=%s"),
 		StateBit, EmoteCharacter->IsPetModeActive() ? 1 : 0, EmoteCharacter->IsSitting() ? 1 : 0,
-		Item->StateCondition, *Item->EmoteId.ToString());
+		Item->StateConditions.Num(), *Item->EmoteId.ToString());
 	if (!FMyBondageLifeEmoteCatalog::MatchesState(*Item, StateBit))
 	{
 		Deny(TEXT("当前状态无法使用该表情"));

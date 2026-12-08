@@ -13,7 +13,7 @@ struct FMyBondageLifeEmoteItem
 	FName EmoteId;
 	FString Name;
 	TSoftObjectPtr<UAnimMontage> Montage;
-	int32 StateCondition = 0;      // Enum_CharcState: 0=Idle 1=Sit 2=GroundSit 3=Pet
+	TArray<int32> StateConditions;  // Enum_CharcState 多选：0=Idle 1=Sit 2=GroundSit 3=Pet
 	bool bArmBound = false;
 	bool bLegBound = false;
 	/** 播放该表情时忽略衣物高跟鞋的 FeetOffset。 */
