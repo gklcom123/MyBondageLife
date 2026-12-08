@@ -39,8 +39,12 @@ namespace
 			{
 				if (const FNumericProperty* Underlying = EnumProperty->GetUnderlyingProperty())
 				{
-					return static_cast<int32>(Underlying->GetSignedIntPropertyValue(
-						EnumProperty->ContainerPtrToValuePtr<void>(RowData)));
+					const void* ValuePtr = EnumProperty->ContainerPtrToValuePtr<void>(RowData);
+					if (Underlying->IsA<FByteProperty>())
+					{
+						return static_cast<int32>(Underlying->GetUnsignedIntPropertyValue(ValuePtr));
+					}
+					return static_cast<int32>(Underlying->GetSignedIntPropertyValue(ValuePtr));
 				}
 			}
 			if (const FByteProperty* ByteProperty = CastField<FByteProperty>(*It))
@@ -50,6 +54,14 @@ namespace
 			if (const FIntProperty* IntProperty = CastField<FIntProperty>(*It))
 			{
 				return IntProperty->GetPropertyValue_InContainer(RowData);
+			}
+			if (const FInt64Property* Int64Property = CastField<FInt64Property>(*It))
+			{
+				return static_cast<int32>(Int64Property->GetPropertyValue_InContainer(RowData));
+			}
+			if (const FUInt32Property* UInt32Property = CastField<FUInt32Property>(*It))
+			{
+				return static_cast<int32>(UInt32Property->GetPropertyValue_InContainer(RowData));
 			}
 		}
 		return 0;
@@ -157,6 +169,14 @@ void FMyBondageLifeEmoteCatalog::Refresh()
 		Item.EmoteId = RowName;
 		Item.Name = ReadNameText(RowStruct, RowData);
 		Item.StateCondition = ReadInt(RowStruct, RowData, { TEXT("StateCondition") });
+		for (TFieldIterator<FProperty> PropIt(RowStruct); PropIt; ++PropIt)
+		{
+			if (PropIt->GetName().StartsWith(TEXT("StateCondition"), ESearchCase::IgnoreCase))
+			{
+				UE_LOG(LogMyBondageLife, Log, TEXT("Emote: %s StateCondition prop=%s class=%s"),
+					*RowName.ToString(), *PropIt->GetName(), *PropIt->GetClass()->GetName());
+			}
+		}
 		Item.bArmBound = ReadBool(RowStruct, RowData, { TEXT("CanPlay_ArmBound") });
 		Item.bLegBound = ReadBool(RowStruct, RowData, { TEXT("CanPlay_LegBound") });
 		Item.bIgnoreHeel = ReadBool(RowStruct, RowData, { TEXT("IgnoreHeel") });

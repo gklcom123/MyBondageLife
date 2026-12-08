@@ -13,7 +13,7 @@ struct FMyBondageLifeEmoteItem
 	FName EmoteId;
 	FString Name;
 	TSoftObjectPtr<UAnimMontage> Montage;
-	int32 StateCondition = 0;      // Enum_CharState bitmask
+	int32 StateCondition = 0;      // Enum_CharcState: 0=Idle 1=Sit 2=GroundSit 3=Pet
 	bool bArmBound = false;
 	bool bLegBound = false;
 	/** 播放该表情时忽略衣物高跟鞋的 FeetOffset。 */
@@ -38,7 +38,7 @@ public:
 	static const FMyBondageLifeEmoteItem* Find(FName EmoteId);
 
 	/** True when the item's StateCondition allows the given state bit. */
-	static bool MatchesState(const FMyBondageLifeEmoteItem& Item, int32 StateBit);
+	static bool MatchesState(const FMyBondageLifeEmoteItem& Item, int32 StateValue);
 
 private:
 	static TArray<FMyBondageLifeEmoteItem> Items;

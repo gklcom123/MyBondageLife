@@ -3635,8 +3635,16 @@ void AMyBondageLifePlayerController::HandleEmotePicked(FName EmoteId)
 		SetShowMouseCursor(false);
 	};
 
-	// 状态：1=站立，2=椅子，4=地面，8=宠物（后两者预留）
-	const int32 StateBit = EmoteCharacter->IsSitting() ? 2 : 1;
+	// Enum_CharcState：0=Idle，1=Sit(椅子)，2=GroundSit，3=Pet
+	int32 StateBit = 0;
+	if (EmoteCharacter->IsPetModeActive())
+	{
+		StateBit = 3;
+	}
+	else if (EmoteCharacter->IsSitting())
+	{
+		StateBit = 1;
+	}
 	UE_LOG(LogMyBondageLife, Log, TEXT("Emote state: bit=%d pet=%d sitting=%d stateCondition=%d emote=%s"),
 		StateBit, EmoteCharacter->IsPetModeActive() ? 1 : 0, EmoteCharacter->IsSitting() ? 1 : 0,
 		Item->StateCondition, *Item->EmoteId.ToString());
