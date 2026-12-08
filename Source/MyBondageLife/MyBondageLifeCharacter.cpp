@@ -770,7 +770,12 @@ void AMyBondageLifeCharacter::ApplyMoveSpeed()
 		SetRunning(false);
 	}
 
-	Movement->MaxWalkSpeed = bRunning ? RunSpeed : WalkSpeed;
+	float Speed = bRunning ? RunSpeed : WalkSpeed;
+	if (bInPetMode)
+	{
+		Speed *= 0.7f;
+	}
+	Movement->MaxWalkSpeed = Speed;
 }
 
 // ---------------------------------------------------------------------------
@@ -939,6 +944,7 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 	{
 		ApplyOutfitCapsule();
 		ApplyPetCameraOffset();
+		ApplyMoveSpeed();
 		OnPetModeChanged(bInPetMode);
 	}
 
@@ -3270,6 +3276,7 @@ void AMyBondageLifeCharacter::OnRep_InPetMode()
 {
 	ApplyOutfitCapsule();
 	ApplyPetCameraOffset();
+	ApplyMoveSpeed();
 	OnPetModeChanged(bInPetMode);
 }
 
