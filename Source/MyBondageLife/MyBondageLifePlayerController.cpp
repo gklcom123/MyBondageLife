@@ -7466,3 +7466,57 @@ void AMyBondageLifePlayerController::UpdateOutlineTrace()
 		OutlineTargets.Add(Actor);
 	}
 }
+
+bool AMyBondageLifePlayerController::CanEquipRestraintFor(const FString& TargetAccount, FName ItemId)
+{
+	const FMyBondageLifeRestraintItem* Item = FMyBondageLifeRestraintCatalog::Find(ItemId);
+	if (!Item || Item->MustEquipId.IsNone())
+	{
+		return true;
+	}
+
+	const FMyBondageLifeRestraintItem* Required = FMyBondageLifeRestraintCatalog::Find(Item->MustEquipId);
+	if (!Required)
+	{
+		// 前置 Id 在表里查不到：按规则忽略。
+		return true;
+	}
+
+	AMyBondageLifeCharacter* Target = nullptr;
+	if (TargetAccount.IsEmpty())
+	{
+		Target = Cast<AMyBondageLifeCharacter>(GetPawn());
+	}
+	else
+	{
+		for (TActorIterator<AMyBondageLifeCharacter> It(GetWorld()); It; ++It)
+		{
+			AMyBondageLifeCharacter* Candidate = *It;
+			if (!Candidate || Candidate == GetPawn())
+			{
+				continue;
+			}
+			const FString CandidateAccount = Candidate->GetAccountName();
+			const FString CandidateStateName = Candidate->GetPlayerState()
+				? Candidate->GetPlayerState()->GetPlayerName() : FString();
+			if (CandidateAccount.Equals(TargetAccount, ESearchCase::IgnoreCase)
+				|| CandidateStateName.Equals(TargetAccount, ESearchCase::IgnoreCase))
+			{
+				Target = Candidate;
+				break;
+			}
+		}
+	}
+
+	if (!Target)
+	{
+		return true;
+	}
+	if (Target->IsRestraintItemWorn(Item->MustEquipId))
+	{
+		return true;
+	}
+
+	ShowBoardcastText(FString::Printf(TEXT("你必须先穿戴[%s]才能穿戴这件物品"), *Required->Name));
+	return false;
+}

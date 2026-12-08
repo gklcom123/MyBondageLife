@@ -157,6 +157,9 @@ public:
 	/** 当前穿戴拘束的槽位列表（与 RestraintItemIds 平行）。 */
 	const TArray<int32>& GetWornRestraintSlots() const { return RestraintSlots; }
 
+	/** 是否穿着指定拘束（不限槽位）。 */
+	bool IsRestraintItemWorn(FName ItemId) const;
+
 protected:
 
 	/** Jump Input Action */

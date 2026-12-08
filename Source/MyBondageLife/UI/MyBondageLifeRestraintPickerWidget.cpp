@@ -432,6 +432,13 @@ void UMyBondageLifeRestraintPickerWidget::HandleItemClicked(FName ItemId)
 
 	// 有 WearTime 的拘束：走进度流程，而不是瞬间穿戴。
 	if (WornId != ItemId.ToString())
+		if (AMyBondageLifePlayerController* CheckPC = Cast<AMyBondageLifePlayerController>(GetOwningPlayer()))
+		{
+			if (!CheckPC->CanEquipRestraintFor(ViewAccount, ItemId))
+			{
+				return;
+			}
+		}
 	{
 		const FMyBondageLifeRestraintItem* PickedItem = FMyBondageLifeRestraintCatalog::Find(ItemId);
 		const float WearTime = PickedItem ? PickedItem->WearTime : 0.0f;

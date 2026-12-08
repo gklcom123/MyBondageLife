@@ -3246,3 +3246,8 @@ FName AMyBondageLifeCharacter::GetRestraintItemIdForSlot(int32 Slot) const
 	}
 	return NAME_None;
 }
+
+bool AMyBondageLifeCharacter::IsRestraintItemWorn(FName ItemId) const
+{
+	return ItemId != NAME_None && RestraintItemIds.Contains(ItemId);
+}

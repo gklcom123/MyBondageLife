@@ -896,6 +896,9 @@ public:
 	/** 自己解除拘束前先进入挣扎 QTE；返回 true 表示已经接管，不要直接脱下。 */
 	bool TryStartStruggleFromSlot(int32 Slot);
 
+	/** 穿戴前置校验：TargetAccount 为空表示自己。返回 false 时已弹出提示。 */
+	bool CanEquipRestraintFor(const FString& TargetAccount, FName ItemId);
+
 	void HandleStruggleKeyPressed(FKey Key);
 	void StartStruggleRound();
 	void TickStruggle();

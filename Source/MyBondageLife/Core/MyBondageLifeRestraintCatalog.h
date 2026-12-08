@@ -67,6 +67,9 @@ struct FMyBondageLifeRestraintItem
 	/** 挣扎：每轮需要点击的箭头数量。 */
 	int32 StruggleLevel = 0;
 
+	/** 穿戴前置：必须先穿戴的另一件拘束 Id；None = 无前置。 */
+	FName MustEquipId;
+
 	/** 价格；0 = 免费（初始拥有）。 */
 	float Price = 0.0f;
 

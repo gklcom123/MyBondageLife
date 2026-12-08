@@ -161,6 +161,31 @@ namespace
 	}
 
 
+
+	/** Reads a Name property (also accepts String/Text, for convenience). */
+	FName ReadItemId(const UScriptStruct* RowStruct, const uint8* RowData, const TCHAR* PropertyName)
+	{
+		for (TFieldIterator<FProperty> It(RowStruct); It; ++It)
+		{
+			if (!It->GetName().Equals(PropertyName, ESearchCase::IgnoreCase))
+			{
+				continue;
+			}
+			if (const FNameProperty* NameProperty = CastField<FNameProperty>(*It))
+			{
+				return NameProperty->GetPropertyValue_InContainer(RowData);
+			}
+			if (const FStrProperty* StringProperty = CastField<FStrProperty>(*It))
+			{
+				return FName(*StringProperty->GetPropertyValue_InContainer(RowData));
+			}
+			if (const FTextProperty* TextProperty = CastField<FTextProperty>(*It))
+			{
+				return FName(*TextProperty->GetPropertyValue_InContainer(RowData).ToString());
+			}
+		}
+		return NAME_None;
+	}
 	/** Reads the display name (text / string / name property). */
 	FString ReadName(const UScriptStruct* RowStruct, const uint8* RowData)
 	{
@@ -301,6 +326,7 @@ void FMyBondageLifeRestraintCatalog::Refresh()
 		Item.WearTime = ReadFloat(RowStruct, RowData, { TEXT("WearTime") });
 		Item.StruggleTime = ReadFloat(RowStruct, RowData, { TEXT("Struggle_Time") });
 		Item.StruggleLevel = ReadInt(RowStruct, RowData, { TEXT("Struggle_Level") });
+		Item.MustEquipId = ReadItemId(RowStruct, RowData, TEXT("MustEquipId"));
 		Item.Price = ReadFloat(RowStruct, RowData, { TEXT("Price") });
 		if (Item.Price > 0.0f)
 		{

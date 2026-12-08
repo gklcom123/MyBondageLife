@@ -1599,6 +1599,14 @@ void UMyBondageLifeWardrobeWidget::PickRestraintItem(FName ItemId)
 	}
 	else
 	{
+		if (AMyBondageLifePlayerController* CheckPC = Cast<AMyBondageLifePlayerController>(GetOwningPlayer()))
+		{
+			if (!CheckPC->CanEquipRestraintFor(bFriendMode ? FriendAccount : FString(), ItemId))
+			{
+				return;
+			}
+		}
+
 		// 有 WearTime 的拘束：进入穿戴进度流程（关衣柜、锁移动、播放蒙太奇）。
 		const FMyBondageLifeRestraintItem* PickedItem = FMyBondageLifeRestraintCatalog::Find(ItemId);
 		const float WearTime = PickedItem ? PickedItem->WearTime : 0.0f;
