@@ -4710,7 +4710,12 @@ void AMyBondageLifePlayerController::UpdateTractionChain()
 	// 蓝图 ChainCable：创建一次并调用 CreateLink(Master, Slave)。
 	if (!IsValid(ChainCableActor))
 	{
-		UClass* CableClass = LoadClass<AActor>(nullptr, TEXT("/Game/BP/Chain/ChainCable.ChainCable_C"));
+		// 资产已移动到 FunctionActor_BP/Chain；保留旧路径作为兼容回退。
+		UClass* CableClass = LoadClass<AActor>(nullptr, TEXT("/Game/FunctionActor_BP/Chain/ChainCable.ChainCable_C"));
+		if (!CableClass)
+		{
+			CableClass = LoadClass<AActor>(nullptr, TEXT("/Game/BP/Chain/ChainCable.ChainCable_C"));
+		}
 		if (!CableClass)
 		{
 			UE_LOG(LogMyBondageLife, Warning, TEXT("Traction: ChainCable class not found"));
