@@ -454,6 +454,8 @@ void UMyBondageLifeRestraintSlotsWidget::RefreshSlaveControlPanel()
 
 	UButton* KneeButton = Cast<UButton>(FindWidgetDeep(TEXT("W_ControlBtn_KneeDown")));
 	UButton* OrgasmButton = Cast<UButton>(FindWidgetDeep(TEXT("W_ControlBtn_Orgasm")));
+	UTextBlock* KneeLabel = Cast<UTextBlock>(FindWidgetDeep(TEXT("W_ControlBtn_KneeDown_Label")));
+	UTextBlock* OrgasmLabel = Cast<UTextBlock>(FindWidgetDeep(TEXT("W_ControlBtn_Orgasm_Label")));
 
 	// 兜底：和牵引按钮同属一个垂直框时，按兄弟顺序取第 2、3 个按钮。
 	if ((!KneeButton || !OrgasmButton) && TractionButton)
@@ -492,9 +494,10 @@ void UMyBondageLifeRestraintSlotsWidget::RefreshSlaveControlPanel()
 		KneeButton->SetVisibility(bIsMaster ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 		KneeButton->SetIsEnabled(bIsMaster);
 		const bool bKneeling = bHasProfile && ViewedProfile.bKneelForced;
-		if (UTextBlock* Label = Cast<UTextBlock>(KneeButton->GetChildAt(0)))
+		if (!KneeLabel) { KneeLabel = Cast<UTextBlock>(KneeButton->GetChildAt(0)); }
+		if (KneeLabel)
 		{
-			Label->SetText(FText::FromString(bKneeling ? TEXT("允许活动") : TEXT("强制下跪")));
+			KneeLabel->SetText(FText::FromString(bKneeling ? TEXT("允许活动") : TEXT("强制下跪")));
 		}
 		if (!KneeButton->OnClicked.IsAlreadyBound(this, &UMyBondageLifeRestraintSlotsWidget::HandleKneeDownClicked))
 		{
@@ -506,9 +509,10 @@ void UMyBondageLifeRestraintSlotsWidget::RefreshSlaveControlPanel()
 	{
 		OrgasmButton->SetVisibility(bIsMaster ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 		OrgasmButton->SetIsEnabled(bIsMaster);
-		if (UTextBlock* Label = Cast<UTextBlock>(OrgasmButton->GetChildAt(0)))
+		if (!OrgasmLabel) { OrgasmLabel = Cast<UTextBlock>(OrgasmButton->GetChildAt(0)); }
+		if (OrgasmLabel)
 		{
-			Label->SetText(FText::FromString(OrgasmLabels[ViewedOrgasm]));
+			OrgasmLabel->SetText(FText::FromString(OrgasmLabels[ViewedOrgasm]));
 		}
 		if (!OrgasmButton->OnClicked.IsAlreadyBound(this, &UMyBondageLifeRestraintSlotsWidget::HandleOrgasmClicked))
 		{

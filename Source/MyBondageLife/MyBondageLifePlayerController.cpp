@@ -6673,6 +6673,7 @@ static FAutoConsoleCommand GDumpShopItemsCommand(
 // ---------------------------------------------------------------------------
 void AMyBondageLifePlayerController::HandleQuestKeyPressed()
 {
+	if (bTractionFollower || bKneelApplied) { return; }
 	UE_LOG(LogMyBondageLife, Log, TEXT("Quest: X pressed open=%d"), bQuestOpen ? 1 : 0);
 	if (bChatTextInput || IsGameMenuOpen()) { return; }
 	ToggleQuest();
@@ -7638,6 +7639,15 @@ void AMyBondageLifePlayerController::ApplyKneelState()
 	}
 
 	const bool bWanted = Account->IsKneelForced();
+	if (bWanted)
+	{
+		// 每帧重申，避免其它系统把输入锁清掉。
+		SetIgnoreMoveInput(true);
+		if (AMyBondageLifeCharacter* LockedPawn = Cast<AMyBondageLifeCharacter>(GetPawn()))
+		{
+			LockedPawn->bBlockMoveInput = true;
+		}
+	}
 	if (bWanted == bKneelApplied)
 	{
 		return;
