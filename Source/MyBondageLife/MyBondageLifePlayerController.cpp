@@ -1486,12 +1486,6 @@ void AMyBondageLifePlayerController::ClientFriendRequestReceived_Implementation(
 		// Message center owns request prompts now (no auto popup).
 	}
 
-	// "收到来自[xxx]的好友请求" - only this client sees it.
-	if (ChatWidget)
-	{
-		ChatWidget->AddSystemMessage(FString::Printf(
-			TEXT("\u6536\u5230\u6765\u81EA[%s]\u7684\u597D\u53CB\u8BF7\u6C42"), *RequesterCharacterName));
-	}
 
 	// The dialog takes the mouse and freezes the character until it is answered.
 	bFriendRequestPending = true;
@@ -2238,12 +2232,6 @@ void AMyBondageLifePlayerController::HandleFriendRequestReceived(const FString& 
 		// Message center owns request prompts now (no auto popup).
 	}
 
-	// "收到来自[xxx]的好友请求" - only this client sees it.
-	if (ChatWidget)
-	{
-		ChatWidget->AddSystemMessage(FString::Printf(
-			TEXT("\u6536\u5230\u6765\u81EA[%s]\u7684\u597D\u53CB\u8BF7\u6C42"), *RequesterCharacterName));
-	}
 
 	// The dialog takes the mouse and freezes the character until it is answered.
 	// Message center handles it: do not freeze the character on a pending request.
