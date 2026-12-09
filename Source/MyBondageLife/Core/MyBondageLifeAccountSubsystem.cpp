@@ -315,7 +315,7 @@ bool UMyBondageLifeAccountSubsystem::ApplyAuthPayload(const TSharedPtr<FJsonObje
 	double PoseValue = 0.0;
 	if ((*UserObject)->TryGetNumberField(TEXT("idlePose"), PoseValue))
 	{
-		IdlePose = FMath::Clamp(static_cast<int32>(PoseValue), 0, 1);
+		IdlePose = FMath::Clamp(static_cast<int32>(PoseValue), 0, 2);
 	}
 	if ((*UserObject)->TryGetNumberField(TEXT("walkPose"), PoseValue))
 	{
@@ -3938,7 +3938,7 @@ void UMyBondageLifeAccountSubsystem::RequestDoorLock(const FString& HostAccount,
 
 void UMyBondageLifeAccountSubsystem::RequestUpdatePoses(int32 NewIdlePose, int32 NewWalkPose)
 {
-	const int32 Idle = FMath::Clamp(NewIdlePose, 0, 1);
+	const int32 Idle = FMath::Clamp(NewIdlePose, 0, 2);
 	const int32 Walk = FMath::Clamp(NewWalkPose, 0, 1);
 
 	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();

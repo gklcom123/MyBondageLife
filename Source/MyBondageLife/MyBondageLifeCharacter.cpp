@@ -3313,7 +3313,7 @@ void AMyBondageLifeCharacter::OnRep_PoseTypes()
 
 void AMyBondageLifeCharacter::SetPoseTypes(int32 InIdlePose, int32 InWalkPose)
 {
-	IdlePoseType = FMath::Clamp(InIdlePose, 0, 1);
+	IdlePoseType = FMath::Clamp(InIdlePose, 0, 2);
 	WalkPoseType = FMath::Clamp(InWalkPose, 0, 1);
 	ApplyBodyProportions();
 
