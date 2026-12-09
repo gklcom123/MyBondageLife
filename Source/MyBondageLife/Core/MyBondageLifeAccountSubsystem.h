@@ -1170,6 +1170,11 @@ protected:
 	TSet<FString> NotifiedNotificationIds;
 	/** 已点击同意/拒绝、等服务器处理完的请求，刷新时先过滤掉，避免同一个请求重新出现。 */
 	TSet<FString> ResolvingNotificationIds;
+	/** 最近一次从通知中心处理的请求发起者角色名（用于操作提示）。 */
+	FString LastNotificationCharacterName;
+public:
+	FString GetLastNotificationCharacterName() const { return LastNotificationCharacterName; }
+protected:
 
 	UPROPERTY(Transient)
 	TMap<int32, FString> EquippedOutfits;

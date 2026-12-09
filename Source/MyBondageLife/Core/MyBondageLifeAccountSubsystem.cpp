@@ -1996,6 +1996,7 @@ void UMyBondageLifeAccountSubsystem::ResolveNotification(const FString& Id, bool
 		if (Item.Id == Id)
 		{
 			TargetCharacterName = Item.CharacterName;
+			LastNotificationCharacterName = Item.CharacterName;
 			break;
 		}
 	}
