@@ -159,6 +159,13 @@ void UMyBondageLifeAccountSubsystem::HandleRealtimeMessage(const FString& InMess
 		return;
 	}
 
+	// 任务被发布/更新：立即刷新奴隶方主界面任务列表。
+	if (Type == TEXT("quest.updated") || Type == TEXT("quests.updated"))
+	{
+		RefreshQuests();
+		return;
+	}
+
 	// 奴隶规则变化：重新拉取一次（主人也可能是别的客户端改的）
 	// 恋人/结婚
 	if (Type == TEXT("traction.started") || Type == TEXT("traction.ended"))
