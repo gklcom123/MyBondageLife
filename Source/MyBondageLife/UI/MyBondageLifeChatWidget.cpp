@@ -277,11 +277,13 @@ void UMyBondageLifeChatWidget::AddChatMessageWithPrefix(const FString& Prefix, c
 	UHorizontalBox* Line = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 	Line->SetVisibility(ESlateVisibility::HitTestInvisible);
 
-	auto AddPiece = [this, Line](const FString& Text, const FLinearColor& Color)
+	auto AddPiece = [this, Line](const FString& Text, const FLinearColor& Color, bool bWrap)
 	{
 		UTextBlock* Block = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 		Block->SetText(FText::FromString(Text));
 		Block->SetColorAndOpacity(FSlateColor(Color));
+		// 长消息需要换行：WrapTextAt 由 Fill 槽位约束，否则 HorizontalBox 会给无限宽。
+		Block->SetAutoWrapText(bWrap);
 		Block->SetShadowOffset(FVector2D(1.0f, 1.0f));
 		Block->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.8f));
 		{
@@ -293,11 +295,15 @@ void UMyBondageLifeChatWidget::AddChatMessageWithPrefix(const FString& Prefix, c
 		if (UHorizontalBoxSlot* PieceSlot = Line->AddChildToHorizontalBox(Block))
 		{
 			PieceSlot->SetVerticalAlignment(VAlign_Center);
+			if (bWrap)
+			{
+				PieceSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			}
 		}
 	};
 
-	AddPiece(Prefix + TEXT(" "), PrefixColor);
-	AddPiece(SenderName + TEXT("\uFF1A") + Message, FLinearColor::White);
+	AddPiece(Prefix + TEXT(" "), PrefixColor, false);
+	AddPiece(SenderName + TEXT("\uFF1A") + Message, FLinearColor::White, true);
 
 	if (UScrollBoxSlot* LineSlot = Cast<UScrollBoxSlot>(ChatLog->AddChild(Line)))
 	{
