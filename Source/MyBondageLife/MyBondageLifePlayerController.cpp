@@ -4669,26 +4669,33 @@ void AMyBondageLifePlayerController::UpdateTractionFollow(float DeltaTime)
 		return;
 	}
 
-	// 跟随速度为牵引者的 0.9 倍。
-	if (const UCharacterMovementComponent* LeaderMove = Leader->GetCharacterMovement())
+	// 跟随速度：至少保持自己的速度，并略快于牵引者以便追上。
+	const UCharacterMovementComponent* LeaderMove = Leader->GetCharacterMovement();
+	const float LeaderSpeed = Leader->GetVelocity().Size2D();
+	if (FollowerOriginalWalkSpeed < 0.0f)
 	{
-		if (FollowerOriginalWalkSpeed < 0.0f)
-		{
-			FollowerOriginalWalkSpeed = MoveComp->MaxWalkSpeed;
-		}
-		MoveComp->MaxWalkSpeed = LeaderMove->MaxWalkSpeed * 0.9f;
+		FollowerOriginalWalkSpeed = MoveComp->MaxWalkSpeed;
 	}
+	const float DesiredSpeed = FMath::Max(FollowerOriginalWalkSpeed, LeaderSpeed * 1.15f);
+	MoveComp->MaxWalkSpeed = DesiredSpeed;
 
 	const float Distance = FVector::Dist(Follower->GetActorLocation(), Leader->GetActorLocation());
-	if (Distance > 120.0f)
+	const bool bLeaderMoving = LeaderSpeed > 10.0f;
+	if (Distance > 40.0f && (bLeaderMoving || Distance > 120.0f))
 	{
 		const FVector Direction = (Leader->GetActorLocation() - Follower->GetActorLocation()).GetSafeNormal2D();
 		Follower->AddMovementInput(Direction, 1.0f);
 		Follower->SetActorRotation(FRotator(0.0f, Direction.Rotation().Yaw, 0.0f));
 	}
-	else
+
+	// 每秒输出一次跟随状态，便于定位"开始跟随慢"的问题。
+	static float TractionMoveLogAccum = 0.0f;
+	TractionMoveLogAccum += GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.0f;
+	if (TractionMoveLogAccum >= 1.0f)
 	{
-		// 距离足够近：不施加移动输入。
+		TractionMoveLogAccum = 0.0f;
+		UE_LOG(LogMyBondageLife, Log, TEXT("TractionMove: dist=%.1f leaderSpeed=%.1f followSpeed=%.1f"),
+			Distance, LeaderSpeed, DesiredSpeed);
 	}
 }
 
