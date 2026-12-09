@@ -1070,7 +1070,7 @@ bool AMyBondageLifePlayerController::IsPlayerInfoOpen() const
 
 void AMyBondageLifePlayerController::TogglePlayerInfo()
 {
-	if (bTractionFollower) { return; }
+	if (bTractionFollower || bKneelApplied) { return; }
 	if (bClimaxLocked)
 	{
 		return;
@@ -1096,7 +1096,7 @@ void AMyBondageLifePlayerController::HandlePlayerInfoOpenChanged(bool bIsOpen)
 void AMyBondageLifePlayerController::HandlePlayerInfoKeyPressed()
 {
 	if (bInFurniture) { return; }
-	if (bTractionFollower) { return; }
+	if (bTractionFollower || bKneelApplied) { return; }
 	// "C" belongs to the chat text while typing.
 	if (bChatTextInput || IsGameMenuOpen())
 	{
@@ -1127,7 +1127,7 @@ void AMyBondageLifePlayerController::HandleInspectPressed()
 {
 	if (bInFurniture) { return; }
 
-	if (bTractionFollower) { return; }
+	if (bTractionFollower || bKneelApplied) { return; }
 	if (!PlayerInfoWidget)
 	{
 		return;
@@ -1265,7 +1265,7 @@ void AMyBondageLifePlayerController::HideFriendList()
 void AMyBondageLifePlayerController::ToggleFriendList()
 {
 	if (bInFurniture) { return; }
-	if (bTractionFollower) { return; }
+	if (bTractionFollower || bKneelApplied) { return; }
 	if (bClimaxLocked)
 	{
 		return;
@@ -2096,6 +2096,7 @@ void AMyBondageLifePlayerController::PlayerTick(float DeltaTime)
 		}
 	}
 
+	ApplyKneelState();
 	UpdateTractionFollow(DeltaTime);
 	UpdateTractionChain();
 
@@ -2327,7 +2328,7 @@ void AMyBondageLifePlayerController::HideWardrobe()
 void AMyBondageLifePlayerController::ToggleWardrobe()
 {
 	if (bInFurniture) { return; }
-	if (bTractionFollower) { return; }
+	if (bTractionFollower || bKneelApplied) { return; }
 	if (bClimaxLocked)
 	{
 		return;
@@ -2905,7 +2906,7 @@ void AMyBondageLifePlayerController::HandleNotificationAdded(const FMyBondageLif
 void AMyBondageLifePlayerController::ToggleMessageCenter()
 {
 	if (bInFurniture) { return; }
-	if (bTractionFollower) { return; }
+	if (bTractionFollower || bKneelApplied) { return; }
 	if (bClimaxLocked)
 	{
 		return;
@@ -3308,7 +3309,7 @@ void AMyBondageLifePlayerController::HandleSitKeyPressed()
 		return;
 	}
 
-	if (bTractionFollower) { return; }
+	if (bTractionFollower || bKneelApplied) { return; }
 	if (bClimaxLocked)
 	{
 		return;
@@ -3575,7 +3576,7 @@ void AMyBondageLifePlayerController::PushRestraintColors()
 void AMyBondageLifePlayerController::HandleEmoteKeyPressed()
 {
 	if (bInFurniture) { return; }
-	if (bTractionFollower) { return; }
+	if (bTractionFollower || bKneelApplied) { return; }
 	if (bClimaxLocked)
 	{
 		return;
@@ -3587,7 +3588,7 @@ void AMyBondageLifePlayerController::HandleEmoteKeyPressed()
 void AMyBondageLifePlayerController::ToggleEmoteList()
 {
 	if (bInFurniture) { return; }
-	if (bTractionFollower) { return; }
+	if (bTractionFollower || bKneelApplied) { return; }
 	if (bClimaxLocked)
 	{
 		return;
@@ -4103,13 +4104,38 @@ void AMyBondageLifePlayerController::TickSexLibido()
 		return;
 	}
 
+	// 高潮控制档位：0=禁止 1=允许 2=轻微 3=猛烈 4=寸止
+	static const float OrgasmCaps[] = { 0.0f, 100.0f, 40.0f, 70.0f, 99.0f };
+	const int32 OrgasmLevel = FMath::Clamp(Account->GetOrgasmControl(), 0, 4);
+	const float OrgasmCap = OrgasmCaps[OrgasmLevel];
+
+	if (MainHudWidget)
+	{
+		MainHudWidget->SetSexBanProgress((100.0f - OrgasmCap) / 100.0f);
+	}
+
+	if (OrgasmCap <= 0.0f)
+	{
+		// 禁止：不增长，并清空已有进度。
+		if (SexValue != 0.0f)
+		{
+			SexValue = 0.0f;
+			if (MainHudWidget)
+			{
+				MainHudWidget->SetSexProgress(0.0f, 0.0f, false);
+			}
+			UpdateLibidoEffects(0.0f);
+		}
+		return;
+	}
+
 	const float Sum = ComputeLibidoSum();
 	if (Sum <= 0.0f)
 	{
 		// 没有带 Libido 的拘束：每 3 秒衰减 1.5%，直到 0。
 		if (SexValue > 0.0f)
 		{
-			SexValue = FMath::Max(0.0f, SexValue - 1.5f);
+			SexValue = FMath::Clamp(SexValue - 1.5f, 0.0f, OrgasmCap);
 			if (MainHudWidget)
 			{
 				MainHudWidget->SetSexProgress(SexValue / 100.0f, SexValue, false);
@@ -4119,8 +4145,8 @@ void AMyBondageLifePlayerController::TickSexLibido()
 		return;
 	}
 
-	SexValue += Sum;
-	if (SexValue >= 100.0f)
+	SexValue = FMath::Min(SexValue + Sum, OrgasmCap);
+	if (OrgasmCap >= 100.0f && SexValue >= 100.0f)
 	{
 		// 先停在满值（界面显示 100%），5 秒高潮结束后再清零。
 		SexValue = 100.0f;
@@ -4299,7 +4325,7 @@ void AMyBondageLifePlayerController::EndClimaxSequence()
 void AMyBondageLifePlayerController::ToggleSettings()
 {
 	if (bInFurniture) { return; }
-	if (bTractionFollower) { return; }
+	if (bTractionFollower || bKneelApplied) { return; }
 	if (bClimaxLocked)
 	{
 		return;
@@ -4770,7 +4796,7 @@ void AMyBondageLifePlayerController::HandleFriendInteractKeyPressed()
 {
 	if (bInFurniture) { return; }
 
-	if (bTractionFollower) { return; }
+	if (bTractionFollower || bKneelApplied) { return; }
 	if (bClimaxLocked) { return; }
 
 	// 靠近其他玩家时，G 打开对方的拘束页签（衣柜好友模式 → 拘束）。
@@ -7600,4 +7626,49 @@ bool AMyBondageLifePlayerController::CanRemoveRestraintFromSlot(const FString& T
 		}
 	}
 	return true;
+}
+
+void AMyBondageLifePlayerController::ApplyKneelState()
+{
+	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	if (!Account)
+	{
+		return;
+	}
+
+	const bool bWanted = Account->IsKneelForced();
+	if (bWanted == bKneelApplied)
+	{
+		return;
+	}
+	bKneelApplied = bWanted;
+
+	AMyBondageLifeCharacter* PawnCharacter = Cast<AMyBondageLifeCharacter>(GetPawn());
+	if (!PawnCharacter)
+	{
+		return;
+	}
+
+	if (bWanted)
+	{
+		SetIgnoreMoveInput(true);
+		PawnCharacter->bBlockMoveInput = true;
+
+		if (const FMyBondageLifeEmoteItem* Emote = FMyBondageLifeEmoteCatalog::Find(FName(TEXT("2"))))
+		{
+			if (UAnimMontage* Montage = Emote->Montage.LoadSynchronous())
+			{
+				PawnCharacter->PlayEmote(Montage, Emote->bIgnoreHeel, Emote->PlaySound.ToSoftObjectPath().ToString());
+				PawnCharacter->ServerPlayEmote(Emote->Montage.ToSoftObjectPath().ToString(),
+					Emote->bIgnoreHeel, Emote->PlaySound.ToSoftObjectPath().ToString());
+			}
+		}
+	}
+	else
+	{
+		ResetIgnoreMoveInput();
+		PawnCharacter->bBlockMoveInput = false;
+		PawnCharacter->StopEmote();
+	}
 }

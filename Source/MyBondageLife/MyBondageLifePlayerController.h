@@ -658,6 +658,9 @@ public:
 	void UpdateTractionChain();
 
 	bool bTractionFollower = false;
+	/** 被主人强制下跪中：禁止移动/快捷键，仅保留聊天。 */
+	bool bKneelApplied = false;
+	void ApplyKneelState();
 	float FollowerOriginalWalkSpeed = -1.0f;
 	FString TractionLeaderAccount;
 	TWeakObjectPtr<AMyBondageLifeCharacter> TractionLeaderActor;

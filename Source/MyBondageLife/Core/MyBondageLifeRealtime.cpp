@@ -159,6 +159,34 @@ void UMyBondageLifeAccountSubsystem::HandleRealtimeMessage(const FString& InMess
 		return;
 	}
 
+	// 控制面板：高潮档位 / 强制下跪状态变化。
+	if (Type == TEXT("orgasm.updated"))
+	{
+		FString ControlAccount;
+		double ControlLevel = 1.0;
+		Json->TryGetStringField(TEXT("account"), ControlAccount);
+		Json->TryGetNumberField(TEXT("level"), ControlLevel);
+		if (!ControlAccount.IsEmpty())
+		{
+			ApplyOrgasmEvent(ControlAccount, static_cast<int32>(ControlLevel));
+		}
+		return;
+	}
+
+	if (Type == TEXT("kneel.updated"))
+	{
+		FString KneelAccount;
+		FString KneelBy;
+		bool bForced = false;
+		Json->TryGetStringField(TEXT("account"), KneelAccount);
+		Json->TryGetStringField(TEXT("by"), KneelBy);
+		Json->TryGetBoolField(TEXT("forced"), bForced);
+		if (!KneelAccount.IsEmpty())
+		{
+			ApplyKneelEvent(KneelAccount, bForced, KneelBy);
+		}
+		return;
+	}
 	// 任务被发布/更新：立即刷新奴隶方主界面任务列表。
 	if (Type == TEXT("quest.updated") || Type == TEXT("quests.updated"))
 	{

@@ -321,6 +321,12 @@ bool UMyBondageLifeAccountSubsystem::ApplyAuthPayload(const TSharedPtr<FJsonObje
 	{
 		WalkPose = FMath::Clamp(static_cast<int32>(PoseValue), 0, 1);
 	}
+	if ((*UserObject)->TryGetNumberField(TEXT("orgasmControl"), PoseValue))
+	{
+		OrgasmControl = FMath::Clamp(static_cast<int32>(PoseValue), 0, 4);
+	}
+	(*UserObject)->TryGetBoolField(TEXT("kneelForced"), bKneelForced);
+	(*UserObject)->TryGetStringField(TEXT("kneelForcedBy"), KneelForcedBy);
 
 	double ClassValue = 1.0;
 	if ((*UserObject)->TryGetNumberField(TEXT("characterClass"), ClassValue))
@@ -1329,6 +1335,14 @@ void UMyBondageLifeAccountSubsystem::RequestUserProfile(const FString& InAccount
 			}
 
 			Json->TryGetBoolField(TEXT("online"), Profile.bOnline);
+
+			double OrgasmValue = 1.0;
+			if (Json->TryGetNumberField(TEXT("orgasmControl"), OrgasmValue))
+			{
+				Profile.OrgasmControl = FMath::Clamp(static_cast<int32>(OrgasmValue), 0, 4);
+			}
+			Json->TryGetBoolField(TEXT("kneelForced"), Profile.bKneelForced);
+			Json->TryGetStringField(TEXT("kneelForcedBy"), Profile.KneelForcedBy);
 
 			double HairValue = 1.0;
 			if (Json->TryGetNumberField(TEXT("hairIndex"), HairValue))
@@ -3983,4 +3997,87 @@ void UMyBondageLifeAccountSubsystem::RequestUpdatePoses(int32 NewIdlePose, int32
 			Self->IdlePose = Idle;
 			Self->WalkPose = Walk;
 		});
+}
+
+// ---------------------------------------------------------------------------
+// 奴隶控制面板：高潮控制 / 强制下跪
+// ---------------------------------------------------------------------------
+void UMyBondageLifeAccountSubsystem::RequestSetOrgasmControl(const FString& TargetAccount, int32 Level)
+{
+	const int32 Clamped = FMath::Clamp(Level, 0, 4);
+	if (TargetAccount.IsEmpty())
+	{
+		return;
+	}
+
+	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetNumberField(TEXT("level"), Clamped);
+
+	const FString Path = FString::Printf(TEXT("/users/%s/orgasm-control"), *TargetAccount);
+	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	SendFriendApiRequest(TEXT("PATCH"), Path, Body,
+		[WeakThis, TargetAccount, Clamped](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		{
+			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
+			if (!Self || !bOk)
+			{
+				return;
+			}
+			Self->ApplyOrgasmEvent(TargetAccount, Clamped);
+		});
+}
+
+void UMyBondageLifeAccountSubsystem::RequestSetKneel(const FString& TargetAccount, bool bForce)
+{
+	if (TargetAccount.IsEmpty())
+	{
+		return;
+	}
+
+	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetBoolField(TEXT("force"), bForce);
+
+	const FString Path = FString::Printf(TEXT("/users/%s/kneel"), *TargetAccount);
+	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	SendFriendApiRequest(TEXT("POST"), Path, Body,
+		[WeakThis, TargetAccount, bForce](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		{
+			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
+			if (!Self || !bOk)
+			{
+				return;
+			}
+			Self->ApplyKneelEvent(TargetAccount, bForce, bForce ? Self->GetAccountName() : FString());
+		});
+}
+
+void UMyBondageLifeAccountSubsystem::ApplyOrgasmEvent(const FString& TargetAccount, int32 Level)
+{
+	const int32 Clamped = FMath::Clamp(Level, 0, 4);
+	if (TargetAccount.Equals(GetAccountName(), ESearchCase::IgnoreCase))
+	{
+		OrgasmControl = Clamped;
+	}
+	if (FMyBondageLifeUserProfile* Profile = UserProfiles.Find(TargetAccount))
+	{
+		Profile->OrgasmControl = Clamped;
+	}
+	UserProfileFetchSeconds.Remove(TargetAccount);
+	OnControlStateChanged.Broadcast();
+}
+
+void UMyBondageLifeAccountSubsystem::ApplyKneelEvent(const FString& TargetAccount, bool bForced, const FString& ByAccount)
+{
+	if (TargetAccount.Equals(GetAccountName(), ESearchCase::IgnoreCase))
+	{
+		bKneelForced = bForced;
+		KneelForcedBy = bForced ? ByAccount : FString();
+	}
+	if (FMyBondageLifeUserProfile* Profile = UserProfiles.Find(TargetAccount))
+	{
+		Profile->bKneelForced = bForced;
+		Profile->KneelForcedBy = bForced ? ByAccount : FString();
+	}
+	UserProfileFetchSeconds.Remove(TargetAccount);
+	OnControlStateChanged.Broadcast();
 }

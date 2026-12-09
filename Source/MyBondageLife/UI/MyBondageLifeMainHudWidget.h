@@ -47,6 +47,7 @@ public:
 	/** 性欲值进度：Value01 为 0..1，Percent 为显示百分比，bPlayAnim 时播放 SexProgressBarAnmi。 */
 	UFUNCTION(BlueprintCallable, Category = "HUD")
 	void SetSexProgress(float Value01, float Percent, bool bPlayAnim);
+	void SetSexBanProgress(float Value01);
 
 	/** 拘束穿戴进度：0..1，LabelText 由调用方决定。 */
 	UFUNCTION(BlueprintCallable, Category = "HUD")
@@ -97,6 +98,7 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UProgressBar> SexProgressBar;
+	TObjectPtr<UProgressBar> SexBanProgressBar;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> SexProgressLabel;

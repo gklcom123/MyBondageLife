@@ -345,3 +345,15 @@ void UMyBondageLifeMainHudWidget::SetInterFurnitureInfo(bool bVisible, const FSt
 		InterFurniturePlayerText->SetText(FText::FromString(OccupantText));
 	}
 }
+
+void UMyBondageLifeMainHudWidget::SetSexBanProgress(float Value01)
+{
+	if (!SexBanProgressBar && WidgetTree)
+	{
+		SexBanProgressBar = Cast<UProgressBar>(WidgetTree->FindWidget(TEXT("W_SexBanProgressBar")));
+	}
+	if (SexBanProgressBar)
+	{
+		SexBanProgressBar->SetPercent(FMath::Clamp(Value01, 0.0f, 1.0f));
+	}
+}

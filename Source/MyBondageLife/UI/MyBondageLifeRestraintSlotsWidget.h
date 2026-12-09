@@ -74,6 +74,15 @@ public:
 	UFUNCTION()
 	void HandleTractionStateChanged();
 
+	UFUNCTION()
+	void HandleKneeDownClicked();
+
+	UFUNCTION()
+	void HandleOrgasmClicked();
+
+	void HandleControlStateChanged();
+	bool bControlBound = false;
+
 	bool bTractionBound = false;
 
 	/** Re-reads the equipment and repaints every slot. */

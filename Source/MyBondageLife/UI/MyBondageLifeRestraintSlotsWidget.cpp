@@ -366,6 +366,12 @@ void UMyBondageLifeRestraintSlotsWidget::RefreshSlaveControlPanel()
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
 
 	// 状态变化时自动刷新按钮（绑定一次）。
+	if (Account && !bControlBound)
+	{
+		Account->OnControlStateChanged.AddUObject(this, &UMyBondageLifeRestraintSlotsWidget::HandleControlStateChanged);
+		bControlBound = true;
+	}
+
 	if (Account && !bTractionBound)
 	{
 		Account->OnTractionChanged.AddUniqueDynamic(this, &UMyBondageLifeRestraintSlotsWidget::HandleTractionStateChanged);
@@ -423,6 +429,44 @@ void UMyBondageLifeRestraintSlotsWidget::RefreshSlaveControlPanel()
 			TractionButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeRestraintSlotsWidget::HandleTractionClicked);
 		}
 	}
+
+	UButton* KneeButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_ControlBtn_KneeDown")));
+	UButton* OrgasmButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_ControlBtn_Orgasm")));
+
+	FMyBondageLifeUserProfile ViewedProfile;
+	const bool bHasProfile = Account && !ViewAccount.IsEmpty() && Account->GetUserProfile(ViewAccount, ViewedProfile);
+	const int32 ViewedOrgasm = bHasProfile ? FMath::Clamp(ViewedProfile.OrgasmControl, 0, 4) : 1;
+
+	static const TCHAR* OrgasmLabels[] = { TEXT("禁止"), TEXT("允许"), TEXT("轻微"), TEXT("猛烈"), TEXT("寸止") };
+
+	if (KneeButton)
+	{
+		KneeButton->SetVisibility(bIsMaster ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		KneeButton->SetIsEnabled(bIsMaster);
+		const bool bKneeling = bHasProfile && ViewedProfile.bKneelForced;
+		if (UTextBlock* Label = Cast<UTextBlock>(KneeButton->GetChildAt(0)))
+		{
+			Label->SetText(FText::FromString(bKneeling ? TEXT("允许活动") : TEXT("强制下跪")));
+		}
+		if (!KneeButton->OnClicked.IsAlreadyBound(this, &UMyBondageLifeRestraintSlotsWidget::HandleKneeDownClicked))
+		{
+			KneeButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeRestraintSlotsWidget::HandleKneeDownClicked);
+		}
+	}
+
+	if (OrgasmButton)
+	{
+		OrgasmButton->SetVisibility(bIsMaster ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		OrgasmButton->SetIsEnabled(bIsMaster);
+		if (UTextBlock* Label = Cast<UTextBlock>(OrgasmButton->GetChildAt(0)))
+		{
+			Label->SetText(FText::FromString(OrgasmLabels[ViewedOrgasm]));
+		}
+		if (!OrgasmButton->OnClicked.IsAlreadyBound(this, &UMyBondageLifeRestraintSlotsWidget::HandleOrgasmClicked))
+		{
+			OrgasmButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeRestraintSlotsWidget::HandleOrgasmClicked);
+		}
+	}
 }
 
 void UMyBondageLifeRestraintSlotsWidget::HandleTractionStateChanged()
@@ -458,4 +502,51 @@ void UMyBondageLifeRestraintSlotsWidget::HandleTractionClicked()
 	}
 
 	RefreshSlots();
+}
+
+void UMyBondageLifeRestraintSlotsWidget::HandleKneeDownClicked()
+{
+	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	if (!Account || ViewAccount.IsEmpty())
+	{
+		return;
+	}
+	const EMyBondageLifeContractRole Role = Account->GetContractRoleWith(ViewAccount);
+	if (Role != EMyBondageLifeContractRole::Master && Role != EMyBondageLifeContractRole::TemporaryMaster)
+	{
+		return;
+	}
+
+	FMyBondageLifeUserProfile Profile;
+	const bool bHasProfile = Account->GetUserProfile(ViewAccount, Profile);
+	const bool bCurrentlyForced = bHasProfile && Profile.bKneelForced;
+	Account->RequestSetKneel(ViewAccount, !bCurrentlyForced);
+	RefreshSlaveControlPanel();
+}
+
+void UMyBondageLifeRestraintSlotsWidget::HandleOrgasmClicked()
+{
+	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	if (!Account || ViewAccount.IsEmpty())
+	{
+		return;
+	}
+	const EMyBondageLifeContractRole Role = Account->GetContractRoleWith(ViewAccount);
+	if (Role != EMyBondageLifeContractRole::Master && Role != EMyBondageLifeContractRole::TemporaryMaster)
+	{
+		return;
+	}
+
+	FMyBondageLifeUserProfile Profile;
+	const int32 Current = Account->GetUserProfile(ViewAccount, Profile)
+		? FMath::Clamp(Profile.OrgasmControl, 0, 4) : 1;
+	Account->RequestSetOrgasmControl(ViewAccount, (Current + 1) % 5);
+	RefreshSlaveControlPanel();
+}
+
+void UMyBondageLifeRestraintSlotsWidget::HandleControlStateChanged()
+{
+	RefreshSlaveControlPanel();
 }

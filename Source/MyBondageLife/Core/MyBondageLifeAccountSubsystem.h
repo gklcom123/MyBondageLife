@@ -297,6 +297,9 @@ struct FMyBondageLifeUserProfile
 	int32 ShoulderIndex = 0;
 	int32 IdlePose = 0;
 	int32 WalkPose = 0;
+	int32 OrgasmControl = 1;
+	bool bKneelForced = false;
+	FString KneelForcedBy;
 	int32 SkinColorIndex = 1;
 	int32 LastBgmId = 1;
 
@@ -507,6 +510,15 @@ public:
 	int32 GetWaistIndex() const { return WaistIndex; }
 	int32 GetThighIndex() const { return ThighIndex; }
 	int32 GetShoulderIndex() const { return ShoulderIndex; }
+	int32 GetOrgasmControl() const { return OrgasmControl; }
+	bool IsKneelForced() const { return bKneelForced; }
+	FString GetKneelForcedBy() const { return KneelForcedBy; }
+	void RequestSetOrgasmControl(const FString& TargetAccount, int32 Level);
+	void RequestSetKneel(const FString& TargetAccount, bool bForce);
+	void ApplyOrgasmEvent(const FString& TargetAccount, int32 Level);
+	void ApplyKneelEvent(const FString& TargetAccount, bool bForced, const FString& ByAccount);
+	DECLARE_MULTICAST_DELEGATE(FOnControlStateChanged);
+	FOnControlStateChanged OnControlStateChanged;
 	int32 GetIdlePose() const { return IdlePose; }
 	int32 GetWalkPose() const { return WalkPose; }
 	void RequestUpdatePoses(int32 NewIdlePose, int32 NewWalkPose);
@@ -1035,6 +1047,9 @@ private:
 	int32 ShoulderIndex = 0;
 	int32 IdlePose = 0;
 	int32 WalkPose = 0;
+	int32 OrgasmControl = 1;
+	bool bKneelForced = false;
+	FString KneelForcedBy;
 	int32 SkinColorIndex = 1;
 	int32 LastBgmId = 1;
 
