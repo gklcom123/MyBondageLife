@@ -2090,6 +2090,18 @@ void AMyBondageLifePlayerController::PlayerTick(float DeltaTime)
 	}
 
 	UpdateFurnitureProximity();
+	// 兜底：实时事件可能丢失，定期向服务端对账牵引状态。
+	TractionReconcileSeconds += DeltaTime;
+	if (TractionReconcileSeconds >= 5.0f)
+	{
+		TractionReconcileSeconds = 0.0f;
+		if (UMyBondageLifeAccountSubsystem* TractionAccount = GetGameInstance()
+			? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
+		{
+			TractionAccount->RefreshTractionState();
+		}
+	}
+
 	UpdateTractionFollow(DeltaTime);
 	UpdateTractionChain();
 
@@ -4624,6 +4636,18 @@ void AMyBondageLifePlayerController::HandleTractionChanged()
 
 void AMyBondageLifePlayerController::UpdateTractionFollow(float DeltaTime)
 {
+	if (bTractionFollower && !TractionLeaderActor.IsValid())
+	{
+		// 事件到达时对方角色可能还没复制到本端，短时间内重试解析。
+		TractionLeaderRetrySeconds -= DeltaTime;
+		if (TractionLeaderRetrySeconds <= 0.0f)
+		{
+			TractionLeaderRetrySeconds = 0.5f;
+			HandleTractionChanged();
+		}
+		return;
+	}
+
 	if (!bTractionFollower || !TractionLeaderActor.IsValid())
 	{
 		return;

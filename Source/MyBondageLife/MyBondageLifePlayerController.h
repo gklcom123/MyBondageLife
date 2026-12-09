@@ -661,6 +661,8 @@ public:
 	float FollowerOriginalWalkSpeed = -1.0f;
 	FString TractionLeaderAccount;
 	TWeakObjectPtr<AMyBondageLifeCharacter> TractionLeaderActor;
+	float TractionLeaderRetrySeconds = 0.0f;
+	float TractionReconcileSeconds = 0.0f;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> ChainLinks;
 
