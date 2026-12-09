@@ -561,11 +561,6 @@ void UMyBondageLifeRestraintSlotsWidget::HandleKneeDownClicked()
 	{
 		return;
 	}
-	const EMyBondageLifeContractRole Role = Account->GetContractRoleWith(ViewAccount);
-	if (Role != EMyBondageLifeContractRole::Master && Role != EMyBondageLifeContractRole::TemporaryMaster)
-	{
-		return;
-	}
 
 	FMyBondageLifeUserProfile Profile;
 	const bool bHasProfile = Account->GetUserProfile(ViewAccount, Profile);
@@ -580,11 +575,6 @@ void UMyBondageLifeRestraintSlotsWidget::HandleOrgasmClicked()
 	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
 	if (!Account || ViewAccount.IsEmpty())
-	{
-		return;
-	}
-	const EMyBondageLifeContractRole Role = Account->GetContractRoleWith(ViewAccount);
-	if (Role != EMyBondageLifeContractRole::Master && Role != EMyBondageLifeContractRole::TemporaryMaster)
 	{
 		return;
 	}
