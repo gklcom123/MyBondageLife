@@ -2092,7 +2092,7 @@ void AMyBondageLifePlayerController::PlayerTick(float DeltaTime)
 	UpdateFurnitureProximity();
 	// 兜底：实时事件可能丢失，定期向服务端对账牵引状态。
 	TractionReconcileSeconds += DeltaTime;
-	if (TractionReconcileSeconds >= 5.0f)
+	if (TractionReconcileSeconds >= 1.0f)
 	{
 		TractionReconcileSeconds = 0.0f;
 		if (UMyBondageLifeAccountSubsystem* TractionAccount = GetGameInstance()
@@ -4608,6 +4608,9 @@ void AMyBondageLifePlayerController::HandleTractionChanged()
 		}
 	}
 
+	UE_LOG(LogMyBondageLife, Log, TEXT("Traction: follower=%d leaderAccount=%s leaderActor=%s"),
+		bTractionFollower ? 1 : 0, *TractionLeaderAccount, TractionLeaderActor.IsValid() ? TEXT("valid") : TEXT("null"));
+
 	SetIgnoreMoveInput(bTractionFollower);
 
 	if (!bTractionFollower && FollowerOriginalWalkSpeed >= 0.0f)
@@ -4642,7 +4645,7 @@ void AMyBondageLifePlayerController::UpdateTractionFollow(float DeltaTime)
 		TractionLeaderRetrySeconds -= DeltaTime;
 		if (TractionLeaderRetrySeconds <= 0.0f)
 		{
-			TractionLeaderRetrySeconds = 0.5f;
+			TractionLeaderRetrySeconds = 0.2f;
 			HandleTractionChanged();
 		}
 		return;
