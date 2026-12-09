@@ -206,14 +206,6 @@ void FMyBondageLifeEmoteCatalog::Refresh()
 		Item.EmoteId = RowName;
 		Item.Name = ReadNameText(RowStruct, RowData);
 		Item.StateConditions = ReadIntArray(RowStruct, RowData, { TEXT("StateCondition") });
-		for (TFieldIterator<FProperty> PropIt(RowStruct); PropIt; ++PropIt)
-		{
-			if (PropIt->GetName().StartsWith(TEXT("StateCondition"), ESearchCase::IgnoreCase))
-			{
-				UE_LOG(LogMyBondageLife, Log, TEXT("Emote: %s StateCondition prop=%s class=%s"),
-					*RowName.ToString(), *PropIt->GetName(), *PropIt->GetClass()->GetName());
-			}
-		}
 		Item.bArmBound = ReadBool(RowStruct, RowData, { TEXT("CanPlay_ArmBound") });
 		Item.bLegBound = ReadBool(RowStruct, RowData, { TEXT("CanPlay_LegBound") });
 		Item.bIgnoreHeel = ReadBool(RowStruct, RowData, { TEXT("IgnoreHeel") });

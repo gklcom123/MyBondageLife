@@ -3012,13 +3012,6 @@ void AMyBondageLifeCharacter::ApplyBodyProportions()
 	SetIntProperty(TEXT("ThighIndex"), ThighIndex);
 	SetIntProperty(TEXT("IdlePoseType"), IdlePoseType);
 	SetIntProperty(TEXT("WalkPoseType"), WalkPoseType);
-	if (FIntProperty* IdleProp = CastField<FIntProperty>(Anim->GetClass()->FindPropertyByName(TEXT("IdlePoseType"))))
-	{
-		UE_LOG(LogMyBondageLife, Log, TEXT("Pose: applied idle=%d readback=%d walk=%d"),
-			IdlePoseType, IdleProp->GetPropertyValue_InContainer(Anim), WalkPoseType);
-	}
-
-	// 供 AnimGraph 直接读取（避免在工作线程调用函数）。
 	SetVectorProperty(TEXT("BreastScale"), GetBodyBoneScale(TEXT("breast_l"), BreastIndex, WaistIndex, ThighIndex));
 	const FVector SpineScaleValue = GetBodyBoneScale(TEXT("spine_02"), BreastIndex, WaistIndex, ThighIndex);
 	SetVectorProperty(TEXT("SpineScale"), SpineScaleValue);

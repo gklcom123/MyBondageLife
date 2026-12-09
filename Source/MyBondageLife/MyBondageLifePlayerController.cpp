@@ -3657,9 +3657,6 @@ void AMyBondageLifePlayerController::HandleEmotePicked(FName EmoteId)
 	{
 		StateBit = 1;
 	}
-	UE_LOG(LogMyBondageLife, Log, TEXT("Emote state: bit=%d pet=%d sitting=%d stateConditions=%d emote=%s"),
-		StateBit, EmoteCharacter->IsPetModeActive() ? 1 : 0, EmoteCharacter->IsSitting() ? 1 : 0,
-		Item->StateConditions.Num(), *Item->EmoteId.ToString());
 	if (!FMyBondageLifeEmoteCatalog::MatchesState(*Item, StateBit))
 	{
 		Deny(TEXT("当前状态无法使用该表情"));
@@ -4608,8 +4605,6 @@ void AMyBondageLifePlayerController::HandleTractionChanged()
 		}
 	}
 
-	UE_LOG(LogMyBondageLife, Log, TEXT("Traction: follower=%d leaderAccount=%s leaderActor=%s"),
-		bTractionFollower ? 1 : 0, *TractionLeaderAccount, TractionLeaderActor.IsValid() ? TEXT("valid") : TEXT("null"));
 
 	// 注意：SetIgnoreMoveInput 会让 AddMovementInput 也被忽略，牵引跟随不能使用它；
 	// 玩家输入由角色上的 bBlockMoveInput 屏蔽，跟随输入仍然生效。
@@ -4692,15 +4687,6 @@ void AMyBondageLifePlayerController::UpdateTractionFollow(float DeltaTime)
 		Follower->SetActorRotation(FRotator(0.0f, Direction.Rotation().Yaw, 0.0f));
 	}
 
-	// 每秒输出一次跟随状态，便于定位问题。
-	static float TractionMoveLogAccum = 0.0f;
-	TractionMoveLogAccum += GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.0f;
-	if (TractionMoveLogAccum >= 1.0f)
-	{
-		TractionMoveLogAccum = 0.0f;
-		UE_LOG(LogMyBondageLife, Log, TEXT("TractionMove: dist=%.1f leaderSpeed=%.1f followSpeed=%.1f"),
-			Distance, LeaderSpeed, MoveComp->MaxWalkSpeed);
-	}
 }
 
 void AMyBondageLifePlayerController::UpdateTractionChain()
@@ -5355,7 +5341,6 @@ bool AMyBondageLifePlayerController::TryStartStruggleFromSlot(int32 Slot)
 	{
 		return true;
 	}
-	UE_LOG(LogMyBondageLife, Log, TEXT("Struggle: request slot=%d"), Slot);
 	if (bStruggleActive)
 	{
 		return true;
@@ -5754,22 +5739,6 @@ void AMyBondageLifePlayerController::AttachHangingCables(AActor* Furniture)
 			if (!bSlotFound && Cable) { ReadTagSlot(Cable->ComponentTags); }
 		}
 
-		if (!bSlotFound)
-		{
-			FString Props;
-			for (TFieldIterator<FProperty> PropIt(Actor->GetClass()); PropIt; ++PropIt)
-			{
-				const FString PropName = PropIt->GetName();
-				if (PropName.Contains(TEXT("Slot"), ESearchCase::IgnoreCase) || PropName.Contains(TEXT("Hanging"), ESearchCase::IgnoreCase) || PropName.Contains(TEXT("Socket"), ESearchCase::IgnoreCase))
-				{
-					Props += PropName + TEXT(",");
-				}
-			}
-			UE_LOG(LogMyBondageLife, Log, TEXT("HangingCable: no slot on %s (super=%s) props=[%s]"),
-				*Actor->GetClass()->GetName(), Actor->GetClass()->GetSuperClass() ? *Actor->GetClass()->GetSuperClass()->GetName() : TEXT("None"), *Props);
-		}
-		UE_LOG(LogMyBondageLife, Log, TEXT("HangingCable: actor=%s class=%s slot=%s found=%d cable=%s"),
-			*Actor->GetName(), *Actor->GetClass()->GetName(), *SocketName, bSlotFound ? 1 : 0, *Cable->GetName());
 		Cable->SetAttachEndToComponent(CharMesh, FName(*SocketName));
 		Cable->EndLocation = FVector::ZeroVector;
 		HangingCables.Add(Cable);
@@ -7543,8 +7512,6 @@ void AMyBondageLifePlayerController::UpdateOutlineTrace()
 bool AMyBondageLifePlayerController::CanEquipRestraintFor(const FString& TargetAccount, FName ItemId)
 {
 	const FMyBondageLifeRestraintItem* Item = FMyBondageLifeRestraintCatalog::Find(ItemId);
-	UE_LOG(LogMyBondageLife, Log, TEXT("MustEquip: item=%s found=%d must=%s"),
-		*ItemId.ToString(), Item ? 1 : 0, Item ? *Item->MustEquipId.ToString() : TEXT("None"));
 	if (!Item || Item->MustEquipId.IsNone())
 	{
 		return true;
