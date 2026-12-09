@@ -454,6 +454,27 @@ void UMyBondageLifeRestraintSlotsWidget::RefreshSlaveControlPanel()
 
 	UButton* KneeButton = Cast<UButton>(FindWidgetDeep(TEXT("W_ControlBtn_KneeDown")));
 	UButton* OrgasmButton = Cast<UButton>(FindWidgetDeep(TEXT("W_ControlBtn_Orgasm")));
+
+	// 兜底：和牵引按钮同属一个垂直框时，按兄弟顺序取第 2、3 个按钮。
+	if ((!KneeButton || !OrgasmButton) && TractionButton)
+	{
+		if (UPanelWidget* ButtonParent = Cast<UPanelWidget>(TractionButton->GetParent()))
+		{
+			TArray<UButton*> SiblingButtons;
+			for (int32 ChildIndex = 0; ChildIndex < ButtonParent->GetChildrenCount(); ++ChildIndex)
+			{
+				UButton* ChildButton = Cast<UButton>(ButtonParent->GetChildAt(ChildIndex));
+				if (ChildButton && ChildButton != TractionButton)
+				{
+					SiblingButtons.Add(ChildButton);
+				}
+			}
+			UE_LOG(LogMyBondageLife, Log, TEXT("Control: sibling buttons=%d names=%s"),
+				SiblingButtons.Num(), *FString::JoinBy(SiblingButtons, TEXT(","), [](UButton* B) { return B->GetName(); }));
+			if (!KneeButton && SiblingButtons.Num() > 0) { KneeButton = SiblingButtons[0]; }
+			if (!OrgasmButton && SiblingButtons.Num() > 1) { OrgasmButton = SiblingButtons[1]; }
+		}
+	}
 	if (!KneeButton || !OrgasmButton)
 	{
 		UE_LOG(LogMyBondageLife, Warning, TEXT("Control: buttons missing knee=%d orgasm=%d"),
@@ -533,6 +554,7 @@ void UMyBondageLifeRestraintSlotsWidget::HandleTractionClicked()
 
 void UMyBondageLifeRestraintSlotsWidget::HandleKneeDownClicked()
 {
+	UE_LOG(LogMyBondageLife, Log, TEXT("Control: knee clicked account=%s"), *ViewAccount);
 	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
 	if (!Account || ViewAccount.IsEmpty())
@@ -554,6 +576,7 @@ void UMyBondageLifeRestraintSlotsWidget::HandleKneeDownClicked()
 
 void UMyBondageLifeRestraintSlotsWidget::HandleOrgasmClicked()
 {
+	UE_LOG(LogMyBondageLife, Log, TEXT("Control: orgasm clicked account=%s"), *ViewAccount);
 	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
 	if (!Account || ViewAccount.IsEmpty())
