@@ -430,8 +430,35 @@ void UMyBondageLifeRestraintSlotsWidget::RefreshSlaveControlPanel()
 		}
 	}
 
-	UButton* KneeButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_ControlBtn_KneeDown")));
-	UButton* OrgasmButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_ControlBtn_Orgasm")));
+	auto FindWidgetDeep = [this](const TCHAR* WidgetName) -> UWidget*
+	{
+		TFunction<UWidget*(UWidgetTree*)> Search = [&Search, WidgetName](UWidgetTree* Tree) -> UWidget*
+		{
+			if (!Tree) { return nullptr; }
+			if (UWidget* Direct = Tree->FindWidget(WidgetName)) { return Direct; }
+			TArray<UWidget*> AllWidgets;
+			Tree->GetAllWidgets(AllWidgets);
+			for (UWidget* Candidate : AllWidgets)
+			{
+				if (!Candidate) { continue; }
+				if (Candidate->GetFName() == WidgetName) { return Candidate; }
+				if (UUserWidget* ChildWidget = Cast<UUserWidget>(Candidate))
+				{
+					if (UWidget* Nested = Search(ChildWidget->WidgetTree)) { return Nested; }
+				}
+			}
+			return nullptr;
+		};
+		return Search(WidgetTree);
+	};
+
+	UButton* KneeButton = Cast<UButton>(FindWidgetDeep(TEXT("W_ControlBtn_KneeDown")));
+	UButton* OrgasmButton = Cast<UButton>(FindWidgetDeep(TEXT("W_ControlBtn_Orgasm")));
+	if (!KneeButton || !OrgasmButton)
+	{
+		UE_LOG(LogMyBondageLife, Warning, TEXT("Control: buttons missing knee=%d orgasm=%d"),
+			KneeButton ? 1 : 0, OrgasmButton ? 1 : 0);
+	}
 
 	FMyBondageLifeUserProfile ViewedProfile;
 	const bool bHasProfile = Account && !ViewAccount.IsEmpty() && Account->GetUserProfile(ViewAccount, ViewedProfile);
