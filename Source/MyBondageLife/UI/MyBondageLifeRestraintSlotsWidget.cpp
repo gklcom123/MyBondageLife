@@ -485,6 +485,10 @@ void UMyBondageLifeRestraintSlotsWidget::RefreshSlaveControlPanel()
 
 	FMyBondageLifeUserProfile ViewedProfile;
 	const bool bHasProfile = Account && !ViewAccount.IsEmpty() && Account->GetUserProfile(ViewAccount, ViewedProfile);
+	if (Account && !ViewAccount.IsEmpty() && !bHasProfile)
+	{
+		Account->RequestUserProfile(ViewAccount);
+	}
 	const int32 ViewedOrgasm = bHasProfile ? FMath::Clamp(ViewedProfile.OrgasmControl, 0, 4) : 1;
 
 	static const TCHAR* OrgasmLabels[] = { TEXT("禁止"), TEXT("允许"), TEXT("轻微"), TEXT("猛烈"), TEXT("寸止") };

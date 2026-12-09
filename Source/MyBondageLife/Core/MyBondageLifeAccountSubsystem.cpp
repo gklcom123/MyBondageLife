@@ -4058,9 +4058,10 @@ void UMyBondageLifeAccountSubsystem::ApplyOrgasmEvent(const FString& TargetAccou
 	{
 		OrgasmControl = Clamped;
 	}
-	if (FMyBondageLifeUserProfile* Profile = UserProfiles.Find(TargetAccount))
 	{
-		Profile->OrgasmControl = Clamped;
+		FMyBondageLifeUserProfile& Profile = UserProfiles.FindOrAdd(TargetAccount);
+		Profile.Account = TargetAccount;
+		Profile.OrgasmControl = Clamped;
 	}
 	UserProfileFetchSeconds.Remove(TargetAccount);
 	OnControlStateChanged.Broadcast();
@@ -4073,10 +4074,11 @@ void UMyBondageLifeAccountSubsystem::ApplyKneelEvent(const FString& TargetAccoun
 		bKneelForced = bForced;
 		KneelForcedBy = bForced ? ByAccount : FString();
 	}
-	if (FMyBondageLifeUserProfile* Profile = UserProfiles.Find(TargetAccount))
 	{
-		Profile->bKneelForced = bForced;
-		Profile->KneelForcedBy = bForced ? ByAccount : FString();
+		FMyBondageLifeUserProfile& Profile = UserProfiles.FindOrAdd(TargetAccount);
+		Profile.Account = TargetAccount;
+		Profile.bKneelForced = bForced;
+		Profile.KneelForcedBy = bForced ? ByAccount : FString();
 	}
 	UserProfileFetchSeconds.Remove(TargetAccount);
 	OnControlStateChanged.Broadcast();
