@@ -1709,6 +1709,16 @@ void UMyBondageLifeAccountSubsystem::MergeNotifications(const TArray<FMyBondageL
 {
 	const FString Prefix = bFriendKind ? TEXT("f:") : TEXT("c:");
 
+	// 已经点过同意/拒绝、服务器还没处理完的请求不要重新加回列表。
+	TArray<FMyBondageLifeNotification> Visible;
+	for (const FMyBondageLifeNotification& Item : Fetched)
+	{
+		if (!ResolvingNotificationIds.Contains(Item.Id))
+		{
+			Visible.Add(Item);
+		}
+	}
+
 	// 先比较：同一类通知的 id 集合没变化就不重建、不广播（省 UMG 重建）。
 	TArray<FString> ExistingIds;
 	for (const FMyBondageLifeNotification& Item : PendingNotifications)
@@ -1719,7 +1729,7 @@ void UMyBondageLifeAccountSubsystem::MergeNotifications(const TArray<FMyBondageL
 		}
 	}
 	TArray<FString> FetchedIds;
-	for (const FMyBondageLifeNotification& Item : Fetched)
+	for (const FMyBondageLifeNotification& Item : Visible)
 	{
 		FetchedIds.Add(Item.Id);
 	}
@@ -1735,10 +1745,10 @@ void UMyBondageLifeAccountSubsystem::MergeNotifications(const TArray<FMyBondageL
 	{
 		return Item.Id.StartsWith(Prefix);
 	});
-	PendingNotifications.Append(Fetched);
+	PendingNotifications.Append(Visible);
 
 	// New ones: tell the UI (chat notice + red dot).
-	for (const FMyBondageLifeNotification& Item : Fetched)
+	for (const FMyBondageLifeNotification& Item : Visible)
 	{
 		if (!NotifiedNotificationIds.Contains(Item.Id))
 		{
@@ -1943,6 +1953,19 @@ void UMyBondageLifeAccountSubsystem::RefreshRomanceNotifications()
 void UMyBondageLifeAccountSubsystem::ResolveNotification(const FString& Id, bool bAccept)
 {
 	FString RawId = Id;
+	ResolvingNotificationIds.Add(Id);
+	if (UWorld* ResolveWorld = GetWorld())
+	{
+		FTimerHandle ClearHandle;
+		TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakSelf(this);
+		ResolveWorld->GetTimerManager().SetTimer(ClearHandle, FTimerDelegate::CreateWeakLambda(this, [WeakSelf, Id]()
+		{
+			if (UMyBondageLifeAccountSubsystem* Self = WeakSelf.Get())
+			{
+				Self->ResolvingNotificationIds.Remove(Id);
+			}
+		}), 8.0f, false);
+	}
 	FString TargetCharacterName;
 	bool bFriendKind = false;
 

@@ -1168,6 +1168,8 @@ protected:
 	TArray<FMyBondageLifeNotification> PendingNotifications;
 
 	TSet<FString> NotifiedNotificationIds;
+	/** 已点击同意/拒绝、等服务器处理完的请求，刷新时先过滤掉，避免同一个请求重新出现。 */
+	TSet<FString> ResolvingNotificationIds;
 
 	UPROPERTY(Transient)
 	TMap<int32, FString> EquippedOutfits;
