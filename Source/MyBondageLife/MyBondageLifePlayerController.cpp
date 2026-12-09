@@ -4611,7 +4611,12 @@ void AMyBondageLifePlayerController::HandleTractionChanged()
 	UE_LOG(LogMyBondageLife, Log, TEXT("Traction: follower=%d leaderAccount=%s leaderActor=%s"),
 		bTractionFollower ? 1 : 0, *TractionLeaderAccount, TractionLeaderActor.IsValid() ? TEXT("valid") : TEXT("null"));
 
-	SetIgnoreMoveInput(bTractionFollower);
+	// 注意：SetIgnoreMoveInput 会让 AddMovementInput 也被忽略，牵引跟随不能使用它；
+	// 玩家输入由角色上的 bBlockMoveInput 屏蔽，跟随输入仍然生效。
+	if (bTractionFollower)
+	{
+		ResetIgnoreMoveInput();
+	}
 
 	if (!bTractionFollower && FollowerOriginalWalkSpeed >= 0.0f)
 	{
@@ -4669,16 +4674,15 @@ void AMyBondageLifePlayerController::UpdateTractionFollow(float DeltaTime)
 		return;
 	}
 
-	// 跟随速度：至少保持自己的速度，并略快于牵引者以便追上。
-	const UCharacterMovementComponent* LeaderMove = Leader->GetCharacterMovement();
-	const float LeaderSpeed = Leader->GetVelocity().Size2D();
+	// 跟随速度只使用跟随者自己的移动速度：客户端与服务器必须一致，
+	// 否则服务器会按服务端的 MaxWalkSpeed 纠正客户端预测，表现为走一步被拉回。
 	if (FollowerOriginalWalkSpeed < 0.0f)
 	{
 		FollowerOriginalWalkSpeed = MoveComp->MaxWalkSpeed;
 	}
-	const float DesiredSpeed = FMath::Max(FollowerOriginalWalkSpeed, LeaderSpeed * 1.15f);
-	MoveComp->MaxWalkSpeed = DesiredSpeed;
+	MoveComp->MaxWalkSpeed = FollowerOriginalWalkSpeed;
 
+	const float LeaderSpeed = Leader->GetVelocity().Size2D();
 	const float Distance = FVector::Dist(Follower->GetActorLocation(), Leader->GetActorLocation());
 	const bool bLeaderMoving = LeaderSpeed > 10.0f;
 	if (Distance > 40.0f && (bLeaderMoving || Distance > 120.0f))
@@ -4688,14 +4692,14 @@ void AMyBondageLifePlayerController::UpdateTractionFollow(float DeltaTime)
 		Follower->SetActorRotation(FRotator(0.0f, Direction.Rotation().Yaw, 0.0f));
 	}
 
-	// 每秒输出一次跟随状态，便于定位"开始跟随慢"的问题。
+	// 每秒输出一次跟随状态，便于定位问题。
 	static float TractionMoveLogAccum = 0.0f;
 	TractionMoveLogAccum += GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.0f;
 	if (TractionMoveLogAccum >= 1.0f)
 	{
 		TractionMoveLogAccum = 0.0f;
 		UE_LOG(LogMyBondageLife, Log, TEXT("TractionMove: dist=%.1f leaderSpeed=%.1f followSpeed=%.1f"),
-			Distance, LeaderSpeed, DesiredSpeed);
+			Distance, LeaderSpeed, MoveComp->MaxWalkSpeed);
 	}
 }
 
