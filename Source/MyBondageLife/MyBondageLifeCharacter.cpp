@@ -196,6 +196,8 @@ void AMyBondageLifeCharacter::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	DOREPLIFETIME(AMyBondageLifeCharacter, WaistIndex);
 	DOREPLIFETIME(AMyBondageLifeCharacter, ThighIndex);
 	DOREPLIFETIME(AMyBondageLifeCharacter, ShoulderIndex);
+	DOREPLIFETIME(AMyBondageLifeCharacter, IdlePoseType);
+	DOREPLIFETIME(AMyBondageLifeCharacter, WalkPoseType);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bEmoteIgnoreHeel);
 	DOREPLIFETIME(AMyBondageLifeCharacter, SkinColorIndex);
 	DOREPLIFETIME(AMyBondageLifeCharacter, LegBoundType);
@@ -3299,4 +3301,27 @@ void AMyBondageLifeCharacter::ApplyPetCameraOffset()
 		Location.Z -= 50.0f;
 	}
 	Boom->SetRelativeLocation(Location);
+}
+
+
+void AMyBondageLifeCharacter::OnRep_PoseTypes()
+{
+	ApplyBodyProportions();
+}
+
+void AMyBondageLifeCharacter::SetPoseTypes(int32 InIdlePose, int32 InWalkPose)
+{
+	IdlePoseType = FMath::Clamp(InIdlePose, 0, 1);
+	WalkPoseType = FMath::Clamp(InWalkPose, 0, 1);
+	ApplyBodyProportions();
+
+	if (!HasAuthority())
+	{
+		ServerSetPoseTypes(IdlePoseType, WalkPoseType);
+	}
+}
+
+void AMyBondageLifeCharacter::ServerSetPoseTypes_Implementation(int32 InIdlePose, int32 InWalkPose)
+{
+	SetPoseTypes(InIdlePose, InWalkPose);
 }

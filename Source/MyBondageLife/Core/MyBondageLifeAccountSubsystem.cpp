@@ -312,6 +312,15 @@ bool UMyBondageLifeAccountSubsystem::ApplyAuthPayload(const TSharedPtr<FJsonObje
 			ShoulderIndex = FMath::Clamp(static_cast<int32>(ShoulderValue), 0, 1);
 		}
 	}
+	double PoseValue = 0.0;
+	if ((*UserObject)->TryGetNumberField(TEXT("idlePose"), PoseValue))
+	{
+		IdlePose = FMath::Clamp(static_cast<int32>(PoseValue), 0, 1);
+	}
+	if ((*UserObject)->TryGetNumberField(TEXT("walkPose"), PoseValue))
+	{
+		WalkPose = FMath::Clamp(static_cast<int32>(PoseValue), 0, 1);
+	}
 
 	double ClassValue = 1.0;
 	if ((*UserObject)->TryGetNumberField(TEXT("characterClass"), ClassValue))
@@ -3924,5 +3933,30 @@ void UMyBondageLifeAccountSubsystem::RequestDoorLock(const FString& HostAccount,
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
 			if (Self && bOk) { Self->RefreshDoorStates(HostCopy); }
+		});
+}
+
+void UMyBondageLifeAccountSubsystem::RequestUpdatePoses(int32 NewIdlePose, int32 NewWalkPose)
+{
+	const int32 Idle = FMath::Clamp(NewIdlePose, 0, 1);
+	const int32 Walk = FMath::Clamp(NewWalkPose, 0, 1);
+
+	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetNumberField(TEXT("idlePose"), Idle);
+	Body->SetNumberField(TEXT("walkPose"), Walk);
+
+	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	SendFriendApiRequest(TEXT("PATCH"), TEXT("/users/me"), Body,
+		[WeakThis, Idle, Walk](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		{
+			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
+			if (!Self) { return; }
+			if (!bOk)
+			{
+				UE_LOG(LogMyBondageLife, Warning, TEXT("Pose: update rejected (%d)."), StatusCode);
+				return;
+			}
+			Self->IdlePose = Idle;
+			Self->WalkPose = Walk;
 		});
 }

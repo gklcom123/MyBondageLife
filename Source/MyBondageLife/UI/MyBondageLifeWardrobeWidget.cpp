@@ -675,9 +675,12 @@ void UMyBondageLifeWardrobeWidget::NativeConstruct()
 	WaistSizeIndex = Account ? FMath::Clamp(Account->GetWaistIndex(), 0, 2) : 1;
 	ThighSizeIndex = Account ? FMath::Clamp(Account->GetThighIndex(), 0, 2) : 1;
 	ShoulderSizeIndex = Account ? FMath::Clamp(Account->GetShoulderIndex(), 0, 1) : 0;
+	IdlePoseIndex = Account ? FMath::Clamp(Account->GetIdlePose(), 0, 1) : 0;
+	WalkPoseIndex = Account ? FMath::Clamp(Account->GetWalkPose(), 0, 1) : 0;
 	SkinColorId = FMyBondageLifeSkinColorCatalog::ClampId(Account ? Account->GetSkinColorIndex() : 1);
 	RefreshSkinColorLabel();
 	RefreshBodyProportionLabels();
+	RefreshPoseLabels();
 }
 
 void UMyBondageLifeWardrobeWidget::SelectTab(int32 TabIndex)
@@ -2431,6 +2434,12 @@ bool UMyBondageLifeWardrobeWidget::TryAdoptBlueprintLayout()
 	ThighDownButton = FindNamedButton(WidgetTree, TEXT("W_Thigh_Down"), TEXT("ThighDownButton"));
 	ThighUpButton = FindNamedButton(WidgetTree, TEXT("W_Thigh_Up"), TEXT("ThighUpButton"));
 	ShoulderValueLabel = FindEither<UTextBlock>(WidgetTree, TEXT("W_Shoulder_Value"), TEXT("ShoulderValueLabel"));
+	IdlePoseValueLabel = FindEither<UTextBlock>(WidgetTree, TEXT("W_IdlePose_Value"), TEXT("IdlePoseValueLabel"));
+	IdlePoseDownButton = FindNamedButton(WidgetTree, TEXT("W_IdlePose_Down"), TEXT("IdlePoseDownButton"));
+	IdlePoseUpButton = FindNamedButton(WidgetTree, TEXT("W_IdlePose_Up"), TEXT("IdlePoseUpButton"));
+	WalkPoseValueLabel = FindEither<UTextBlock>(WidgetTree, TEXT("W_WalkPose_Value"), TEXT("WalkPoseValueLabel"));
+	WalkPoseDownButton = FindNamedButton(WidgetTree, TEXT("W_WalkPose_Down"), TEXT("WalkPoseDownButton"));
+	WalkPoseUpButton = FindNamedButton(WidgetTree, TEXT("W_WalkPose_Up"), TEXT("WalkPoseUpButton"));
 	ShoulderDownButton = FindNamedButton(WidgetTree, TEXT("W_Shoulder_Down"), TEXT("ShoulderDownButton"));
 	ShoulderUpButton = FindNamedButton(WidgetTree, TEXT("W_Shoulder_Up"), TEXT("ShoulderUpButton"));
 
@@ -2524,6 +2533,10 @@ void UMyBondageLifeWardrobeWidget::WireAdoptedLayout()
 	if (BreastUpButton) { BreastUpButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleBreastUpClicked); }
 	if (ShoulderDownButton) { ShoulderDownButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleShoulderDownClicked); }
 	if (ShoulderUpButton) { ShoulderUpButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleShoulderUpClicked); }
+	if (IdlePoseDownButton) { IdlePoseDownButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleIdlePoseDownClicked); }
+	if (IdlePoseUpButton) { IdlePoseUpButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleIdlePoseUpClicked); }
+	if (WalkPoseDownButton) { WalkPoseDownButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleWalkPoseDownClicked); }
+	if (WalkPoseUpButton) { WalkPoseUpButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleWalkPoseUpClicked); }
 	if (WaistDownButton) { WaistDownButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleWaistDownClicked); }
 	if (WaistUpButton) { WaistUpButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleWaistUpClicked); }
 	if (ThighDownButton) { ThighDownButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleThighDownClicked); }
@@ -3362,6 +3375,29 @@ void UMyBondageLifeWardrobeWidget::HandleThighUpClicked() { StepBodyProportion(2
 void UMyBondageLifeWardrobeWidget::HandleShoulderDownClicked() { StepBodyProportion(3, -1); }
 void UMyBondageLifeWardrobeWidget::HandleShoulderUpClicked() { StepBodyProportion(3, 1); }
 
+
+void UMyBondageLifeWardrobeWidget::RefreshPoseLabels()
+{
+	IdlePoseIndex = FMath::Clamp(IdlePoseIndex, 0, 1);
+	WalkPoseIndex = FMath::Clamp(WalkPoseIndex, 0, 1);
+	if (IdlePoseValueLabel)
+	{
+		IdlePoseValueLabel->SetText(FText::FromString(FString::Printf(TEXT("姿势%d"), IdlePoseIndex)));
+	}
+	if (WalkPoseValueLabel)
+	{
+		WalkPoseValueLabel->SetText(FText::FromString(FString::Printf(TEXT("动画%d"), WalkPoseIndex)));
+	}
+	if (IdlePoseDownButton) { IdlePoseDownButton->SetIsEnabled(IdlePoseIndex > 0); }
+	if (IdlePoseUpButton) { IdlePoseUpButton->SetIsEnabled(IdlePoseIndex < 1); }
+	if (WalkPoseDownButton) { WalkPoseDownButton->SetIsEnabled(WalkPoseIndex > 0); }
+	if (WalkPoseUpButton) { WalkPoseUpButton->SetIsEnabled(WalkPoseIndex < 1); }
+}
+
+void UMyBondageLifeWardrobeWidget::HandleIdlePoseDownClicked() { IdlePoseIndex = FMath::Clamp(IdlePoseIndex - 1, 0, 1); RefreshPoseLabels(); if (UMyBondageLifeAccountSubsystem* A = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr) { A->RequestUpdatePoses(IdlePoseIndex, WalkPoseIndex); } if (AMyBondageLifeCharacter* C = Cast<AMyBondageLifeCharacter>(GetOwningPlayerPawn())) { C->SetPoseTypes(IdlePoseIndex, WalkPoseIndex); } }
+void UMyBondageLifeWardrobeWidget::HandleIdlePoseUpClicked() { IdlePoseIndex = FMath::Clamp(IdlePoseIndex + 1, 0, 1); RefreshPoseLabels(); if (UMyBondageLifeAccountSubsystem* A = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr) { A->RequestUpdatePoses(IdlePoseIndex, WalkPoseIndex); } if (AMyBondageLifeCharacter* C = Cast<AMyBondageLifeCharacter>(GetOwningPlayerPawn())) { C->SetPoseTypes(IdlePoseIndex, WalkPoseIndex); } }
+void UMyBondageLifeWardrobeWidget::HandleWalkPoseDownClicked() { WalkPoseIndex = FMath::Clamp(WalkPoseIndex - 1, 0, 1); RefreshPoseLabels(); if (UMyBondageLifeAccountSubsystem* A = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr) { A->RequestUpdatePoses(IdlePoseIndex, WalkPoseIndex); } if (AMyBondageLifeCharacter* C = Cast<AMyBondageLifeCharacter>(GetOwningPlayerPawn())) { C->SetPoseTypes(IdlePoseIndex, WalkPoseIndex); } }
+void UMyBondageLifeWardrobeWidget::HandleWalkPoseUpClicked() { WalkPoseIndex = FMath::Clamp(WalkPoseIndex + 1, 0, 1); RefreshPoseLabels(); if (UMyBondageLifeAccountSubsystem* A = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr) { A->RequestUpdatePoses(IdlePoseIndex, WalkPoseIndex); } if (AMyBondageLifeCharacter* C = Cast<AMyBondageLifeCharacter>(GetOwningPlayerPawn())) { C->SetPoseTypes(IdlePoseIndex, WalkPoseIndex); } }
 void UMyBondageLifeWardrobeWidget::RefreshSkinColorLabel()
 {
 	SkinColorId = FMyBondageLifeSkinColorCatalog::ClampId(SkinColorId);

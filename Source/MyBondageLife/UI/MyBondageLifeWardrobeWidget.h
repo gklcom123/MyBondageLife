@@ -288,6 +288,15 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<UButton> ShoulderDownButton;
 	UPROPERTY(Transient) TObjectPtr<UButton> ShoulderUpButton;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> ShoulderValueLabel;
+	UPROPERTY(Transient) TObjectPtr<UButton> IdlePoseDownButton;
+	UPROPERTY(Transient) TObjectPtr<UButton> IdlePoseUpButton;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> IdlePoseValueLabel;
+	UPROPERTY(Transient) TObjectPtr<UButton> WalkPoseDownButton;
+	UPROPERTY(Transient) TObjectPtr<UButton> WalkPoseUpButton;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> WalkPoseValueLabel;
+	int32 IdlePoseIndex = 0;
+	int32 WalkPoseIndex = 0;
+	void RefreshPoseLabels();
 	int32 ShoulderSizeIndex = 0;
 
 	void StepBodyProportion(int32 Kind, int32 Delta);
@@ -299,6 +308,10 @@ protected:
 	UFUNCTION() void HandleThighDownClicked();
 	UFUNCTION() void HandleThighUpClicked();
 	UFUNCTION() void HandleShoulderDownClicked();
+	UFUNCTION() void HandleIdlePoseDownClicked();
+	UFUNCTION() void HandleIdlePoseUpClicked();
+	UFUNCTION() void HandleWalkPoseDownClicked();
+	UFUNCTION() void HandleWalkPoseUpClicked();
 	UFUNCTION() void HandleShoulderUpClicked();
 
 	// 肤色

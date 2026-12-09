@@ -295,6 +295,8 @@ struct FMyBondageLifeUserProfile
 	int32 WaistIndex = 1;
 	int32 ThighIndex = 1;
 	int32 ShoulderIndex = 0;
+	int32 IdlePose = 0;
+	int32 WalkPose = 0;
 	int32 SkinColorIndex = 1;
 	int32 LastBgmId = 1;
 
@@ -505,6 +507,9 @@ public:
 	int32 GetWaistIndex() const { return WaistIndex; }
 	int32 GetThighIndex() const { return ThighIndex; }
 	int32 GetShoulderIndex() const { return ShoulderIndex; }
+	int32 GetIdlePose() const { return IdlePose; }
+	int32 GetWalkPose() const { return WalkPose; }
+	void RequestUpdatePoses(int32 NewIdlePose, int32 NewWalkPose);
 
 	/** NewShoulder < 0 表示本次不修改肩宽。 */
 	void RequestUpdateBodyProportions(int32 NewBreast, int32 NewWaist, int32 NewThigh, int32 NewShoulder = -1);
@@ -1028,6 +1033,8 @@ private:
 	int32 WaistIndex = 1;
 	int32 ThighIndex = 1;
 	int32 ShoulderIndex = 0;
+	int32 IdlePose = 0;
+	int32 WalkPose = 0;
 	int32 SkinColorIndex = 1;
 	int32 LastBgmId = 1;
 

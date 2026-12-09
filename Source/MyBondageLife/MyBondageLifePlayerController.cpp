@@ -1681,7 +1681,7 @@ void AMyBondageLifePlayerController::ApplyCharacterNameToPawn()
 	if (AMyBondageLifeCharacter* PlayerCharacter = Cast<AMyBondageLifeCharacter>(GetPawn()))
 	{
 		PlayerCharacter->SetCharacterIdentity(FText::FromString(RoleName), RoleClass, CreatedAtUnix, Account->GetHeightScale(), Account->GetHairIndex());
-		if (Account) { PlayerCharacter->SetMakeupIndexPublic(Account->GetMakeupIndex()); PlayerCharacter->SetEyeIndexPublic(Account->GetEyeIndex()); PlayerCharacter->SetBodyProportionsPublic(Account->GetBreastIndex(), Account->GetWaistIndex(), Account->GetThighIndex()); PlayerCharacter->SetSkinColorIndexPublic(Account->GetSkinColorIndex()); }
+		if (Account) { PlayerCharacter->SetMakeupIndexPublic(Account->GetMakeupIndex()); PlayerCharacter->SetEyeIndexPublic(Account->GetEyeIndex()); PlayerCharacter->SetBodyProportionsPublic(Account->GetBreastIndex(), Account->GetWaistIndex(), Account->GetThighIndex()); PlayerCharacter->SetSkinColorIndexPublic(Account->GetSkinColorIndex()); } PlayerCharacter->SetPoseTypes(Account->GetIdlePose(), Account->GetWalkPose());
 	}
 
 	ServerSetCharacterInfo(RoleName, RoleClass, CreatedAtUnix, Account->GetHeightScale(), Account->GetHairIndex());

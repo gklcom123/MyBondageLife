@@ -102,6 +102,16 @@ public:
 	UPROPERTY(ReplicatedUsing = OnRep_BodyProportions)
 	int32 ShoulderIndex = 0;
 
+	UPROPERTY(ReplicatedUsing = OnRep_PoseTypes, BlueprintReadOnly, Category="Body")
+	int32 IdlePoseType = 0;
+
+	UPROPERTY(ReplicatedUsing = OnRep_PoseTypes, BlueprintReadOnly, Category="Body")
+	int32 WalkPoseType = 0;
+
+	UFUNCTION() void OnRep_PoseTypes();
+	void SetPoseTypes(int32 InIdlePose, int32 InWalkPose);
+	UFUNCTION(Server, Reliable) void ServerSetPoseTypes(int32 InIdlePose, int32 InWalkPose);
+
 	UFUNCTION() void OnRep_BodyProportions();
 
 	/** 肤色编号（DT_SkinColor.ID），替换材质 SkinBase 贴图。 */
