@@ -3010,6 +3010,8 @@ void AMyBondageLifeCharacter::ApplyBodyProportions()
 	SetIntProperty(TEXT("BreastIndex"), BreastIndex);
 	SetIntProperty(TEXT("WaistIndex"), WaistIndex);
 	SetIntProperty(TEXT("ThighIndex"), ThighIndex);
+	SetIntProperty(TEXT("IdlePoseType"), IdlePoseType);
+	SetIntProperty(TEXT("WalkPoseType"), WalkPoseType);
 
 	// 供 AnimGraph 直接读取（避免在工作线程调用函数）。
 	SetVectorProperty(TEXT("BreastScale"), GetBodyBoneScale(TEXT("breast_l"), BreastIndex, WaistIndex, ThighIndex));
