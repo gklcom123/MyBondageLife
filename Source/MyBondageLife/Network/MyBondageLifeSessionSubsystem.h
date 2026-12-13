@@ -141,7 +141,7 @@ private:
 	void EndReconnect(bool bSuccess);
 
 	static constexpr float ReconnectWindowSeconds = 30.0f;
-	static constexpr float ReconnectAttemptSeconds = 3.0f;
+	static constexpr float ReconnectAttemptSeconds = 5.0f;
 
 	FTSTicker::FDelegateHandle ClientWatchdogHandle;
 	bool bClientEverConnected = false;
