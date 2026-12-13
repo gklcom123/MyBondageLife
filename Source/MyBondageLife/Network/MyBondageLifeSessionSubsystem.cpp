@@ -480,6 +480,15 @@ void UMyBondageLifeSessionSubsystem::StartClientWatchdog()
 				}
 
 				const UNetDriver* ReconnectDriver = GetWorld() ? GetWorld()->GetNetDriver() : nullptr;
+				static int32 LastLoggedSecond = -1;
+				if (FMath::FloorToInt(ReconnectElapsed) != LastLoggedSecond)
+				{
+					LastLoggedSecond = FMath::FloorToInt(ReconnectElapsed);
+					UE_LOG(LogMyBondageLife, Warning, TEXT("Session: reconnect state %.1f s driver=%d conn=%d state=%d"), ReconnectElapsed,
+						ReconnectDriver ? 1 : 0,
+						(ReconnectDriver && ReconnectDriver->ServerConnection) ? 1 : 0,
+						(ReconnectDriver && ReconnectDriver->ServerConnection) ? static_cast<int32>(ReconnectDriver->ServerConnection->GetConnectionState()) : -1);
+				}
 				const bool bReconnected = bReconnectTravelIssued && ReconnectElapsed >= 1.0f && ReconnectDriver != nullptr && ReconnectDriver->ServerConnection != nullptr
 					&& ReconnectDriver->ServerConnection->GetConnectionState() == USOCK_Open;
 				if (bReconnected)
@@ -497,7 +506,8 @@ void UMyBondageLifeSessionSubsystem::StartClientWatchdog()
 				}
 
 				const double NowSeconds = FPlatformTime::Seconds();
-				if (NowSeconds - ReconnectLastAttemptSeconds >= ReconnectAttemptSeconds)
+				const bool bConnectionInProgress = ReconnectDriver != nullptr && ReconnectDriver->ServerConnection != nullptr;
+				if (!bConnectionInProgress && NowSeconds - ReconnectLastAttemptSeconds >= ReconnectAttemptSeconds)
 				{
 					AttemptReconnect();
 				}
