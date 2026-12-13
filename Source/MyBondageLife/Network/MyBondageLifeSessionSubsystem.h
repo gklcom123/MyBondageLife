@@ -141,6 +141,7 @@ private:
 	float ReconnectElapsed = 0.0f;
 	float ReconnectAttemptTimer = 0.0f;
 	double ReconnectStartedAtSeconds = 0.0;
+	double ReconnectLastAttemptSeconds = 0.0;
 	int32 ReconnectShownSeconds = -1;
 	void BeginReconnect();
 	void AttemptReconnect();

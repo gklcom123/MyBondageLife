@@ -496,11 +496,9 @@ void UMyBondageLifeSessionSubsystem::StartClientWatchdog()
 					return true;
 				}
 
-				ReconnectAttemptTimer += DeltaTime;
-				UE_LOG(LogMyBondageLife, Warning, TEXT("Session: reconnect timer %.1f / %.1f"), ReconnectAttemptTimer, ReconnectAttemptSeconds);
-				if (ReconnectAttemptTimer >= ReconnectAttemptSeconds)
+				const double NowSeconds = FPlatformTime::Seconds();
+				if (NowSeconds - ReconnectLastAttemptSeconds >= ReconnectAttemptSeconds)
 				{
-					ReconnectAttemptTimer = 0.0f;
 					AttemptReconnect();
 				}
 				return true;
@@ -626,6 +624,7 @@ void UMyBondageLifeSessionSubsystem::BeginReconnect()
 	ReconnectElapsed = 0.0f;
 	ReconnectAttemptTimer = 0.0f;
 	ReconnectStartedAtSeconds = FPlatformTime::Seconds();
+	ReconnectLastAttemptSeconds = 0.0;
 	ReconnectShownSeconds = -1;
 
 	if (APlayerController* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr)
@@ -664,6 +663,7 @@ void UMyBondageLifeSessionSubsystem::AttemptReconnect()
 	}
 
 	bReconnectTravelIssued = true;
+	ReconnectLastAttemptSeconds = FPlatformTime::Seconds();
 	UpdateReconnectOverlay(FString::Printf(TEXT("正在重连（剩余 %d 秒）…"),
 		FMath::Max(0, FMath::CeilToInt(ReconnectWindowSeconds - ReconnectElapsed))));
 	PC->ClientTravel(ReconnectAddress, ETravelType::TRAVEL_Absolute);
