@@ -1423,64 +1423,6 @@ void UMainSceneWidget::FillRoomInfoFromRoom(const FMyBondageLifeServerRoom& Room
 	if (WhiteBox) { WhiteBox->SetIsChecked(Room.VisitMode == TEXT("admin_whitelist")); }
 }
 
-namespace
-{
-	FString RoomInfoCachePath()
-	{
-		return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("RoomInfo.json"));
-	}
-}
-
-void UMainSceneWidget::SaveRoomInfoCache(const FMyBondageLifeRoomSettings& Settings)
-{
-	TSharedPtr<FJsonObject> Root = MakeShared<FJsonObject>();
-	Root->SetStringField(TEXT("name"), Settings.Name);
-	Root->SetStringField(TEXT("description"), Settings.Description);
-	Root->SetStringField(TEXT("language"), Settings.Language);
-	Root->SetNumberField(TEXT("maxPlayers"), Settings.MaxPlayers);
-	Root->SetNumberField(TEXT("visitMode"), Settings.VisitMode);
-	Root->SetStringField(TEXT("admins"), Settings.Admins);
-	if (const UMyBondageLifeAccountSubsystem* CacheAccount = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
-	{
-		Root->SetStringField(TEXT("account"), CacheAccount->GetAccountName());
-	}
-	Root->SetStringField(TEXT("whitelist"), Settings.Whitelist);
-	Root->SetStringField(TEXT("blacklist"), Settings.Blacklist);
-
-	FString Body;
-	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Body);
-	FJsonSerializer::Serialize(Root.ToSharedRef(), Writer);
-	FFileHelper::SaveStringToFile(Body, *RoomInfoCachePath(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-}
-
-bool UMainSceneWidget::LoadRoomInfoCache(FMyBondageLifeRoomSettings& OutSettings)
-{
-	FString Body;
-	if (!FFileHelper::LoadFileToString(Body, *RoomInfoCachePath())) { return false; }
-
-	TSharedPtr<FJsonObject> Root;
-	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Body);
-	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid()) { return false; }
-
-	Root->TryGetStringField(TEXT("name"), OutSettings.Name);
-	Root->TryGetStringField(TEXT("description"), OutSettings.Description);
-	Root->TryGetStringField(TEXT("language"), OutSettings.Language);
-	double Number = 0.0;
-	if (Root->TryGetNumberField(TEXT("maxPlayers"), Number)) { OutSettings.MaxPlayers = static_cast<int32>(Number); }
-	if (Root->TryGetNumberField(TEXT("visitMode"), Number)) { OutSettings.VisitMode = static_cast<int32>(Number); }
-	// 只使用当前账号自己的缓存，避免回填别人的房间信息。
-	FString CachedAccount;
-	Root->TryGetStringField(TEXT("account"), CachedAccount);
-	const UMyBondageLifeAccountSubsystem* CurrentAccount = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
-	if (CachedAccount.IsEmpty() || !CurrentAccount || !CachedAccount.Equals(CurrentAccount->GetAccountName(), ESearchCase::IgnoreCase))
-	{
-		return false;
-	}
-	Root->TryGetStringField(TEXT("admins"), OutSettings.Admins);
-	Root->TryGetStringField(TEXT("whitelist"), OutSettings.Whitelist);
-	Root->TryGetStringField(TEXT("blacklist"), OutSettings.Blacklist);
-	return !OutSettings.Name.IsEmpty();
-}
 
 namespace
 {
@@ -1558,29 +1500,25 @@ void UMainSceneWidget::FillRoomInfoDefaults()
 		}
 	};
 
+	// 房间信息只从服务端读取（FetchMyRoomSettings）；
+	// 服务端没有记录时使用当前账号的默认信息，不读本地缓存或上一个账号的会话数据。
 	FMyBondageLifeRoomSettings Settings;
+	FString PlayerName = TEXT("玩家");
+	if (UMyBondageLifeAccountSubsystem* Account = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
+	{
+		const FString CharacterName = Account->GetCharacterName();
+		PlayerName = CharacterName.IsEmpty() ? Account->GetAccountName() : CharacterName;
+	}
+	Settings.Name = PlayerName + TEXT("的房间");
+	Settings.MaxPlayers = 8;
+	Settings.Language = TEXT("zh");
+	Settings.VisitMode = 0;
+
+	// 重置会话里的房间设置，避免切换账号后沿用上一个账号的数据。
 	if (UMyBondageLifeSessionSubsystem* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr)
 	{
-		Settings = Session->GetRoomSettings();
+		Session->SetRoomSettings(Settings);
 	}
-	if (Settings.Name.IsEmpty())
-	{
-		LoadRoomInfoCache(Settings);
-	}
-	if (Settings.Name.IsEmpty())
-	{
-		FString PlayerName = TEXT("玩家");
-		if (UMyBondageLifeAccountSubsystem* Account = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
-		{
-			const FString CharacterName = Account->GetCharacterName();
-			PlayerName = CharacterName.IsEmpty() ? Account->GetAccountName() : CharacterName;
-		}
-		Settings.Name = PlayerName + TEXT("的房间");
-		Settings.MaxPlayers = 8;
-		Settings.Language = TEXT("zh");
-		Settings.VisitMode = 0;
-	}
-
 	SetText(TEXT("W_Room_Input_RoomName"), Settings.Name);
 	SetText(TEXT("W_Room_Input_RoomDesc"), Settings.Description);
 	SetText(TEXT("W_Room_Input_RoomSecretWord"), Settings.Password);
@@ -1760,7 +1698,6 @@ void UMainSceneWidget::HandleRoomInfoConfirmClicked()
 	if (UMyBondageLifeSessionSubsystem* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr)
 	{
 		Session->SetRoomSettings(Settings);
-		SaveRoomInfoCache(Settings);
 	}
 
 	UE_LOG(LogMyBondageLife, Log, TEXT("RoomInfo: confirm %s room name=%s max=%d mode=%d"), bLocal ? TEXT("local") : TEXT("online"), *Settings.Name, Settings.MaxPlayers, Settings.VisitMode);
