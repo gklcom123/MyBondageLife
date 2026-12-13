@@ -308,6 +308,10 @@ struct FMyBondageLifeUserProfile
 	FString Difficulty = TEXT("normal");
 	bool bCanChangeDifficulty = true;
 	int32 DifficultyCooldownSeconds = 0;
+	int32 SafewordCooldownSeconds = 0;
+	double SafewordCooldownEndSeconds = 0.0;
+	int32 GetSafewordCooldownRemaining() const;
+	bool IsSafewordReady() const { return GetSafewordCooldownRemaining() <= 0; }
 };
 
 /** Raised whenever the local friend list changes. */
@@ -740,6 +744,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Difficulty")
 	int32 GetDifficultyCooldownSeconds() const { return DifficultyCooldownSeconds; }
+	int32 GetSafewordCooldownRemaining() const;
+	bool IsSafewordReady() const { return GetSafewordCooldownRemaining() <= 0; }
 
 	UFUNCTION(BlueprintPure, Category = "Difficulty")
 	FString GetDifficultyCooldownText() const;
@@ -1058,6 +1064,8 @@ private:
 	FString Difficulty = TEXT("normal");
 	bool bCanChangeDifficulty = true;
 	int32 DifficultyCooldownSeconds = 0;
+	int32 SafewordCooldownSeconds = 0;
+	double SafewordCooldownEndSeconds = 0.0;
 
 	/** Slot -> item id of the equipped restraints. */
 	TMap<int32, FString> EquippedRestraints;

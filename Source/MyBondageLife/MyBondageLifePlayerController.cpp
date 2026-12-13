@@ -681,11 +681,6 @@ void AMyBondageLifePlayerController::ExecuteChatCommand(const FString& CommandLi
 
 	if (Name == TEXT("safeword"))
 	{
-		if (Account->GetDifficulty().Equals(TEXT("extreme"), ESearchCase::IgnoreCase))
-		{
-			ShowSystemChatMessage(TEXT("极限难度下无法使用安全词"));
-			return;
-		}
 
 		Account->RequestSafeword();
 		return;

@@ -361,6 +361,13 @@ bool UMyBondageLifeAccountSubsystem::ApplyAuthPayload(const TSharedPtr<FJsonObje
 		DifficultyCooldownSeconds = FMath::Max(0, static_cast<int32>(CooldownValue));
 	}
 
+	double SafewordCooldownValue = 0.0;
+	if ((*UserObject)->TryGetNumberField(TEXT("safewordCooldownSeconds"), SafewordCooldownValue))
+	{
+		SafewordCooldownSeconds = FMath::Max(0, static_cast<int32>(SafewordCooldownValue));
+		SafewordCooldownEndSeconds = FPlatformTime::Seconds() + SafewordCooldownSeconds;
+	}
+
 	// Skin: the DT_Skin row ID, 1 based.
 	double SkinValue = 1.0;
 	if ((*UserObject)->TryGetNumberField(TEXT("skinId"), SkinValue))
@@ -2401,6 +2408,17 @@ void UMyBondageLifeAccountSubsystem::RequestSetDifficulty(const FString& NewDiff
 			}
 			Json->TryGetNumberField(TEXT("difficultyCooldownSeconds"), CooldownValue);
 			Self->DifficultyCooldownSeconds = FMath::Max(0, static_cast<int32>(CooldownValue));
+			double SafewordCooldown = 0.0;
+			if (Json->TryGetNumberField(TEXT("safewordCooldownSeconds"), SafewordCooldown))
+			{
+				Self->SafewordCooldownSeconds = FMath::Max(0, static_cast<int32>(SafewordCooldown));
+				Self->SafewordCooldownEndSeconds = FPlatformTime::Seconds() + Self->SafewordCooldownSeconds;
+			}
+			else if (Target.Equals(TEXT("normal"), ESearchCase::IgnoreCase))
+			{
+				Self->SafewordCooldownSeconds = 0;
+				Self->SafewordCooldownEndSeconds = 0.0;
+			}
 
 			Self->OnDifficultyChanged.Broadcast(Self->Difficulty);
 		});
@@ -2421,18 +2439,45 @@ void UMyBondageLifeAccountSubsystem::RequestSafeword()
 			if (!bOk)
 			{
 				FString Code;
+				FString ErrorMessage;
+				double RetrySeconds = 0.0;
 				if (Json.IsValid())
 				{
 					const TSharedPtr<FJsonObject>* ErrorObject = nullptr;
 					if (Json->TryGetObjectField(TEXT("error"), ErrorObject) && ErrorObject)
 					{
 						(*ErrorObject)->TryGetStringField(TEXT("code"), Code);
+						(*ErrorObject)->TryGetStringField(TEXT("message"), ErrorMessage);
+						(*ErrorObject)->TryGetNumberField(TEXT("retryAfterSeconds"), RetrySeconds);
 					}
 				}
-				Self->OnSystemChatMessage.Broadcast(Code == TEXT("SAFEWORD_DISABLED")
-					? FString(TEXT("极限难度下无法使用安全词"))
-					: FString::Printf(TEXT("安全词使用失败 (%d)"), StatusCode));
+
+				if (Code == TEXT("SAFEWORD_COOLDOWN"))
+				{
+					if (RetrySeconds > 0.0)
+					{
+						Self->SafewordCooldownSeconds = static_cast<int32>(RetrySeconds);
+						Self->SafewordCooldownEndSeconds = FPlatformTime::Seconds() + Self->SafewordCooldownSeconds;
+					}
+					Self->OnSystemChatMessage.Broadcast(ErrorMessage.IsEmpty()
+						? FString(TEXT("安全词冷却中"))
+						: ErrorMessage);
+				}
+				else
+				{
+					Self->OnSystemChatMessage.Broadcast(FString::Printf(TEXT("安全词使用失败 (%d)"), StatusCode));
+				}
 				return;
+			}
+
+			if (Json.IsValid())
+			{
+				double NewCooldown = 0.0;
+				if (Json->TryGetNumberField(TEXT("safewordCooldownSeconds"), NewCooldown))
+				{
+					Self->SafewordCooldownSeconds = FMath::Max(0, static_cast<int32>(NewCooldown));
+					Self->SafewordCooldownEndSeconds = FPlatformTime::Seconds() + Self->SafewordCooldownSeconds;
+				}
 			}
 
 			// 服务端已经清空拘束/家具并广播消息，这里刷新本地状态。
@@ -4082,4 +4127,14 @@ void UMyBondageLifeAccountSubsystem::ApplyKneelEvent(const FString& TargetAccoun
 	}
 	UserProfileFetchSeconds.Remove(TargetAccount);
 	OnControlStateChanged.Broadcast();
+}
+
+
+int32 UMyBondageLifeAccountSubsystem::GetSafewordCooldownRemaining() const
+{
+	if (SafewordCooldownEndSeconds <= 0.0)
+	{
+		return 0;
+	}
+	return FMath::Max(0, FMath::CeilToInt(SafewordCooldownEndSeconds - FPlatformTime::Seconds()));
 }

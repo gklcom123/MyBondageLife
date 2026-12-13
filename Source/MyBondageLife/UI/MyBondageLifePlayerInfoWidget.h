@@ -76,6 +76,10 @@ public:
 	void RefreshContents();
 
 	void RefreshDifficultyRow();
+	void RefreshSafewordValue();
+	virtual void NativeDestruct() override;
+	TObjectPtr<UTextBlock> SafewordValue;
+	FTimerHandle SafewordRefreshTimer;
 
 	UFUNCTION()
 	void HandleDifficultyNormalClicked();

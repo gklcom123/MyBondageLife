@@ -385,6 +385,15 @@ void UMyBondageLifePlayerInfoWidget::NativeConstruct()
 	{
 		RefreshContents();
 	}
+
+	// 安全词冷却：每秒刷新 W_Safeword_Value。
+	SafewordValue = Cast<UTextBlock>(WidgetTree ? WidgetTree->FindWidget(TEXT("W_Safeword_Value")) : nullptr);
+	RefreshSafewordValue();
+	if (UWorld* InfoWorld = GetWorld())
+	{
+		InfoWorld->GetTimerManager().SetTimer(SafewordRefreshTimer, this,
+			&UMyBondageLifePlayerInfoWidget::RefreshSafewordValue, 1.0f, true);
+	}
 }
 
 void UMyBondageLifePlayerInfoWidget::ShowCharacterInfo(const AMyBondageLifeCharacter* Character)
@@ -452,6 +461,7 @@ void UMyBondageLifePlayerInfoWidget::ShowCharacterInfo(const AMyBondageLifeChara
 void UMyBondageLifePlayerInfoWidget::RefreshContents()
 {
 	RefreshDifficultyRow();
+	RefreshSafewordValue();
 	const AMyBondageLifeCharacter* Character = DisplayedCharacter.Get();
 
 	const FString CharacterName = (Character && !Character->GetCharacterName().IsEmpty())
@@ -1318,6 +1328,7 @@ void UMyBondageLifePlayerInfoWidget::HandleDifficultyExtremeClicked()
 void UMyBondageLifePlayerInfoWidget::HandleDifficultyChanged(const FString& Difficulty)
 {
 	RefreshDifficultyRow();
+	RefreshSafewordValue();
 }
 
 void UMyBondageLifeDifficultyConfirmProxy::HandleConfirm()
@@ -1361,7 +1372,7 @@ void UMyBondageLifePlayerInfoWidget::ShowDifficultyConfirm(const FString& Target
 	const FString Lines = TargetDifficulty.Equals(TEXT("extreme"), ESearchCase::IgnoreCase)
 		? FString(TEXT("\u786E\u8BA4\u8981\u53D8\u66F4\u96BE\u5EA6\u4E3A[\u6781\u9650]\u5417\uFF1F\n"
 			"\u6781\u9650\u96BE\u5EA6\u89C4\u5219\u5982\u4E0B\uFF1A\n"
-			"1.\u65E0\u6CD5\u4F7F\u7528\u5B89\u5168\u8BCD/safeword\n"
+			"1.\u5B89\u5168\u8BCD\u4F7F\u7528\u5C06\u62E5\u67095\u5929\u51B7\u5374\n"
 			"2.\u4ED6\u4EBA\u5BF9\u4F60\u4F7F\u7528\u7684\u8BA1\u65F6\u9501\u53EF\u4EE5\u8BBE\u7F6E\u4E3A\u65E0\u4E0A\u9650\n\n"
 			"\u5207\u6362\u4E3A\u6781\u9650\u96BE\u5EA6\u540E\uFF0C\u81F3\u5C11\u9700\u89817\u5929\u624D\u80FD\u53D8\u66F4\u4E3A\u666E\u901A\u96BE\u5EA6"))
 		: FString(TEXT("\u786E\u8BA4\u8981\u53D8\u66F4\u96BE\u5EA6\u4E3A[\u666E\u901A]\u5417\uFF1F"));
@@ -1619,5 +1630,60 @@ void UMyBondageLifePlayerInfoWidget::BuildInteractionHintWidgets(UCanvasPanel* C
 		Row->AddChildToHorizontalBox(MakePart(Line == 0 ? TEXT("[F]") : TEXT("[G]"), White, false));
 		Row->AddChildToHorizontalBox(MakePart(TEXT("---"), Green, true));
 		Row->AddChildToHorizontalBox(MakePart(Line == 0 ? TEXT("的个人信息") : TEXT("的拘束信息"), White, false));
+	}
+}
+
+
+void UMyBondageLifePlayerInfoWidget::NativeDestruct()
+{
+	if (UWorld* InfoWorld = GetWorld())
+	{
+		InfoWorld->GetTimerManager().ClearTimer(SafewordRefreshTimer);
+	}
+	Super::NativeDestruct();
+}
+
+void UMyBondageLifePlayerInfoWidget::RefreshSafewordValue()
+{
+	if (!SafewordValue && WidgetTree)
+	{
+		SafewordValue = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("W_Safeword_Value")));
+	}
+	if (!SafewordValue)
+	{
+		return;
+	}
+
+	const UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	if (!Account)
+	{
+		SafewordValue->SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
+
+	const bool bSelf = TargetAccountName.IsEmpty()
+		|| TargetAccountName.Equals(Account->GetAccountName(), ESearchCase::IgnoreCase);
+	if (!bSelf)
+	{
+		SafewordValue->SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
+	SafewordValue->SetVisibility(ESlateVisibility::Visible);
+
+	const int32 Remaining = Account->GetSafewordCooldownRemaining();
+	if (Remaining <= 0)
+	{
+		SafewordValue->SetText(FText::FromString(TEXT("可以使用")));
+		SafewordValue->SetColorAndOpacity(FSlateColor(FLinearColor(0.1f, 0.85f, 0.2f, 1.0f)));
+	}
+	else
+	{
+		const int32 Hours = Remaining / 3600;
+		const int32 Minutes = (Remaining % 3600) / 60;
+		const int32 Seconds = Remaining % 60;
+		SafewordValue->SetText(FText::FromString(FString::Printf(
+			TEXT("冷却中 %02d:%02d:%02d"), Hours, Minutes, Seconds)));
+		SafewordValue->SetColorAndOpacity(FSlateColor(FLinearColor(0.9f, 0.15f, 0.15f, 1.0f)));
 	}
 }
