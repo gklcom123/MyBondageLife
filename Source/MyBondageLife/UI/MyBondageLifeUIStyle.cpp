@@ -59,50 +59,6 @@ namespace MyBondageLifeUI
 	}
 
 
-	/** UI 字体 + Noto Emoji 回退，保证聊天里的 emoji 有字形。 */
-	UFont* LoadEmojiCompositeFont()
-	{
-		static UFont* CachedComposite = nullptr;
-		if (IsValid(CachedComposite))
-		{
-			return CachedComposite;
-		}
-
-		UFont* UIFont = LoadUIFont();
-
-		// Windows 自带 emoji 字体，避免额外资源；缺失时回退到项目内的 NotoEmoji。
-		FString EmojiFontPath = TEXT("C:/Windows/Fonts/seguiemj.ttf");
-		if (!FPaths::FileExists(EmojiFontPath))
-		{
-			EmojiFontPath = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Font/NotoEmoji-Regular.ttf"));
-		}
-
-		UFont* Composite = NewObject<UFont>(GetTransientPackage());
-		Composite->FontCacheType = EFontCacheType::Runtime;
-		if (UIFont)
-		{
-			Composite->CompositeFont.DefaultTypeface = UIFont->CompositeFont.DefaultTypeface;
-		}
-
-		FTypeface FallbackTypeface;
-		FTypefaceEntry EmojiEntry;
-		EmojiEntry.Name = TEXT("Emoji");
-		EmojiEntry.Font = FFontData(EmojiFontPath, EFontHinting::Default, EFontLoadingPolicy::Inline);
-		FallbackTypeface.Fonts.Add(EmojiEntry);
-		Composite->CompositeFont.FallbackTypeface.Typeface = FallbackTypeface;
-
-		Composite->AddToRoot();
-		CachedComposite = Composite;
-		return Composite;
-	}
-	FSlateFontInfo FontWithEmoji(int32 Size)
-	{
-		if (UFont* CompositeFontObject = LoadEmojiCompositeFont())
-		{
-			return FSlateFontInfo(CompositeFontObject, Size);
-		}
-		return Font(Size);
-	}
 	FSlateFontInfo Font(int32 Size)
 	{
 		if (UFont* UIFont = LoadUIFont())
@@ -114,6 +70,12 @@ namespace MyBondageLifeUI
 		Info.Size = Size;
 		Info.FontObject = MyBondageLifeUI::LoadUIFont();
 		return Info;
+	}
+
+	FSlateFontInfo FontWithEmoji(int32 Size)
+	{
+		// 目前与 UI 字体相同；字体补上 emoji 字形后自动显示。
+		return Font(Size);
 	}
 
 	void ApplyFonts(UWidget* Root)
