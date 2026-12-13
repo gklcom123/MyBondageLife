@@ -477,7 +477,7 @@ void UMyBondageLifeSessionSubsystem::StartClientWatchdog()
 				}
 
 				const UNetDriver* ReconnectDriver = GetWorld() ? GetWorld()->GetNetDriver() : nullptr;
-				const bool bReconnected = ReconnectElapsed >= 1.0f && ReconnectDriver != nullptr && ReconnectDriver->ServerConnection != nullptr
+				const bool bReconnected = bReconnectTravelIssued && ReconnectElapsed >= 1.0f && ReconnectDriver != nullptr && ReconnectDriver->ServerConnection != nullptr
 					&& ReconnectDriver->ServerConnection->GetConnectionState() == USOCK_Open;
 				if (bReconnected)
 				{
@@ -596,7 +596,7 @@ void UMyBondageLifeSessionSubsystem::HandleNetworkFailure(UWorld* World, UNetDri
 		return;
 	}
 
-	UE_LOG(LogMyBondageLife, Warning, TEXT("Session: network failure (%d) '%s' - leaving the room."),
+	UE_LOG(LogMyBondageLife, Warning, TEXT("Session: network failure (%d) '%s' - handling connection loss."),
 		static_cast<int32>(FailureType), *ErrorString);
 
 	if (bClientEverConnected && !ReconnectAddress.IsEmpty())
@@ -617,6 +617,7 @@ void UMyBondageLifeSessionSubsystem::BeginReconnect()
 		return;
 	}
 	bReconnecting = true;
+	bReconnectTravelIssued = false;
 	bLeavePending = false;
 	ReconnectElapsed = 0.0f;
 	ReconnectAttemptTimer = 0.0f;
@@ -649,8 +650,10 @@ void UMyBondageLifeSessionSubsystem::AttemptReconnect()
 	}
 	if (APlayerController* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr)
 	{
+		bReconnectTravelIssued = true;
 		UpdateReconnectOverlay(FString::Printf(TEXT("正在重连（剩余 %d 秒）…"),
 			FMath::Max(0, FMath::CeilToInt(ReconnectWindowSeconds - ReconnectElapsed))));
+		UE_LOG(LogMyBondageLife, Warning, TEXT("Session: reconnect attempt at %.1f s."), ReconnectElapsed);
 		PC->ClientTravel(ReconnectAddress, ETravelType::TRAVEL_Absolute);
 	}
 }
@@ -658,6 +661,7 @@ void UMyBondageLifeSessionSubsystem::AttemptReconnect()
 void UMyBondageLifeSessionSubsystem::EndReconnect(bool bSuccess)
 {
 	bReconnecting = false;
+	bReconnectTravelIssued = false;
 	ReconnectElapsed = 0.0f;
 	ReconnectAttemptTimer = 0.0f;
 	ReconnectShownSeconds = -1;

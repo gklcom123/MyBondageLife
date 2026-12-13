@@ -136,6 +136,7 @@ private:
 
 	/** 掉线后 30 秒内自动尝试回到同一个房主。 */
 	bool bReconnecting = false;
+	bool bReconnectTravelIssued = false;
 	FString ReconnectAddress;
 	float ReconnectElapsed = 0.0f;
 	float ReconnectAttemptTimer = 0.0f;
