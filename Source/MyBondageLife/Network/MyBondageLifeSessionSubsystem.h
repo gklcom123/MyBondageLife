@@ -131,6 +131,18 @@ private:
 	/** Set by HandleNetworkFailure; the watchdog performs the actual leave. */
 	bool bLeavePending = false;
 
+	/** 掉线后 30 秒内自动尝试回到同一个房主。 */
+	bool bReconnecting = false;
+	FString ReconnectAddress;
+	float ReconnectElapsed = 0.0f;
+	float ReconnectAttemptTimer = 0.0f;
+	void BeginReconnect();
+	void AttemptReconnect();
+	void EndReconnect(bool bSuccess);
+
+	static constexpr float ReconnectWindowSeconds = 30.0f;
+	static constexpr float ReconnectAttemptSeconds = 3.0f;
+
 	FTSTicker::FDelegateHandle ClientWatchdogHandle;
 	bool bClientEverConnected = false;
 	float ClientDisconnectSeconds = 0.0f;

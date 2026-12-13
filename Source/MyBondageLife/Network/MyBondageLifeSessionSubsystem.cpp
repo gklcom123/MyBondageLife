@@ -7,6 +7,7 @@
 #include "Engine/Engine.h"
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
+#include "Engine/NetConnection.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
 #include "IPAddress.h"
@@ -160,6 +161,7 @@ bool UMyBondageLifeSessionSubsystem::JoinRoom(const FMyBondageLifeRoomInfo& Room
 	}
 	HostIp = Room.HostAddress;
 	GamePort = Room.Port;
+	ReconnectAddress = Room.GetEndpoint();
 
 	// Watch the connection: a host that dies without a goodbye leaves us stranded.
 	StartClientWatchdog();
@@ -307,6 +309,7 @@ bool UMyBondageLifeSessionSubsystem::JoinServerRoom(const FMyBondageLifeServerRo
 		UE_LOG(LogMyBondageLife, Log, TEXT("LAN join: hostAccount=[%s]"), *Room.HostAccount);
 	}
 	HostIp = Room.HostPuid;
+	ReconnectAddress = Room.GetEOSAddress();
 	MaxPlayers = Room.MaxPlayers > 0 ? Room.MaxPlayers : DefaultMaxPlayers;
 	bInSession = true;
 	bHosting = false;
@@ -374,6 +377,8 @@ void UMyBondageLifeSessionSubsystem::LeaveRoom()
 	}
 
 	StopClientWatchdog();
+	bReconnecting = false;
+	ReconnectAddress.Reset();
 
 	bInSession = false;
 	bHosting = false;
@@ -439,6 +444,34 @@ void UMyBondageLifeSessionSubsystem::StartClientWatchdog()
 				return true;
 			}
 
+			if (bReconnecting)
+			{
+				const UNetDriver* ReconnectDriver = GetWorld() ? GetWorld()->GetNetDriver() : nullptr;
+				const bool bReconnected = ReconnectElapsed >= 1.0f && ReconnectDriver != nullptr && ReconnectDriver->ServerConnection != nullptr
+					&& ReconnectDriver->ServerConnection->GetConnectionState() == USOCK_Open;
+				if (bReconnected)
+				{
+					EndReconnect(true);
+					return true;
+				}
+
+				ReconnectElapsed += DeltaTime;
+				ReconnectAttemptTimer += DeltaTime;
+				if (ReconnectElapsed >= ReconnectWindowSeconds)
+				{
+					UE_LOG(LogMyBondageLife, Warning, TEXT("Session: reconnect timed out after %.0f s, leaving the room."), ReconnectWindowSeconds);
+					EndReconnect(false);
+					LeaveRoom();
+					return true;
+				}
+				if (ReconnectAttemptTimer >= ReconnectAttemptSeconds)
+				{
+					ReconnectAttemptTimer = 0.0f;
+					AttemptReconnect();
+				}
+				return true;
+			}
+
 			// A pending engine notification wins immediately.
 			if (bLeavePending)
 			{
@@ -472,10 +505,17 @@ void UMyBondageLifeSessionSubsystem::StartClientWatchdog()
 				ClientDisconnectSeconds += DeltaTime;
 				if (ClientDisconnectSeconds >= 1.5f)
 				{
-					UE_LOG(LogMyBondageLife, Log, TEXT("Session: lost the host connection, leaving the room."));
 					ClientDisconnectSeconds = 0.0f;
-					bClientEverConnected = false;
-					LeaveRoom();
+					if (!ReconnectAddress.IsEmpty())
+					{
+						BeginReconnect();
+					}
+					else
+					{
+						UE_LOG(LogMyBondageLife, Log, TEXT("Session: lost the host connection, leaving the room."));
+						bClientEverConnected = false;
+						LeaveRoom();
+					}
 				}
 			}
 
@@ -529,7 +569,65 @@ void UMyBondageLifeSessionSubsystem::HandleNetworkFailure(UWorld* World, UNetDri
 	UE_LOG(LogMyBondageLife, Warning, TEXT("Session: network failure (%d) '%s' - leaving the room."),
 		static_cast<int32>(FailureType), *ErrorString);
 
+	if (bClientEverConnected && !ReconnectAddress.IsEmpty())
+	{
+		BeginReconnect();
+		return;
+	}
+
 	// Leaving from inside the engine's failure handling is unsafe; the watchdog does
 	// it on the next tick.
 	bLeavePending = true;
+}
+
+void UMyBondageLifeSessionSubsystem::BeginReconnect()
+{
+	if (bReconnecting || ReconnectAddress.IsEmpty())
+	{
+		return;
+	}
+	bReconnecting = true;
+	bLeavePending = false;
+	ReconnectElapsed = 0.0f;
+	ReconnectAttemptTimer = 0.0f;
+
+	UE_LOG(LogMyBondageLife, Warning, TEXT("Session: connection lost, reconnecting to '%s' for %.0f s."),
+		*ReconnectAddress, ReconnectWindowSeconds);
+
+	if (APlayerController* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr)
+	{
+		PC->ClientMessage(TEXT("连接中断，正在重连…"));
+	}
+}
+
+void UMyBondageLifeSessionSubsystem::AttemptReconnect()
+{
+	if (!bReconnecting || ReconnectAddress.IsEmpty())
+	{
+		return;
+	}
+	if (APlayerController* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr)
+	{
+		PC->ClientMessage(FString::Printf(TEXT("正在重连（剩余 %d 秒）…"),
+			FMath::Max(0, FMath::CeilToInt(ReconnectWindowSeconds - ReconnectElapsed))));
+		PC->ClientTravel(ReconnectAddress, ETravelType::TRAVEL_Absolute);
+	}
+}
+
+void UMyBondageLifeSessionSubsystem::EndReconnect(bool bSuccess)
+{
+	bReconnecting = false;
+	ReconnectElapsed = 0.0f;
+	ReconnectAttemptTimer = 0.0f;
+
+	if (bSuccess)
+	{
+		bClientEverConnected = true;
+		bLeavePending = false;
+		UE_LOG(LogMyBondageLife, Log, TEXT("Session: reconnected to the room."));
+		if (APlayerController* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr)
+		{
+			PC->ClientMessage(TEXT("已重新连接"));
+		}
+	}
 }
