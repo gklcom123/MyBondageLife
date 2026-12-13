@@ -78,6 +78,12 @@ protected:
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
 	void BuildLayout();
+	void BuildEmojiPanel();
+public:
+	void InsertEmoji(const FString& Emoji);
+protected:
+	void ToggleEmojiPanel();
+	UFUNCTION() void HandleEmojiButtonClicked();
 
 	/** Enter inside the box: submit and leave text mode. */
 	UFUNCTION()
@@ -98,8 +104,33 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UEditableTextBox> ChatInput;
 
+	UPROPERTY(Transient)
+	TObjectPtr<class UVerticalBox> ChatColumn;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UBorder> EmojiPanel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UButton> EmojiButton;
+
 	bool bTextInputActive = false;
 
 	/** Oldest lines are dropped past this count. */
 	static constexpr int32 MaxChatLines = 200;
+};
+
+
+UCLASS()
+class MYBONDAGELIFE_API UMyBondageLifeEmojiProxy : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	TObjectPtr<UMyBondageLifeChatWidget> Owner;
+
+	FString Emoji;
+
+	UFUNCTION()
+	void HandleClicked();
 };

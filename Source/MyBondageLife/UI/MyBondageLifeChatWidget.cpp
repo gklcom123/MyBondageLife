@@ -7,6 +7,9 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
+#include "Components/Button.h"
+#include "Components/WrapBox.h"
+#include "Components/WrapBoxSlot.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/EditableTextBox.h"
@@ -77,6 +80,7 @@ void UMyBondageLifeChatWidget::BuildLayout()
 	}
 
 	UVerticalBox* Column = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("ChatColumn"));
+	ChatColumn = Column;
 	Column->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	PanelSize->AddChild(Column);
 
@@ -103,12 +107,22 @@ void UMyBondageLifeChatWidget::BuildLayout()
 	ChatLog->SetScrollBarVisibility(ESlateVisibility::Visible);
 	LogBackground->AddChild(ChatLog);
 
+	// --- emoji picker -----------------------------------------------------
+	BuildEmojiPanel();
+
 	// --- input line -------------------------------------------------------
+	UHorizontalBox* InputRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("ChatInputRow"));
+	InputRow->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	if (UVerticalBoxSlot* InputRowSlot = Column->AddChildToVerticalBox(InputRow))
+	{
+		InputRowSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+	}
+
 	USizeBox* InputSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("ChatInputSize"));
-	InputSize->SetWidthOverride(ChatPanelWidth);
+	InputSize->SetWidthOverride(ChatPanelWidth - 52.0f);
 	InputSize->SetHeightOverride(ChatInputHeight);
 	InputSize->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-	if (UVerticalBoxSlot* InputSlot = Column->AddChildToVerticalBox(InputSize))
+	if (UHorizontalBoxSlot* InputSlot = InputRow->AddChildToHorizontalBox(InputSize))
 	{
 		InputSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
 	}
@@ -118,7 +132,7 @@ void UMyBondageLifeChatWidget::BuildLayout()
 	// 输入框字体（EditableTextBox 用 WidgetStyle.TextStyle，不走 TextBlock 的 Font）。
 	{
 		FEditableTextBoxStyle InputStyle = ChatInput->WidgetStyle;
-		InputStyle.SetFont(FSlateFontInfo(MyBondageLifeUI::LoadUIFont(), 18));
+		InputStyle.SetFont(MyBondageLifeUI::FontWithEmoji(18));
 		ChatInput->SetWidgetStyle(InputStyle);
 	}
 	ChatInput->SetHintText(FText::FromString(TEXT("\u6309 Enter \u8F93\u5165\u804A\u5929")));
@@ -127,6 +141,23 @@ void UMyBondageLifeChatWidget::BuildLayout()
 	ChatInput->SetVisibility(ESlateVisibility::Visible);
 	ChatInput->OnTextCommitted.AddDynamic(this, &UMyBondageLifeChatWidget::HandleTextCommitted);
 	InputSize->AddChild(ChatInput);
+
+	// 😀 按钮：显示/隐藏表情面板。
+	USizeBox* EmojiButtonSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("ChatEmojiButtonSize"));
+	EmojiButtonSize->SetWidthOverride(48.0f);
+	EmojiButtonSize->SetHeightOverride(ChatInputHeight);
+	if (UHorizontalBoxSlot* EmojiSlot = InputRow->AddChildToHorizontalBox(EmojiButtonSize))
+	{
+		EmojiSlot->SetPadding(FMargin(4.0f, 0.0f, 0.0f, 0.0f));
+	}
+	EmojiButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("ChatEmojiButton"));
+	EmojiButton->OnClicked.AddDynamic(this, &UMyBondageLifeChatWidget::HandleEmojiButtonClicked);
+	UTextBlock* EmojiButtonText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+	EmojiButtonText->SetText(FText::FromString(TEXT("😀")));
+	EmojiButtonText->SetJustification(ETextJustify::Center);
+	EmojiButtonText->SetFont(MyBondageLifeUI::FontWithEmoji(22));
+	EmojiButton->AddChild(EmojiButtonText);
+	EmojiButtonSize->AddChild(EmojiButton);
 }
 
 void UMyBondageLifeChatWidget::AppendLogLine(const FString& LineText, const FLinearColor& LineColor)
@@ -151,7 +182,7 @@ void UMyBondageLifeChatWidget::AppendLogLine(const FString& LineText, const FLin
 	{
 		FSlateFontInfo LineFont = Line->GetFont();
 		LineFont.Size = 16;
-		LineFont.FontObject = MyBondageLifeUI::LoadUIFont();
+		LineFont = MyBondageLifeUI::FontWithEmoji(16);
 		Line->SetFont(LineFont);
 	}
 
@@ -311,4 +342,98 @@ void UMyBondageLifeChatWidget::AddChatMessageWithPrefix(const FString& Prefix, c
 	}
 
 	ChatLog->ScrollToEnd();
+}
+
+
+void UMyBondageLifeChatWidget::BuildEmojiPanel()
+{
+	if (!WidgetTree)
+	{
+		return;
+	}
+
+	EmojiPanel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ChatEmojiPanel"));
+	EmojiPanel->SetBrushColor(FLinearColor(0.02f, 0.03f, 0.05f, 0.95f));
+	EmojiPanel->SetPadding(FMargin(8.0f, 6.0f));
+	EmojiPanel->SetVisibility(ESlateVisibility::Collapsed);
+	if (UCanvasPanelSlot* PanelSlot = RootCanvas->AddChildToCanvas(EmojiPanel))
+	{
+		PanelSlot->SetAnchors(FAnchors(0.0f, 1.0f, 0.0f, 1.0f));
+		PanelSlot->SetAlignment(FVector2D(0.0f, 1.0f));
+		PanelSlot->SetPosition(FVector2D(ChatMargin, -(ChatMargin + ChatInputHeight + 6.0f)));
+		PanelSlot->SetZOrder(20);
+	}
+
+	UWrapBox* Grid = WidgetTree->ConstructWidget<UWrapBox>(UWrapBox::StaticClass(), TEXT("ChatEmojiGrid"));
+	Grid->SetInnerSlotPadding(FVector2D(2.0f, 2.0f));
+	EmojiPanel->AddChild(Grid);
+
+	static const TCHAR* Emojis[] = {
+		TEXT("😀"), TEXT("😄"), TEXT("😁"), TEXT("😆"), TEXT("😅"), TEXT("😂"), TEXT("🤣"), TEXT("😊"),
+		TEXT("😇"), TEXT("🙂"), TEXT("🙃"), TEXT("😉"), TEXT("😍"), TEXT("🥰"), TEXT("😘"), TEXT("😋"),
+		TEXT("😜"), TEXT("🤪"), TEXT("😝"), TEXT("🤗"), TEXT("🤔"), TEXT("🤨"), TEXT("😐"), TEXT("😑"),
+		TEXT("😶"), TEXT("😏"), TEXT("😒"), TEXT("🙄"), TEXT("😬"), TEXT("😮"), TEXT("😲"), TEXT("🥺"),
+		TEXT("😢"), TEXT("😭"), TEXT("😤"), TEXT("😡"), TEXT("🤬"), TEXT("😈"), TEXT("💀"), TEXT("💋"),
+		TEXT("❤️"), TEXT("💔"), TEXT("🔥"), TEXT("✨"), TEXT("🎵"), TEXT("👑"), TEXT("⛓️"), TEXT("🔒")
+	};
+
+	for (const TCHAR* Emoji : Emojis)
+	{
+		UMyBondageLifeEmojiProxy* Proxy = NewObject<UMyBondageLifeEmojiProxy>(this);
+		Proxy->Owner = this;
+		Proxy->Emoji = Emoji;
+
+		USizeBox* ButtonSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+		ButtonSize->SetWidthOverride(44.0f);
+		ButtonSize->SetHeightOverride(40.0f);
+
+		UButton* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
+		Button->OnClicked.AddDynamic(Proxy, &UMyBondageLifeEmojiProxy::HandleClicked);
+		UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+		Label->SetText(FText::FromString(Emoji));
+		Label->SetJustification(ETextJustify::Center);
+		Label->SetFont(MyBondageLifeUI::FontWithEmoji(22));
+		Button->AddChild(Label);
+		ButtonSize->AddChild(Button);
+
+		if (UWrapBoxSlot* GridSlot = Grid->AddChildToWrapBox(ButtonSize))
+		{
+			GridSlot->SetPadding(FMargin(0.0f));
+		}
+	}
+}
+
+void UMyBondageLifeChatWidget::ToggleEmojiPanel()
+{
+	if (EmojiPanel)
+	{
+		EmojiPanel->SetVisibility(EmojiPanel->GetVisibility() == ESlateVisibility::Collapsed
+			? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+}
+
+void UMyBondageLifeChatWidget::HandleEmojiButtonClicked()
+{
+	ToggleEmojiPanel();
+}
+
+void UMyBondageLifeChatWidget::InsertEmoji(const FString& Emoji)
+{
+	if (!ChatInput)
+	{
+		return;
+	}
+	ChatInput->SetText(FText::FromString(GetCurrentText() + Emoji));
+	if (bTextInputActive)
+	{
+		ChatInput->SetKeyboardFocus();
+	}
+}
+
+void UMyBondageLifeEmojiProxy::HandleClicked()
+{
+	if (Owner)
+	{
+		Owner->InsertEmoji(Emoji);
+	}
 }

@@ -28,6 +28,9 @@ namespace MyBondageLifeUI
 	/** 生成带统一字体的 FSlateFontInfo（找不到字体时返回空字体）。 */
 	FSlateFontInfo Font(int32 Size);
 
+	/** 与 Font 相同，但带 Noto Emoji 回退，用于聊天。 */
+	FSlateFontInfo FontWithEmoji(int32 Size);
+
 	/** 递归把控件树里所有 TextBlock 换成统一字体。 */
 	void ApplyFonts(UWidget* Root);
 }

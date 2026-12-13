@@ -6,6 +6,8 @@
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "MyBondageLife.h"
+#include "Engine/FontFace.h"
+#include "Fonts/CompositeFont.h"
 
 namespace MyBondageLifeUI
 {
@@ -56,6 +58,49 @@ namespace MyBondageLifeUI
 		return Font;
 	}
 
+
+	/** UI 字体 + Noto Emoji 回退，保证聊天里的 emoji 有字形。 */
+	UFont* LoadEmojiCompositeFont()
+	{
+		static UFont* CachedComposite = nullptr;
+		if (IsValid(CachedComposite))
+		{
+			return CachedComposite;
+		}
+
+		UFont* UIFont = LoadUIFont();
+
+		UFontFace* EmojiFace = NewObject<UFontFace>(GetTransientPackage());
+		EmojiFace->SourceFilename = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Font/NotoEmoji-Regular.ttf"));
+		EmojiFace->LoadingPolicy = EFontLoadingPolicy::Inline;
+		EmojiFace->AddToRoot();
+
+		UFont* Composite = NewObject<UFont>(GetTransientPackage());
+		Composite->FontCacheType = EFontCacheType::Runtime;
+		if (UIFont)
+		{
+			Composite->CompositeFont.DefaultTypeface = UIFont->CompositeFont.DefaultTypeface;
+		}
+
+		FTypeface FallbackTypeface;
+		FTypefaceEntry EmojiEntry;
+		EmojiEntry.Name = TEXT("Emoji");
+		EmojiEntry.Font = FFontData(EmojiFace);
+		FallbackTypeface.Fonts.Add(EmojiEntry);
+		Composite->CompositeFont.FallbackTypeface.Typeface = FallbackTypeface;
+
+		Composite->AddToRoot();
+		CachedComposite = Composite;
+		return Composite;
+	}
+	FSlateFontInfo FontWithEmoji(int32 Size)
+	{
+		if (UFont* CompositeFontObject = LoadEmojiCompositeFont())
+		{
+			return FSlateFontInfo(CompositeFontObject, Size);
+		}
+		return Font(Size);
+	}
 	FSlateFontInfo Font(int32 Size)
 	{
 		if (UFont* UIFont = LoadUIFont())
