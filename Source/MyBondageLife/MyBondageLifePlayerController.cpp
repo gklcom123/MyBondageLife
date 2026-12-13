@@ -5838,6 +5838,13 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 			FurnitureCameraBaseTransform = FurnitureCameraActor->GetActorTransform();
 			FurnitureCameraPanOffset = FVector::ZeroVector;
 			FurnitureCameraLookOffset = FRotator::ZeroRotator;
+			if (ACameraActor* FurnitureCam = Cast<ACameraActor>(FurnitureCameraActor))
+			{
+				if (UCameraComponent* CameraComp = FurnitureCam->GetCameraComponent())
+				{
+					FurnitureCameraBaseFOV = CameraComp->FieldOfView;
+				}
+			}
 		}
 		if (FurnitureCameraActor)
 		{
@@ -7739,4 +7746,24 @@ void AMyBondageLifePlayerController::ApplyFurnitureCameraLook(const FVector2D& A
 		FMath::Clamp(BaseRotation.Pitch + Offset.Pitch, -89.0f, 89.0f),
 		BaseRotation.Yaw + Offset.Yaw,
 		0.0f));
+}
+
+void AMyBondageLifePlayerController::ApplyFurnitureCameraZoom(float DeltaFOV)
+{
+	if (!bInFurniture)
+	{
+		return;
+	}
+	ACameraActor* FurnitureCam = Cast<ACameraActor>(FurnitureCameraActor);
+	if (!FurnitureCam)
+	{
+		return;
+	}
+	UCameraComponent* CameraComp = FurnitureCam->GetCameraComponent();
+	if (!CameraComp)
+	{
+		return;
+	}
+	const float NewFOV = FMath::Clamp(CameraComp->FieldOfView + DeltaFOV, 30.0f, FurnitureCameraBaseFOV);
+	CameraComp->SetFieldOfView(NewFOV);
 }

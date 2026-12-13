@@ -373,6 +373,14 @@ void AMyBondageLifeCharacter::BeginPlay()
 
 void AMyBondageLifeCharacter::ZoomIn()
 {
+	if (AMyBondageLifePlayerController* PC = Cast<AMyBondageLifePlayerController>(GetController()))
+	{
+		if (PC->IsInFurnitureInteraction())
+		{
+			PC->ApplyFurnitureCameraZoom(-5.0f);
+			return;
+		}
+	}
 	if (DefaultArmLength <= 0.0f || !GetCameraBoom())
 	{
 		return;
@@ -384,6 +392,14 @@ void AMyBondageLifeCharacter::ZoomIn()
 
 void AMyBondageLifeCharacter::ZoomOut()
 {
+	if (AMyBondageLifePlayerController* PC = Cast<AMyBondageLifePlayerController>(GetController()))
+	{
+		if (PC->IsInFurnitureInteraction())
+		{
+			PC->ApplyFurnitureCameraZoom(5.0f);
+			return;
+		}
+	}
 	if (DefaultArmLength <= 0.0f || !GetCameraBoom())
 	{
 		return;

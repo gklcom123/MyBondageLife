@@ -943,6 +943,7 @@ public:
 	bool IsInFurnitureInteraction() const { return bInFurniture; }
 	void ApplyFurnitureCameraPan(const FVector2D& Axis);
 	void ApplyFurnitureCameraLook(const FVector2D& Axis);
+	void ApplyFurnitureCameraZoom(float DeltaFOV);
 
 	void AlignFurnitureFacingTick();
 	void StartFurnitureFacingTimer();
@@ -957,6 +958,7 @@ public:
 	FTransform FurnitureCameraBaseTransform;
 	FVector FurnitureCameraPanOffset = FVector::ZeroVector;
 	FRotator FurnitureCameraLookOffset = FRotator::ZeroRotator;
+	float FurnitureCameraBaseFOV = 90.0f;
 
 	FString PendingFurnitureKey;
 
