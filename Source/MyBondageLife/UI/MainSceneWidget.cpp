@@ -340,6 +340,10 @@ void UMainSceneWidget::BuildRoomBrowser()
 			SearchStyle.ForegroundColor = FSlateColor(FLinearColor(0.08f, 0.09f, 0.12f, 1.0f));
 			SearchStyle.FocusedForegroundColor = FSlateColor(FLinearColor(0.02f, 0.02f, 0.03f, 1.0f));
 			SearchStyle.ReadOnlyForegroundColor = FSlateColor(FLinearColor(0.15f, 0.16f, 0.20f, 1.0f));
+			FSlateFontInfo SearchFont = SearchStyle.TextStyle.Font;
+			SearchFont.Size = 20;
+			SearchFont.FontObject = MyBondageLifeUI::LoadUIFont();
+			SearchStyle.TextStyle.Font = SearchFont;
 			RoomSearchBox->SetWidgetStyle(SearchStyle);
 		}
 		RoomSearchBox->OnTextChanged.AddDynamic(this, &UMainSceneWidget::HandleRoomSearchChanged);
