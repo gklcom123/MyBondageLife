@@ -321,6 +321,22 @@ void UMainSceneWidget::BuildRoomBrowser()
 	RefreshButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandleRefreshClicked);
 	CloseButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandleCloseBrowserClicked);
 
+	// 搜索框：输入即筛选房间名。
+	{
+		USizeBox* SearchSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("RoomSearchSize"));
+		SearchSize->SetWidthOverride(RoomBrowserWidth);
+		SearchSize->SetHeightOverride(46.0f);
+		if (UVerticalBoxSlot* SearchSlot = Column->AddChildToVerticalBox(SearchSize))
+		{
+			SearchSlot->SetHorizontalAlignment(HAlign_Center);
+			SearchSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 10.0f));
+		}
+		RoomSearchBox = WidgetTree->ConstructWidget<UEditableTextBox>(UEditableTextBox::StaticClass(), TEXT("RoomSearchBox"));
+		RoomSearchBox->SetHintText(FText::FromString(TEXT("输入房间名进行搜索")));
+		RoomSearchBox->OnTextChanged.AddDynamic(this, &UMainSceneWidget::HandleRoomSearchChanged);
+		SearchSize->AddChild(RoomSearchBox);
+	}
+
 	// Room list
 	USizeBox* ListSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("RoomListSize"));
 	ListSize->SetWidthOverride(RoomBrowserWidth);
@@ -332,6 +348,67 @@ void UMainSceneWidget::BuildRoomBrowser()
 
 	RoomListBox = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("RoomListBox"));
 	ListSize->AddChild(RoomListBox);
+
+	// 分页：上一页 / X/Y / 下一页
+	{
+		UHorizontalBox* PageRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("RoomPageRow"));
+		if (UVerticalBoxSlot* PageSlot = Column->AddChildToVerticalBox(PageRow))
+		{
+			PageSlot->SetHorizontalAlignment(HAlign_Center);
+			PageSlot->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 0.0f));
+		}
+
+		auto MakePageButton = [this, PageRow](const FString& Label, UButton** OutButton)
+		{
+			USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+			Size->SetWidthOverride(100.0f);
+			Size->SetHeightOverride(38.0f);
+			if (UHorizontalBoxSlot* SizeSlot = PageRow->AddChildToHorizontalBox(Size))
+			{
+				SizeSlot->SetPadding(FMargin(8.0f, 0.0f));
+			}
+			UButton* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
+			UTextBlock* Text = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+			Text->SetText(FText::FromString(Label));
+			Text->SetJustification(ETextJustify::Center);
+			Text->SetColorAndOpacity(FSlateColor(FLinearColor(0.02f, 0.02f, 0.02f)));
+			{
+				FSlateFontInfo TextFont = Text->GetFont();
+				TextFont.Size = 16;
+				TextFont.FontObject = MyBondageLifeUI::LoadUIFont();
+				Text->SetFont(TextFont);
+			}
+			Button->AddChild(Text);
+			Size->AddChild(Button);
+			*OutButton = Button;
+		};
+
+		UButton* PrevPageButton = nullptr;
+		MakePageButton(TEXT("上一页"), &PrevPageButton);
+		RoomPrevPageButton = PrevPageButton;
+		RoomPrevPageButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandleRoomPrevPage);
+
+		RoomPageLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("RoomPageLabel"));
+		RoomPageLabel->SetText(FText::FromString(TEXT("1/1")));
+		RoomPageLabel->SetColorAndOpacity(FSlateColor(FLinearColor::White));
+		RoomPageLabel->SetJustification(ETextJustify::Center);
+		{
+			FSlateFontInfo PageFont = RoomPageLabel->GetFont();
+			PageFont.Size = 18;
+			PageFont.FontObject = MyBondageLifeUI::LoadUIFont();
+			RoomPageLabel->SetFont(PageFont);
+		}
+		if (UHorizontalBoxSlot* LabelSlot = PageRow->AddChildToHorizontalBox(RoomPageLabel))
+		{
+			LabelSlot->SetPadding(FMargin(16.0f, 0.0f));
+			LabelSlot->SetVerticalAlignment(VAlign_Center);
+		}
+
+		UButton* NextPageButton = nullptr;
+		MakePageButton(TEXT("下一页"), &NextPageButton);
+		RoomNextPageButton = NextPageButton;
+		RoomNextPageButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandleRoomNextPage);
+	}
 
 	// Empty state / hint
 	RoomListHint = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("RoomListHint"));
@@ -712,6 +789,16 @@ void UMainSceneWidget::RebuildRoomRows()
 		NewRooms = Rooms->GetRooms();
 	}
 
+	// 搜索：按房间名即时筛选。
+	if (!RoomFilterText.IsEmpty())
+	{
+		NewRooms = NewRooms.FilterByPredicate([this](const FMyBondageLifeServerRoom& Room)
+		{
+			return Room.RoomName.Contains(RoomFilterText, ESearchCase::IgnoreCase)
+				|| Room.ToDisplayString().Contains(RoomFilterText, ESearchCase::IgnoreCase);
+		});
+	}
+
 	// The list is polled twice per second. Rebuilding rows on every poll would
 	// destroy the button under the cursor between mouse down and mouse up, so the
 	// click could never complete. Only rebuild when the data actually changed.
@@ -732,6 +819,7 @@ void UMainSceneWidget::RebuildRoomRows()
 
 	if (bSameAsDisplayed)
 	{
+		RefreshRoomPageBar();
 		return;
 	}
 
@@ -739,12 +827,24 @@ void UMainSceneWidget::RebuildRoomRows()
 	RowActions.Reset();
 	DisplayedRooms = MoveTemp(NewRooms);
 
+	const int32 TotalPages = FMath::Max(1, FMath::DivideAndRoundUp(DisplayedRooms.Num(), RoomPageSize));
+	RoomPage = FMath::Clamp(RoomPage, 0, TotalPages - 1);
+
 	if (RoomListHint)
 	{
-		RoomListHint->SetVisibility(DisplayedRooms.Num() == 0 ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		const bool bEmpty = DisplayedRooms.Num() == 0;
+		RoomListHint->SetVisibility(bEmpty ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		if (bEmpty)
+		{
+			RoomListHint->SetText(FText::FromString(RoomFilterText.IsEmpty()
+				? FString(TEXT("暂无房间，点击「刷新」重试…"))
+				: FString(TEXT("没有找到匹配的房间"))));
+		}
 	}
 
-	for (int32 Index = 0; Index < DisplayedRooms.Num(); ++Index)
+	const int32 FirstIndex = RoomPage * RoomPageSize;
+	const int32 LastIndex = FMath::Min(FirstIndex + RoomPageSize, DisplayedRooms.Num());
+	for (int32 Index = FirstIndex; Index < LastIndex; ++Index)
 	{
 		const FMyBondageLifeServerRoom& Room = DisplayedRooms[Index];
 
@@ -769,11 +869,58 @@ void UMainSceneWidget::RebuildRoomRows()
 		}
 		RowButton->AddChild(RowLabel);
 
-		if (UScrollBoxSlot* RowSlot = Cast<UScrollBoxSlot>(RoomListBox->AddChild(RowButton)))
+		// 固定行高，保证每页 5 行的高度一致。
+		USizeBox* RowSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+		RowSize->SetHeightOverride(62.0f);
+		RowSize->AddChild(RowButton);
+		if (UScrollBoxSlot* RowSlot = Cast<UScrollBoxSlot>(RoomListBox->AddChild(RowSize)))
 		{
 			RowSlot->SetPadding(FMargin(0.0f, 4.0f));
 		}
 	}
+
+	RefreshRoomPageBar();
+}
+
+void UMainSceneWidget::RefreshRoomPageBar()
+{
+	const int32 TotalPages = FMath::Max(1, FMath::DivideAndRoundUp(DisplayedRooms.Num(), RoomPageSize));
+	RoomPage = FMath::Clamp(RoomPage, 0, TotalPages - 1);
+	if (RoomPageLabel)
+	{
+		RoomPageLabel->SetText(FText::FromString(FString::Printf(TEXT("%d/%d"), RoomPage + 1, TotalPages)));
+	}
+	if (RoomPrevPageButton)
+	{
+		RoomPrevPageButton->SetIsEnabled(RoomPage > 0);
+	}
+	if (RoomNextPageButton)
+	{
+		RoomNextPageButton->SetIsEnabled(RoomPage < TotalPages - 1);
+	}
+}
+
+void UMainSceneWidget::HandleRoomSearchChanged(const FText& Text)
+{
+	RoomFilterText = Text.ToString().TrimStartAndEnd();
+	RoomPage = 0;
+	DisplayedRooms.Reset();
+	RebuildRoomRows();
+}
+
+void UMainSceneWidget::HandleRoomPrevPage()
+{
+	if (RoomPage <= 0) { return; }
+	--RoomPage;
+	DisplayedRooms.Reset();
+	RebuildRoomRows();
+}
+
+void UMainSceneWidget::HandleRoomNextPage()
+{
+	++RoomPage;
+	DisplayedRooms.Reset();
+	RebuildRoomRows();
 }
 
 void UMainSceneWidget::JoinRoomByIndex(int32 RoomIndex)

@@ -192,6 +192,17 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> RoomListHint;
+	TObjectPtr<class UEditableTextBox> RoomSearchBox;
+	TObjectPtr<class UTextBlock> RoomPageLabel;
+	TObjectPtr<class UButton> RoomPrevPageButton;
+	TObjectPtr<class UButton> RoomNextPageButton;
+	FString RoomFilterText;
+	int32 RoomPage = 0;
+	static constexpr int32 RoomPageSize = 5;
+	void RefreshRoomPageBar();
+	UFUNCTION() void HandleRoomSearchChanged(const FText& Text);
+	UFUNCTION() void HandleRoomPrevPage();
+	UFUNCTION() void HandleRoomNextPage();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> RoomBrowserTitle;
