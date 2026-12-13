@@ -423,6 +423,10 @@ void UMyBondageLifeChatWidget::InsertEmoji(const FString& Emoji)
 	{
 		return;
 	}
+	if (!bTextInputActive)
+	{
+		BeginTextInput();
+	}
 	ChatInput->SetText(FText::FromString(GetCurrentText() + Emoji));
 	if (bTextInputActive)
 	{
