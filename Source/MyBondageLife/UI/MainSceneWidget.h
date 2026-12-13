@@ -197,6 +197,7 @@ protected:
 	TObjectPtr<class UButton> RoomPrevPageButton;
 	TObjectPtr<class UButton> RoomNextPageButton;
 	FString RoomFilterText;
+	FString LastBuiltRoomFilter;
 	int32 RoomPage = 0;
 	static constexpr int32 RoomPageSize = 5;
 	void RefreshRoomPageBar();

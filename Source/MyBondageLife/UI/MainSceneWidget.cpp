@@ -815,7 +815,8 @@ void UMainSceneWidget::RebuildRoomRows()
 	// The list is polled twice per second. Rebuilding rows on every poll would
 	// destroy the button under the cursor between mouse down and mouse up, so the
 	// click could never complete. Only rebuild when the data actually changed.
-	bool bSameAsDisplayed = NewRooms.Num() == DisplayedRooms.Num();
+	bool bSameAsDisplayed = NewRooms.Num() == DisplayedRooms.Num()
+		&& RoomFilterText.Equals(LastBuiltRoomFilter, ESearchCase::CaseSensitive);
 	if (bSameAsDisplayed)
 	{
 		for (int32 Index = 0; Index < NewRooms.Num(); ++Index)
@@ -839,6 +840,7 @@ void UMainSceneWidget::RebuildRoomRows()
 	RoomListBox->ClearChildren();
 	RowActions.Reset();
 	DisplayedRooms = MoveTemp(NewRooms);
+	LastBuiltRoomFilter = RoomFilterText;
 
 	const int32 TotalPages = FMath::Max(1, FMath::DivideAndRoundUp(DisplayedRooms.Num(), RoomPageSize));
 	RoomPage = FMath::Clamp(RoomPage, 0, TotalPages - 1);
