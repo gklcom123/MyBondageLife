@@ -11,6 +11,8 @@
 #include "Engine/GameViewportClient.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/SOverlay.h"
 #include "Engine/NetConnection.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
@@ -346,6 +348,11 @@ bool UMyBondageLifeSessionSubsystem::JoinServerRoom(const FMyBondageLifeServerRo
 
 void UMyBondageLifeSessionSubsystem::LeaveRoom()
 {
+	if (bReconnecting || ReconnectOverlay.IsValid())
+	{
+		EndReconnect(false);
+	}
+
 	UGameInstance* GameInstance = GetGameInstance();
 	UWorld* World = GameInstance ? GameInstance->GetWorld() : nullptr;
 
@@ -444,12 +451,31 @@ void UMyBondageLifeSessionSubsystem::StartClientWatchdog()
 		{
 			if (!bInSession || bHosting)
 			{
+				if (ReconnectOverlay.IsValid())
+				{
+					EndReconnect(false);
+				}
 				ClientDisconnectSeconds = 0.0f;
 				return true;
 			}
 
 			if (bReconnecting)
 			{
+				if (APlayerController* ReconnectPC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr)
+				{
+					ReconnectPC->SetIgnoreMoveInput(true);
+					ReconnectPC->SetIgnoreLookInput(true);
+					ReconnectPC->SetInputMode(FInputModeUIOnly());
+					ReconnectPC->bShowMouseCursor = true;
+				}
+				ReconnectElapsed = static_cast<float>(FPlatformTime::Seconds() - ReconnectStartedAtSeconds);
+				const int32 Remaining = FMath::Max(0, FMath::CeilToInt(ReconnectWindowSeconds - ReconnectElapsed));
+				if (Remaining != ReconnectShownSeconds)
+				{
+					ReconnectShownSeconds = Remaining;
+					UpdateReconnectOverlay(FString::Printf(TEXT("连接中断，正在重连… %d 秒"), Remaining));
+				}
+
 				const UNetDriver* ReconnectDriver = GetWorld() ? GetWorld()->GetNetDriver() : nullptr;
 				const bool bReconnected = ReconnectElapsed >= 1.0f && ReconnectDriver != nullptr && ReconnectDriver->ServerConnection != nullptr
 					&& ReconnectDriver->ServerConnection->GetConnectionState() == USOCK_Open;
@@ -459,8 +485,6 @@ void UMyBondageLifeSessionSubsystem::StartClientWatchdog()
 					return true;
 				}
 
-				ReconnectElapsed += DeltaTime;
-				ReconnectAttemptTimer += DeltaTime;
 				if (ReconnectElapsed >= ReconnectWindowSeconds)
 				{
 					UE_LOG(LogMyBondageLife, Warning, TEXT("Session: reconnect timed out after %.0f s, leaving the room."), ReconnectWindowSeconds);
@@ -468,6 +492,8 @@ void UMyBondageLifeSessionSubsystem::StartClientWatchdog()
 					LeaveRoom();
 					return true;
 				}
+
+				ReconnectAttemptTimer += DeltaTime;
 				if (ReconnectAttemptTimer >= ReconnectAttemptSeconds)
 				{
 					ReconnectAttemptTimer = 0.0f;
@@ -594,6 +620,16 @@ void UMyBondageLifeSessionSubsystem::BeginReconnect()
 	bLeavePending = false;
 	ReconnectElapsed = 0.0f;
 	ReconnectAttemptTimer = 0.0f;
+	ReconnectStartedAtSeconds = FPlatformTime::Seconds();
+	ReconnectShownSeconds = -1;
+
+	if (APlayerController* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr)
+	{
+		PC->SetIgnoreMoveInput(true);
+		PC->SetIgnoreLookInput(true);
+		PC->SetInputMode(FInputModeUIOnly());
+		PC->bShowMouseCursor = true;
+	}
 
 	UE_LOG(LogMyBondageLife, Warning, TEXT("Session: connection lost, reconnecting to '%s' for %.0f s."),
 		*ReconnectAddress, ReconnectWindowSeconds);
@@ -604,6 +640,10 @@ void UMyBondageLifeSessionSubsystem::BeginReconnect()
 void UMyBondageLifeSessionSubsystem::AttemptReconnect()
 {
 	if (!bReconnecting || ReconnectAddress.IsEmpty())
+	{
+		return;
+	}
+	if (GEngine && GEngine->PendingNetGameFromWorld(GetWorld()))
 	{
 		return;
 	}
@@ -620,7 +660,16 @@ void UMyBondageLifeSessionSubsystem::EndReconnect(bool bSuccess)
 	bReconnecting = false;
 	ReconnectElapsed = 0.0f;
 	ReconnectAttemptTimer = 0.0f;
+	ReconnectShownSeconds = -1;
 	HideReconnectOverlay();
+
+	if (APlayerController* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr)
+	{
+		PC->SetIgnoreMoveInput(false);
+		PC->ResetIgnoreLookInput();
+		PC->SetInputMode(FInputModeGameOnly());
+		PC->bShowMouseCursor = false;
+	}
 
 	if (bSuccess)
 	{
@@ -657,7 +706,13 @@ void UMyBondageLifeSessionSubsystem::ShowReconnectOverlay(const FString& Message
 
 	if (!ReconnectOverlay.IsValid())
 	{
-		SAssignNew(ReconnectOverlay, SBox)
+		SAssignNew(ReconnectOverlay, SOverlay)
+			+ SOverlay::Slot()
+			[
+				SNew(SImage)
+				.ColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.72f))
+			]
+			+ SOverlay::Slot()
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
 			[
