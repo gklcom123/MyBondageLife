@@ -497,6 +497,7 @@ void UMyBondageLifeSessionSubsystem::StartClientWatchdog()
 				}
 
 				ReconnectAttemptTimer += DeltaTime;
+				UE_LOG(LogMyBondageLife, Warning, TEXT("Session: reconnect timer %.1f / %.1f"), ReconnectAttemptTimer, ReconnectAttemptSeconds);
 				if (ReconnectAttemptTimer >= ReconnectAttemptSeconds)
 				{
 					ReconnectAttemptTimer = 0.0f;
@@ -639,6 +640,7 @@ void UMyBondageLifeSessionSubsystem::BeginReconnect()
 		*ReconnectAddress, ReconnectWindowSeconds);
 
 	ShowReconnectOverlay(TEXT("连接中断，正在重连…"));
+	AttemptReconnect();
 }
 
 void UMyBondageLifeSessionSubsystem::AttemptReconnect()

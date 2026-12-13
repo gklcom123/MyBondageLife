@@ -155,7 +155,7 @@ private:
 	class UTexture2D* CaptureReconnectScreenshot();
 	TSharedPtr<class STextBlock> ReconnectOverlayText;
 
-	static constexpr float ReconnectWindowSeconds = 30.0f;
+	static constexpr float ReconnectWindowSeconds = 45.0f;
 	static constexpr float ReconnectAttemptSeconds = 5.0f;
 
 	FTSTicker::FDelegateHandle ClientWatchdogHandle;
