@@ -623,6 +623,15 @@ void UMyBondageLifeSessionSubsystem::HandleNetworkFailure(UWorld* World, UNetDri
 	UE_LOG(LogMyBondageLife, Warning, TEXT("Session: network failure (%d) '%s' - handling connection loss."),
 		static_cast<int32>(FailureType), *ErrorString);
 
+	// 房主主动关闭连接（退出房间/关游戏）时不要重连，直接回菜单。
+	if (FailureType == ENetworkFailure::FailureReceived)
+	{
+		UE_LOG(LogMyBondageLife, Log, TEXT("Session: host closed the connection, leaving the room."));
+		EndReconnect(false);
+		bLeavePending = true;
+		return;
+	}
+
 	if (bClientEverConnected && !ReconnectAddress.IsEmpty())
 	{
 		BeginReconnect();
