@@ -250,13 +250,21 @@ void AMyBondageLifeCharacter::SetupPlayerInputComponent(UInputComponent* PlayerI
 
 void AMyBondageLifeCharacter::Move(const FInputActionValue& Value)
 {
+	// input is a Vector2D
+	const FVector2D MovementVector = Value.Get<FVector2D>();
+
 	if (bBlockMoveInput)
 	{
+		// 家具交互期间：WASD 用来小范围平移固定摄像机。
+		if (AMyBondageLifePlayerController* PC = Cast<AMyBondageLifePlayerController>(GetController()))
+		{
+			if (PC->IsInFurnitureInteraction())
+			{
+				PC->ApplyFurnitureCameraPan(MovementVector);
+			}
+		}
 		return;
 	}
-
-	// input is a Vector2D
-	FVector2D MovementVector = Value.Get<FVector2D>();
 
 	// route the input
 	DoMove(MovementVector.X, MovementVector.Y);
@@ -265,7 +273,17 @@ void AMyBondageLifeCharacter::Move(const FInputActionValue& Value)
 void AMyBondageLifeCharacter::Look(const FInputActionValue& Value)
 {
 	// input is a Vector2D
-	FVector2D LookAxisVector = Value.Get<FVector2D>();
+	const FVector2D LookAxisVector = Value.Get<FVector2D>();
+
+	if (AMyBondageLifePlayerController* PC = Cast<AMyBondageLifePlayerController>(GetController()))
+	{
+		if (PC->IsInFurnitureInteraction())
+		{
+			// 家具交互期间：鼠标只旋转固定摄像机（±30°），不转角色。
+			PC->ApplyFurnitureCameraLook(LookAxisVector);
+			return;
+		}
+	}
 
 	// route the input
 	DoLook(LookAxisVector.X, LookAxisVector.Y);
