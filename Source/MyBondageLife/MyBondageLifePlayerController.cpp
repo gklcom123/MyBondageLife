@@ -1803,6 +1803,31 @@ void AMyBondageLifePlayerController::OnPossess(APawn* InPawn)
 
 void AMyBondageLifePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	// 房主关闭游戏时，尽量先通知所有客机，避免它们进入重连等待。
+	if (IsLocalPlayerController() && HasAuthority())
+	{
+		if (UGameInstance* HostGameInstance = GetGameInstance())
+		{
+			if (UMyBondageLifeSessionSubsystem* HostSession = HostGameInstance->GetSubsystem<UMyBondageLifeSessionSubsystem>())
+			{
+				if (HostSession->IsHosting() && GetWorld())
+				{
+					for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+					{
+						if (AMyBondageLifePlayerController* OtherController = Cast<AMyBondageLifePlayerController>(It->Get()))
+						{
+							if (!OtherController->IsLocalController())
+							{
+								OtherController->ClientHostLeftRoom();
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+
 	// Best effort: tell the service this account is leaving so friends see it offline
 	// without waiting for the presence window.
 	if (IsLocalPlayerController())
