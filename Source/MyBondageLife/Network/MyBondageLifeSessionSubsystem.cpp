@@ -17,6 +17,7 @@
 #include "TextureResource.h"
 #include "Engine/Texture2D.h"
 #include "Engine/NetConnection.h"
+#include "Engine/PendingNetGame.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
 #include "IPAddress.h"
@@ -479,18 +480,29 @@ void UMyBondageLifeSessionSubsystem::StartClientWatchdog()
 					UpdateReconnectOverlay(FString::Printf(TEXT("连接中断，正在重连… %d 秒"), Remaining));
 				}
 
+				UPendingNetGame* PendingReconnect = GEngine ? GEngine->PendingNetGameFromWorld(GetWorld()) : nullptr;
+				UNetConnection* PendingConnection = (PendingReconnect && PendingReconnect->NetDriver)
+					? PendingReconnect->NetDriver->ServerConnection : nullptr;
 				const UNetDriver* ReconnectDriver = GetWorld() ? GetWorld()->GetNetDriver() : nullptr;
+				UNetConnection* ReconnectConnection = PendingConnection;
+				if (!ReconnectConnection && ReconnectDriver)
+				{
+					ReconnectConnection = ReconnectDriver->ServerConnection;
+				}
+
 				static int32 LastLoggedSecond = -1;
 				if (FMath::FloorToInt(ReconnectElapsed) != LastLoggedSecond)
 				{
 					LastLoggedSecond = FMath::FloorToInt(ReconnectElapsed);
-					UE_LOG(LogMyBondageLife, Warning, TEXT("Session: reconnect state %.1f s driver=%d conn=%d state=%d"), ReconnectElapsed,
-						ReconnectDriver ? 1 : 0,
-						(ReconnectDriver && ReconnectDriver->ServerConnection) ? 1 : 0,
-						(ReconnectDriver && ReconnectDriver->ServerConnection) ? static_cast<int32>(ReconnectDriver->ServerConnection->GetConnectionState()) : -1);
+					UE_LOG(LogMyBondageLife, Warning, TEXT("Session: reconnect state %.1f s pending=%d conn=%d state=%d world=%d"),
+						ReconnectElapsed, PendingReconnect ? 1 : 0, ReconnectConnection ? 1 : 0,
+						ReconnectConnection ? static_cast<int32>(ReconnectConnection->GetConnectionState()) : -1,
+						GetWorld() ? static_cast<int32>(GetWorld()->GetNetMode()) : -1);
 				}
-				const bool bReconnected = bReconnectTravelIssued && ReconnectElapsed >= 1.0f && ReconnectDriver != nullptr && ReconnectDriver->ServerConnection != nullptr
-					&& ReconnectDriver->ServerConnection->GetConnectionState() == USOCK_Open;
+
+				const bool bWorldReady = GetWorld() && GetWorld()->HasBegunPlay() && GetWorld()->GetNetMode() == NM_Client;
+				const bool bReconnected = bReconnectTravelIssued && ReconnectElapsed >= 1.0f && bWorldReady
+					&& ReconnectConnection != nullptr && ReconnectConnection->GetConnectionState() == USOCK_Open;
 				if (bReconnected)
 				{
 					EndReconnect(true);
@@ -506,7 +518,7 @@ void UMyBondageLifeSessionSubsystem::StartClientWatchdog()
 				}
 
 				const double NowSeconds = FPlatformTime::Seconds();
-				const bool bConnectionInProgress = ReconnectDriver != nullptr && ReconnectDriver->ServerConnection != nullptr;
+				const bool bConnectionInProgress = PendingReconnect != nullptr || ReconnectConnection != nullptr;
 				if (!bConnectionInProgress && NowSeconds - ReconnectLastAttemptSeconds >= ReconnectAttemptSeconds)
 				{
 					AttemptReconnect();
