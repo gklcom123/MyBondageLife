@@ -333,6 +333,15 @@ void UMainSceneWidget::BuildRoomBrowser()
 		}
 		RoomSearchBox = WidgetTree->ConstructWidget<UEditableTextBox>(UEditableTextBox::StaticClass(), TEXT("RoomSearchBox"));
 		RoomSearchBox->SetHintText(FText::FromString(TEXT("输入房间名进行搜索")));
+
+		// 搜索框文字加深：浅色背景上用深色字，提示和输入都清晰。
+		{
+			FEditableTextBoxStyle SearchStyle = RoomSearchBox->GetWidgetStyle();
+			SearchStyle.ForegroundColor = FSlateColor(FLinearColor(0.08f, 0.09f, 0.12f, 1.0f));
+			SearchStyle.FocusedForegroundColor = FSlateColor(FLinearColor(0.02f, 0.02f, 0.03f, 1.0f));
+			SearchStyle.ReadOnlyForegroundColor = FSlateColor(FLinearColor(0.15f, 0.16f, 0.20f, 1.0f));
+			RoomSearchBox->SetWidgetStyle(SearchStyle);
+		}
 		RoomSearchBox->OnTextChanged.AddDynamic(this, &UMainSceneWidget::HandleRoomSearchChanged);
 		SearchSize->AddChild(RoomSearchBox);
 	}
