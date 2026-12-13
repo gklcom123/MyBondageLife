@@ -7,6 +7,10 @@
 #include "Engine/Engine.h"
 #include "Engine/NetDriver.h"
 #include "Engine/World.h"
+#include "UI/MyBondageLifeUIStyle.h"
+#include "Engine/GameViewportClient.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/SBoxPanel.h"
 #include "Engine/NetConnection.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
@@ -594,10 +598,7 @@ void UMyBondageLifeSessionSubsystem::BeginReconnect()
 	UE_LOG(LogMyBondageLife, Warning, TEXT("Session: connection lost, reconnecting to '%s' for %.0f s."),
 		*ReconnectAddress, ReconnectWindowSeconds);
 
-	if (APlayerController* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr)
-	{
-		PC->ClientMessage(TEXT("连接中断，正在重连…"));
-	}
+	ShowReconnectOverlay(TEXT("连接中断，正在重连…"));
 }
 
 void UMyBondageLifeSessionSubsystem::AttemptReconnect()
@@ -608,7 +609,7 @@ void UMyBondageLifeSessionSubsystem::AttemptReconnect()
 	}
 	if (APlayerController* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr)
 	{
-		PC->ClientMessage(FString::Printf(TEXT("正在重连（剩余 %d 秒）…"),
+		UpdateReconnectOverlay(FString::Printf(TEXT("正在重连（剩余 %d 秒）…"),
 			FMath::Max(0, FMath::CeilToInt(ReconnectWindowSeconds - ReconnectElapsed))));
 		PC->ClientTravel(ReconnectAddress, ETravelType::TRAVEL_Absolute);
 	}
@@ -619,6 +620,7 @@ void UMyBondageLifeSessionSubsystem::EndReconnect(bool bSuccess)
 	bReconnecting = false;
 	ReconnectElapsed = 0.0f;
 	ReconnectAttemptTimer = 0.0f;
+	HideReconnectOverlay();
 
 	if (bSuccess)
 	{
@@ -630,4 +632,62 @@ void UMyBondageLifeSessionSubsystem::EndReconnect(bool bSuccess)
 			PC->ClientMessage(TEXT("已重新连接"));
 		}
 	}
+}
+
+void UMyBondageLifeSessionSubsystem::NotifyConnectionLost()
+{
+	if (!bInSession || bHosting)
+	{
+		return;
+	}
+	if (ReconnectAddress.IsEmpty())
+	{
+		LeaveRoom();
+		return;
+	}
+	BeginReconnect();
+}
+
+void UMyBondageLifeSessionSubsystem::ShowReconnectOverlay(const FString& Message)
+{
+	if (!GEngine || !GEngine->GameViewport)
+	{
+		return;
+	}
+
+	if (!ReconnectOverlay.IsValid())
+	{
+		SAssignNew(ReconnectOverlay, SBox)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			[
+				SAssignNew(ReconnectOverlayText, STextBlock)
+				.Text(FText::FromString(Message))
+				.ColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.95f, 1.0f)))
+				.Font(MyBondageLifeUI::Font(30))
+			];
+		GEngine->GameViewport->AddViewportWidgetContent(ReconnectOverlay.ToSharedRef(), 90);
+	}
+	else
+	{
+		UpdateReconnectOverlay(Message);
+	}
+}
+
+void UMyBondageLifeSessionSubsystem::UpdateReconnectOverlay(const FString& Message)
+{
+	if (ReconnectOverlayText.IsValid())
+	{
+		ReconnectOverlayText->SetText(FText::FromString(Message));
+	}
+}
+
+void UMyBondageLifeSessionSubsystem::HideReconnectOverlay()
+{
+	if (ReconnectOverlay.IsValid() && GEngine && GEngine->GameViewport)
+	{
+		GEngine->GameViewport->RemoveViewportWidgetContent(ReconnectOverlay.ToSharedRef());
+	}
+	ReconnectOverlay.Reset();
+	ReconnectOverlayText.Reset();
 }

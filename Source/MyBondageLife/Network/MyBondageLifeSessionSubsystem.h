@@ -74,11 +74,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LAN|Session")
 	void LeaveRoom();
 
-	UFUNCTION(BlueprintPure, Category = "LAN|Session")
+
 	bool IsInSession() const { return bInSession; }
 
 	UFUNCTION(BlueprintPure, Category = "LAN|Session")
 	bool IsHosting() const { return bHosting; }
+
+	/** 客户端发现房主长时间无响应时调用：进入 30 秒自动重连。 */
+	void NotifyConnectionLost();
 
 	/** "ip:port" of the room we are in (our own address when hosting). */
 	UFUNCTION(BlueprintPure, Category = "LAN|Session")
@@ -139,6 +142,11 @@ private:
 	void BeginReconnect();
 	void AttemptReconnect();
 	void EndReconnect(bool bSuccess);
+	void ShowReconnectOverlay(const FString& Message);
+	void UpdateReconnectOverlay(const FString& Message);
+	void HideReconnectOverlay();
+	TSharedPtr<class SWidget> ReconnectOverlay;
+	TSharedPtr<class STextBlock> ReconnectOverlayText;
 
 	static constexpr float ReconnectWindowSeconds = 30.0f;
 	static constexpr float ReconnectAttemptSeconds = 5.0f;

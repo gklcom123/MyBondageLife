@@ -2133,8 +2133,8 @@ void AMyBondageLifePlayerController::TickRoomHeartbeat()
 	if (Now - LastHostAckSeconds > 4.0)
 	{
 		LastHostAckSeconds = Now;
-		UE_LOG(LogMyBondageLife, Warning, TEXT("Session: no answer from the host for 4s, leaving the room."));
-		Session->LeaveRoom();
+		UE_LOG(LogMyBondageLife, Warning, TEXT("Session: no answer from the host for 4s, trying to reconnect."));
+		Session->NotifyConnectionLost();
 	}
 }
 
