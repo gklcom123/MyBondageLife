@@ -940,6 +940,10 @@ public:
 
 	void SyncFurnitureCameraPostProcess();
 
+	bool IsInFurnitureInteraction() const { return bInFurniture; }
+	void ApplyFurnitureCameraPan(const FVector2D& Axis);
+	void ApplyFurnitureCameraLook(const FVector2D& Axis);
+
 	void AlignFurnitureFacingTick();
 	void StartFurnitureFacingTimer();
 
@@ -948,6 +952,11 @@ public:
 
 	UPROPERTY(Transient)
 	TObjectPtr<AActor> FurnitureCameraActor;
+
+	/** 家具固定摄像机的小范围操作基准。 */
+	FTransform FurnitureCameraBaseTransform;
+	FVector FurnitureCameraPanOffset = FVector::ZeroVector;
+	FRotator FurnitureCameraLookOffset = FRotator::ZeroRotator;
 
 	FString PendingFurnitureKey;
 

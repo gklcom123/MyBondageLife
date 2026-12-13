@@ -5835,6 +5835,12 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 		FurnitureCameraActor = GetWorld()->SpawnActor<AActor>(ACameraActor::StaticClass(), CamPoint->GetComponentTransform(), Params);
 		if (FurnitureCameraActor)
 		{
+			FurnitureCameraBaseTransform = FurnitureCameraActor->GetActorTransform();
+			FurnitureCameraPanOffset = FVector::ZeroVector;
+			FurnitureCameraLookOffset = FRotator::ZeroRotator;
+		}
+		if (FurnitureCameraActor)
+		{
 			SetViewTargetWithBlend(FurnitureCameraActor, 0.25f);
 		}
 	}
@@ -7691,4 +7697,46 @@ void AMyBondageLifePlayerController::ApplyKneelState()
 		PawnCharacter->bBlockMoveInput = false;
 		PawnCharacter->StopEmote();
 	}
+}
+void AMyBondageLifePlayerController::ApplyFurnitureCameraPan(const FVector2D& Axis)
+{
+	if (!bInFurniture || !IsValid(FurnitureCameraActor) || Axis.IsNearlyZero())
+	{
+		return;
+	}
+
+	const FRotator BaseRotation = FurnitureCameraBaseTransform.Rotator();
+	const FVector Forward = FRotationMatrix(BaseRotation).GetUnitAxis(EAxis::X);
+	const FVector Right = FRotationMatrix(BaseRotation).GetUnitAxis(EAxis::Y);
+
+	constexpr float PanStep = 5.0f;   // 每次输入 5cm
+	constexpr float PanLimit = 30.0f;
+	FVector Offset = FurnitureCameraPanOffset + (Right * Axis.X + Forward * Axis.Y) * PanStep;
+	if (Offset.Size() > PanLimit)
+	{
+		Offset = Offset.GetSafeNormal() * PanLimit;
+	}
+	FurnitureCameraPanOffset = Offset;
+	FurnitureCameraActor->SetActorLocation(FurnitureCameraBaseTransform.GetLocation() + Offset);
+}
+
+void AMyBondageLifePlayerController::ApplyFurnitureCameraLook(const FVector2D& Axis)
+{
+	if (!bInFurniture || !IsValid(FurnitureCameraActor) || Axis.IsNearlyZero())
+	{
+		return;
+	}
+
+	constexpr float LookStep = 2.0f;   // 输入量转角度
+	constexpr float LookLimit = 30.0f;
+	FRotator Offset = FurnitureCameraLookOffset;
+	Offset.Yaw = FMath::Clamp(Offset.Yaw + Axis.X * LookStep, -LookLimit, LookLimit);
+	Offset.Pitch = FMath::Clamp(Offset.Pitch - Axis.Y * LookStep, -LookLimit, LookLimit);
+	FurnitureCameraLookOffset = Offset;
+
+	const FRotator BaseRotation = FurnitureCameraBaseTransform.Rotator();
+	FurnitureCameraActor->SetActorRotation(FRotator(
+		FMath::Clamp(BaseRotation.Pitch + Offset.Pitch, -89.0f, 89.0f),
+		BaseRotation.Yaw + Offset.Yaw,
+		0.0f));
 }
