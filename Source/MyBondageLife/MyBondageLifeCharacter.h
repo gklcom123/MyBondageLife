@@ -86,6 +86,7 @@ public:
 	/** 家具互动：临时忽略这些拘束槽位。 */
 	UFUNCTION(BlueprintCallable, Category = "Restraint")
 	void SetFurnitureIgnoredRestraintSlots(const TArray<uint8>& Slots) { SetIgnoredRestraintSlots(Slots); }
+	void SetFurnitureIgnoreHeelPublic(bool bIgnore) { SetFurnitureIgnoreHeel(bIgnore); }
 
 	/** UI/控制器用：设置妆容编号。 */
 	void SetMakeupIndexPublic(int32 NewMakeupIndex) { SetMakeupIndex(NewMakeupIndex); }
@@ -593,6 +594,10 @@ protected:
 
 	UPROPERTY(ReplicatedUsing = OnRep_InPetMode, BlueprintReadOnly, Category="Restraint", meta = (AllowPrivateAccess = "true"))
 	bool bInPetMode = false;
+
+	/** 家具交互期间忽略衣物高跟鞋偏移。 */
+	bool bFurnitureIgnoreHeel = false;
+	void SetFurnitureIgnoreHeel(bool bIgnore) { bFurnitureIgnoreHeel = bIgnore; ApplyOutfitCapsule(); }
 
 	UFUNCTION()
 	void OnRep_InPetMode();

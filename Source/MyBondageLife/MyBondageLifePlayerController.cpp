@@ -4086,6 +4086,11 @@ float AMyBondageLifePlayerController::ComputeLibidoSum() const
 			Sum += Item->Libido;
 		}
 	}
+	if (bInFurniture && ActiveFurniture.IsValid())
+	{
+		Sum += ActiveFurniture->GetLibido();
+	}
+
 	return Sum;
 }
 
@@ -5808,6 +5813,7 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 	if (AMyBondageLifeCharacter* FurniturePawn = Cast<AMyBondageLifeCharacter>(GetPawn()))
 	{
 		FurniturePawn->SetFurnitureIgnoredRestraintSlots(Furniture->GetIgnoredRestraintSlots());
+		FurniturePawn->SetFurnitureIgnoreHeelPublic(Furniture->GetIgnoreHeelOffset());
 	}
 	bInFurniture = true;
 	StartFurnitureFacingTimer();
@@ -5870,6 +5876,10 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 void AMyBondageLifePlayerController::DetachFromFurniture(bool bMoveForward)
 {
 	SetFunctionButtonListVisible(true);
+	if (AMyBondageLifeCharacter* DetachPawn = Cast<AMyBondageLifeCharacter>(GetPawn()))
+	{
+		DetachPawn->SetFurnitureIgnoreHeelPublic(false);
+	}
 	DetachHangingCables();
 	AMyBondageLifeCharacter* OwnPawn = Cast<AMyBondageLifeCharacter>(GetPawn());
 	if (OwnPawn)

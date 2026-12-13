@@ -40,6 +40,12 @@ public:
 	FString GetFurnitureDisplayName() const { return Name.IsEmpty() ? GetName() : Name; }
 
 	UFUNCTION(BlueprintPure, Category = "Furniture")
+	float GetLibido() const { return Libido; }
+
+	UFUNCTION(BlueprintPure, Category = "Furniture")
+	bool GetIgnoreHeelOffset() const { return bIgnoreHeelOffset; }
+
+	UFUNCTION(BlueprintPure, Category = "Furniture")
 	UAnimMontage* GetInteractionMontage() const { return Anmi; }
 
 	/** 交互判定点（InteractionPoint 的世界坐标）。 */
@@ -73,6 +79,14 @@ public:
 	/** 稳定 ID（1–64 位字母数字下划线）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Furniture")
 	FName FurnitureId;
+
+	/** 交互期间额外提供的性欲值增长（与拘束 Libido 相加）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Furniture")
+	float Libido = 0.0f;
+
+	/** 交互期间忽略衣物高跟鞋的身高偏移。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Furniture")
+	bool bIgnoreHeelOffset = false;
 
 	/** 交互距离（厘米）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Furniture")

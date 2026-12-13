@@ -1652,7 +1652,7 @@ void AMyBondageLifeCharacter::ApplyOutfitCapsule()
 		bOutfitBaseCaptured = true;
 	}
 
-	const float EffectiveFeetOffset = (bEmoteIgnoreHeel || bInPetMode) ? 0.0f : OutfitFeetOffset;
+	const float EffectiveFeetOffset = (bEmoteIgnoreHeel || bInPetMode || bFurnitureIgnoreHeel) ? 0.0f : OutfitFeetOffset;
 	const float NewHalfHeight = OutfitBaseHalfHeight + EffectiveFeetOffset;
 	Capsule->SetCapsuleSize(Capsule->GetUnscaledCapsuleRadius(), NewHalfHeight, true);
 	BodyMesh->SetRelativeLocation(FVector(
