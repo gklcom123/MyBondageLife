@@ -149,6 +149,10 @@ private:
 	void UpdateReconnectOverlay(const FString& Message);
 	void HideReconnectOverlay();
 	TSharedPtr<class SWidget> ReconnectOverlay;
+	UPROPERTY(Transient)
+	TObjectPtr<class UTexture2D> ReconnectScreenshot;
+	TSharedPtr<struct FSlateBrush> ReconnectScreenshotBrush;
+	class UTexture2D* CaptureReconnectScreenshot();
 	TSharedPtr<class STextBlock> ReconnectOverlayText;
 
 	static constexpr float ReconnectWindowSeconds = 30.0f;

@@ -13,6 +13,9 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/SOverlay.h"
+#include "Styling/SlateBrush.h"
+#include "TextureResource.h"
+#include "Engine/Texture2D.h"
 #include "Engine/NetConnection.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
@@ -644,10 +647,6 @@ void UMyBondageLifeSessionSubsystem::AttemptReconnect()
 	{
 		return;
 	}
-	if (GEngine && GEngine->PendingNetGameFromWorld(GetWorld()))
-	{
-		return;
-	}
 	if (APlayerController* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr)
 	{
 		bReconnectTravelIssued = true;
@@ -710,11 +709,27 @@ void UMyBondageLifeSessionSubsystem::ShowReconnectOverlay(const FString& Message
 
 	if (!ReconnectOverlay.IsValid())
 	{
+		if (!ReconnectScreenshot)
+		{
+			ReconnectScreenshot = CaptureReconnectScreenshot();
+		}
+		ReconnectScreenshotBrush = MakeShared<FSlateBrush>();
+		if (ReconnectScreenshot)
+		{
+			ReconnectScreenshotBrush->SetResourceObject(ReconnectScreenshot);
+			ReconnectScreenshotBrush->ImageSize = FVector2D(ReconnectScreenshot->GetSizeX(), ReconnectScreenshot->GetSizeY());
+		}
+
 		SAssignNew(ReconnectOverlay, SOverlay)
 			+ SOverlay::Slot()
 			[
 				SNew(SImage)
-				.ColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.72f))
+				.Image(ReconnectScreenshotBrush.Get())
+			]
+			+ SOverlay::Slot()
+			[
+				SNew(SImage)
+				.ColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.65f))
 			]
 			+ SOverlay::Slot()
 			.HAlign(HAlign_Center)
@@ -749,4 +764,43 @@ void UMyBondageLifeSessionSubsystem::HideReconnectOverlay()
 	}
 	ReconnectOverlay.Reset();
 	ReconnectOverlayText.Reset();
+	ReconnectScreenshotBrush.Reset();
+	if (ReconnectScreenshot)
+	{
+		ReconnectScreenshot->RemoveFromRoot();
+		ReconnectScreenshot = nullptr;
+	}
+}
+
+UTexture2D* UMyBondageLifeSessionSubsystem::CaptureReconnectScreenshot()
+{
+	if (!GEngine || !GEngine->GameViewport || !GEngine->GameViewport->Viewport)
+	{
+		return nullptr;
+	}
+	FViewport* Viewport = GEngine->GameViewport->Viewport;
+	TArray<FColor> Pixels;
+	if (!Viewport->ReadPixels(Pixels) || Pixels.Num() == 0)
+	{
+		return nullptr;
+	}
+	const FIntPoint Size = Viewport->GetSizeXY();
+	if (Size.X <= 0 || Size.Y <= 0)
+	{
+		return nullptr;
+	}
+
+	UTexture2D* Texture = UTexture2D::CreateTransient(Size.X, Size.Y, PF_B8G8R8A8);
+	if (!Texture)
+	{
+		return nullptr;
+	}
+	Texture->SRGB = true;
+	FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
+	void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
+	FMemory::Memcpy(Data, Pixels.GetData(), Pixels.Num() * sizeof(FColor));
+	Mip.BulkData.Unlock();
+	Texture->UpdateResource();
+	Texture->AddToRoot();
+	return Texture;
 }
