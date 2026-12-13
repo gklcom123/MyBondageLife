@@ -7,6 +7,7 @@
 #include "MyBondageLifeFurnitureBase.generated.h"
 
 class USceneComponent;
+class USoundBase;
 
 
 class UAnimMontage;
@@ -41,6 +42,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Furniture")
 	float GetLibido() const { return Libido; }
+
+	UFUNCTION(BlueprintPure, Category = "Furniture")
+	USoundBase* GetSound() const { return Sound; }
 
 	UFUNCTION(BlueprintPure, Category = "Furniture")
 	bool GetIgnoreHeelOffset() const { return bIgnoreHeelOffset; }
@@ -87,6 +91,10 @@ public:
 	/** 交互期间忽略衣物高跟鞋的身高偏移。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Furniture")
 	bool bIgnoreHeelOffset = false;
+
+	/** 交互期间循环播放的音效（一般是 SoundCue）。 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Furniture")
+	TObjectPtr<USoundBase> Sound;
 
 	/** 交互距离（厘米）。 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Furniture")

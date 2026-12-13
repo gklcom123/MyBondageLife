@@ -945,6 +945,19 @@ public:
 	void ApplyFurnitureCameraLook(const FVector2D& Axis);
 	void ApplyFurnitureCameraZoom(float DeltaFOV);
 
+	UFUNCTION(Server, Reliable)
+	void ServerSetFurnitureSound(USoundBase* Sound, FVector Location, bool bPlay);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastSetFurnitureSound(USoundBase* Sound, FVector Location, bool bPlay);
+
+	UFUNCTION()
+	void HandleFurnitureSoundFinished();
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UAudioComponent> FurnitureSoundComponent;
+	bool bFurnitureSoundWanted = false;
+
 	void AlignFurnitureFacingTick();
 	void StartFurnitureFacingTimer();
 

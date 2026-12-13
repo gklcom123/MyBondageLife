@@ -5810,6 +5810,10 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 	}
 
 	ActiveFurniture = Furniture;
+	if (Furniture->GetSound())
+	{
+		ServerSetFurnitureSound(Furniture->GetSound(), Furniture->GetActorLocation(), true);
+	}
 	if (AMyBondageLifeCharacter* FurniturePawn = Cast<AMyBondageLifeCharacter>(GetPawn()))
 	{
 		FurniturePawn->SetFurnitureIgnoredRestraintSlots(Furniture->GetIgnoredRestraintSlots());
@@ -5889,6 +5893,10 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 void AMyBondageLifePlayerController::DetachFromFurniture(bool bMoveForward)
 {
 	SetFunctionButtonListVisible(true);
+	if (ActiveFurniture.IsValid() && ActiveFurniture->GetSound())
+	{
+		ServerSetFurnitureSound(ActiveFurniture->GetSound(), ActiveFurniture->GetActorLocation(), false);
+	}
 	if (AMyBondageLifeCharacter* DetachPawn = Cast<AMyBondageLifeCharacter>(GetPawn()))
 	{
 		DetachPawn->SetFurnitureIgnoreHeelPublic(false);
@@ -7766,4 +7774,53 @@ void AMyBondageLifePlayerController::ApplyFurnitureCameraZoom(float DeltaFOV)
 	}
 	const float NewFOV = FMath::Clamp(CameraComp->FieldOfView + DeltaFOV, 30.0f, FurnitureCameraBaseFOV);
 	CameraComp->SetFieldOfView(NewFOV);
+}
+
+void AMyBondageLifePlayerController::ServerSetFurnitureSound_Implementation(USoundBase* Sound, FVector Location, bool bPlay)
+{
+	MulticastSetFurnitureSound(Sound, Location, bPlay);
+}
+
+void AMyBondageLifePlayerController::MulticastSetFurnitureSound_Implementation(USoundBase* Sound, FVector Location, bool bPlay)
+{
+	if (!bPlay || !Sound)
+	{
+		bFurnitureSoundWanted = false;
+		if (FurnitureSoundComponent)
+		{
+			FurnitureSoundComponent->OnAudioFinished.RemoveAll(this);
+			FurnitureSoundComponent->Stop();
+			FurnitureSoundComponent->DestroyComponent();
+			FurnitureSoundComponent = nullptr;
+		}
+		return;
+	}
+
+	if (FurnitureSoundComponent)
+	{
+		FurnitureSoundComponent->OnAudioFinished.RemoveAll(this);
+		FurnitureSoundComponent->Stop();
+		FurnitureSoundComponent->DestroyComponent();
+		FurnitureSoundComponent = nullptr;
+	}
+
+	FurnitureSoundComponent = UGameplayStatics::SpawnSoundAtLocation(
+		this, Sound, Location, FRotator::ZeroRotator, 1.0f, 1.0f, 0.0f, nullptr, nullptr, false);
+	if (!FurnitureSoundComponent)
+	{
+		return;
+	}
+
+	bFurnitureSoundWanted = true;
+	FurnitureSoundComponent->bAutoDestroy = false;
+	FurnitureSoundComponent->OnAudioFinished.AddDynamic(this, &AMyBondageLifePlayerController::HandleFurnitureSoundFinished);
+	FurnitureSoundComponent->Play();
+}
+
+void AMyBondageLifePlayerController::HandleFurnitureSoundFinished()
+{
+	if (bFurnitureSoundWanted && FurnitureSoundComponent)
+	{
+		FurnitureSoundComponent->Play();
+	}
 }
