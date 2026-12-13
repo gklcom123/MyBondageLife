@@ -647,14 +647,24 @@ void UMyBondageLifeSessionSubsystem::AttemptReconnect()
 	{
 		return;
 	}
-	if (APlayerController* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr)
+
+	UE_LOG(LogMyBondageLife, Warning, TEXT("Session: reconnect attempt at %.1f s."), ReconnectElapsed);
+
+	APlayerController* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr;
+	if (!PC && GEngine && GetWorld())
 	{
-		bReconnectTravelIssued = true;
-		UpdateReconnectOverlay(FString::Printf(TEXT("正在重连（剩余 %d 秒）…"),
-			FMath::Max(0, FMath::CeilToInt(ReconnectWindowSeconds - ReconnectElapsed))));
-		UE_LOG(LogMyBondageLife, Warning, TEXT("Session: reconnect attempt at %.1f s."), ReconnectElapsed);
-		PC->ClientTravel(ReconnectAddress, ETravelType::TRAVEL_Absolute);
+		PC = GEngine->GetFirstLocalPlayerController(GetWorld());
 	}
+	if (!PC)
+	{
+		UE_LOG(LogMyBondageLife, Warning, TEXT("Session: reconnect attempt skipped, no local player controller yet."));
+		return;
+	}
+
+	bReconnectTravelIssued = true;
+	UpdateReconnectOverlay(FString::Printf(TEXT("正在重连（剩余 %d 秒）…"),
+		FMath::Max(0, FMath::CeilToInt(ReconnectWindowSeconds - ReconnectElapsed))));
+	PC->ClientTravel(ReconnectAddress, ETravelType::TRAVEL_Absolute);
 }
 
 void UMyBondageLifeSessionSubsystem::EndReconnect(bool bSuccess)
@@ -709,27 +719,11 @@ void UMyBondageLifeSessionSubsystem::ShowReconnectOverlay(const FString& Message
 
 	if (!ReconnectOverlay.IsValid())
 	{
-		if (!ReconnectScreenshot)
-		{
-			ReconnectScreenshot = CaptureReconnectScreenshot();
-		}
-		ReconnectScreenshotBrush = MakeShared<FSlateBrush>();
-		if (ReconnectScreenshot)
-		{
-			ReconnectScreenshotBrush->SetResourceObject(ReconnectScreenshot);
-			ReconnectScreenshotBrush->ImageSize = FVector2D(ReconnectScreenshot->GetSizeX(), ReconnectScreenshot->GetSizeY());
-		}
-
 		SAssignNew(ReconnectOverlay, SOverlay)
 			+ SOverlay::Slot()
 			[
 				SNew(SImage)
-				.Image(ReconnectScreenshotBrush.Get())
-			]
-			+ SOverlay::Slot()
-			[
-				SNew(SImage)
-				.ColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.65f))
+				.ColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 1.0f))
 			]
 			+ SOverlay::Slot()
 			.HAlign(HAlign_Center)
