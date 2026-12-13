@@ -7717,7 +7717,7 @@ void AMyBondageLifePlayerController::ApplyFurnitureCameraPan(const FVector2D& Ax
 	const FVector Right = FRotationMatrix(BaseRotation).GetUnitAxis(EAxis::Y);
 
 	constexpr float PanStep = 5.0f;   // 每次输入 5cm
-	constexpr float PanLimit = 30.0f;
+	constexpr float PanLimit = 80.0f;
 	FVector Offset = FurnitureCameraPanOffset + (Right * Axis.X + Forward * Axis.Y) * PanStep;
 	if (Offset.Size() > PanLimit)
 	{
