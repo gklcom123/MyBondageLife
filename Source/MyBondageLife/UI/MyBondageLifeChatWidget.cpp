@@ -107,9 +107,6 @@ void UMyBondageLifeChatWidget::BuildLayout()
 	ChatLog->SetScrollBarVisibility(ESlateVisibility::Visible);
 	LogBackground->AddChild(ChatLog);
 
-	// --- emoji picker -----------------------------------------------------
-	BuildEmojiPanel();
-
 	// --- input line -------------------------------------------------------
 	UHorizontalBox* InputRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("ChatInputRow"));
 	InputRow->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
@@ -142,22 +139,7 @@ void UMyBondageLifeChatWidget::BuildLayout()
 	ChatInput->OnTextCommitted.AddDynamic(this, &UMyBondageLifeChatWidget::HandleTextCommitted);
 	InputSize->AddChild(ChatInput);
 
-	// 😀 按钮：显示/隐藏表情面板。
-	USizeBox* EmojiButtonSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("ChatEmojiButtonSize"));
-	EmojiButtonSize->SetWidthOverride(48.0f);
-	EmojiButtonSize->SetHeightOverride(ChatInputHeight);
-	if (UHorizontalBoxSlot* EmojiSlot = InputRow->AddChildToHorizontalBox(EmojiButtonSize))
-	{
-		EmojiSlot->SetPadding(FMargin(4.0f, 0.0f, 0.0f, 0.0f));
-	}
-	EmojiButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("ChatEmojiButton"));
-	EmojiButton->OnClicked.AddDynamic(this, &UMyBondageLifeChatWidget::HandleEmojiButtonClicked);
-	UTextBlock* EmojiButtonText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-	EmojiButtonText->SetText(FText::FromString(TEXT("😀")));
-	EmojiButtonText->SetJustification(ETextJustify::Center);
-	EmojiButtonText->SetFont(MyBondageLifeUI::FontWithEmoji(22));
-	EmojiButton->AddChild(EmojiButtonText);
-	EmojiButtonSize->AddChild(EmojiButton);
+
 }
 
 void UMyBondageLifeChatWidget::AppendLogLine(const FString& LineText, const FLinearColor& LineColor)

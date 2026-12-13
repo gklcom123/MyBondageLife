@@ -70,10 +70,12 @@ namespace MyBondageLifeUI
 
 		UFont* UIFont = LoadUIFont();
 
-		UFontFace* EmojiFace = NewObject<UFontFace>(GetTransientPackage());
-		EmojiFace->SourceFilename = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Font/NotoEmoji-Regular.ttf"));
-		EmojiFace->LoadingPolicy = EFontLoadingPolicy::Inline;
-		EmojiFace->AddToRoot();
+		// Windows 自带 emoji 字体，避免额外资源；缺失时回退到项目内的 NotoEmoji。
+		FString EmojiFontPath = TEXT("C:/Windows/Fonts/seguiemj.ttf");
+		if (!FPaths::FileExists(EmojiFontPath))
+		{
+			EmojiFontPath = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Font/NotoEmoji-Regular.ttf"));
+		}
 
 		UFont* Composite = NewObject<UFont>(GetTransientPackage());
 		Composite->FontCacheType = EFontCacheType::Runtime;
@@ -85,7 +87,7 @@ namespace MyBondageLifeUI
 		FTypeface FallbackTypeface;
 		FTypefaceEntry EmojiEntry;
 		EmojiEntry.Name = TEXT("Emoji");
-		EmojiEntry.Font = FFontData(EmojiFace);
+		EmojiEntry.Font = FFontData(EmojiFontPath, EFontHinting::Default, EFontLoadingPolicy::Inline);
 		FallbackTypeface.Fonts.Add(EmojiEntry);
 		Composite->CompositeFont.FallbackTypeface.Typeface = FallbackTypeface;
 
