@@ -2059,10 +2059,10 @@ void AMyBondageLifeCharacter::ApplySitting()
 
 	if (bSitting)
 	{
-		// 坐着时关掉弹簧臂碰撞并把镜头拉近，避免摄像机卡进身体/椅子。
+		// 坐姿拉近镜头，同时保留弹簧臂遇墙回缩。
 		if (USpringArmComponent* SittingBoom = GetCameraBoom())
 		{
-			SittingBoom->bDoCollisionTest = false;
+			SittingBoom->bDoCollisionTest = true;
 			SittingBoom->TargetArmLength = 220.0f;
 		}
 

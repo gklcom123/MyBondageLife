@@ -2,10 +2,12 @@
 
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
+#include "Components/BoxComponent.h"
 #include "Components/SceneComponent.h"
 #include "Core/MyBondageLifeSeatBase.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "MyBondageLifeCharacter.h"
@@ -87,6 +89,24 @@ bool FMyBondageLifeSeatOccupancyTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("The first player gets the closer numbered point"), First->GetOccupiedSeatPoint(), FName(TEXT("SitPoint_1")));
 	TestEqual(TEXT("A same-frame claimant gets the other free point"), Second->GetOccupiedSeatPoint(), FName(TEXT("SitPoint_0")));
 	TestFalse(TEXT("A third player cannot sit when both points are occupied"), Third->IsSitting());
+
+	USpringArmComponent* Boom = First->GetCameraBoom();
+	AActor* Wall = World->SpawnActor<AActor>();
+	UBoxComponent* WallBox = NewObject<UBoxComponent>(Wall);
+	Wall->SetRootComponent(WallBox);
+	WallBox->InitBoxExtent(FVector(5.0, 200.0, 200.0));
+	WallBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	WallBox->SetCollisionResponseToAllChannels(ECR_Ignore);
+	WallBox->SetCollisionResponseToChannel(ECC_Camera, ECR_Block);
+	const FVector ArmOrigin = Boom->GetComponentLocation() + Boom->TargetOffset;
+	const FRotator ViewRotation = Boom->GetTargetRotation();
+	WallBox->SetWorldLocationAndRotation(ArmOrigin - ViewRotation.Vector() * 120.0, ViewRotation);
+	WallBox->RegisterComponent();
+	Boom->TickComponent(1.0f / 60.0f, LEVELTICK_All, &Boom->PrimaryComponentTick);
+	const FVector CameraPosition = Boom->GetSocketLocation(USpringArmComponent::SocketName);
+	TestTrue(TEXT("The seated camera retracts in front of the wall"),
+		Boom->IsCollisionFixApplied() && FVector::Dist(ArmOrigin, CameraPosition) < 115.0);
+	Wall->Destroy();
 
 	Second->ServerStandUp_Implementation();
 	Third->ServerSitOnSeat_Implementation(Seat);
