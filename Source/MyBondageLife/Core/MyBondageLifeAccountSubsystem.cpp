@@ -15,6 +15,7 @@
 #include "Serialization/JsonWriter.h"
 
 #include "MyBondageLifeCharacter.h"
+#include "MyBondageLifePlayerController.h"
 #include "GameFramework/PlayerController.h"
 
 namespace
@@ -4106,6 +4107,12 @@ void UMyBondageLifeAccountSubsystem::RequestUpdatePoses(int32 NewIdlePose, int32
 // ---------------------------------------------------------------------------
 // 奴隶控制面板：高潮控制 / 强制下跪
 // ---------------------------------------------------------------------------
+const TCHAR* UMyBondageLifeAccountSubsystem::GetOrgasmControlLabel(int32 Level)
+{
+	static const TCHAR* Labels[] = { TEXT("禁止"), TEXT("允许"), TEXT("轻微"), TEXT("猛烈"), TEXT("寸止") };
+	return Labels[FMath::Clamp(Level, 0, static_cast<int32>(UE_ARRAY_COUNT(Labels)) - 1)];
+}
+
 void UMyBondageLifeAccountSubsystem::RequestSetOrgasmControl(const FString& TargetAccount, int32 Level)
 {
 	const int32 Clamped = FMath::Clamp(Level, 0, 4);
@@ -4119,8 +4126,10 @@ void UMyBondageLifeAccountSubsystem::RequestSetOrgasmControl(const FString& Targ
 
 	const FString Path = FString::Printf(TEXT("/users/%s/orgasm-control"), *TargetAccount);
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	const TWeakObjectPtr<AMyBondageLifePlayerController> RoomController(
+		Cast<AMyBondageLifePlayerController>(GetGameInstance()->GetFirstLocalPlayerController()));
 	SendFriendApiRequest(TEXT("PATCH"), Path, Body,
-		[WeakThis, TargetAccount, Clamped](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, RoomController, TargetAccount, Clamped](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
 			if (!Self || !bOk)
@@ -4128,6 +4137,10 @@ void UMyBondageLifeAccountSubsystem::RequestSetOrgasmControl(const FString& Targ
 				return;
 			}
 			Self->ApplyOrgasmEvent(TargetAccount, Clamped);
+			if (AMyBondageLifePlayerController* PC = RoomController.Get())
+			{
+				PC->ServerAnnounceControlChange(TargetAccount, EMyBondageLifeControlNotice::Orgasm, Clamped);
+			}
 		});
 }
 
@@ -4143,8 +4156,10 @@ void UMyBondageLifeAccountSubsystem::RequestSetKneel(const FString& TargetAccoun
 
 	const FString Path = FString::Printf(TEXT("/users/%s/kneel"), *TargetAccount);
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	const TWeakObjectPtr<AMyBondageLifePlayerController> RoomController(
+		Cast<AMyBondageLifePlayerController>(GetGameInstance()->GetFirstLocalPlayerController()));
 	SendFriendApiRequest(TEXT("POST"), Path, Body,
-		[WeakThis, TargetAccount, bForce](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, RoomController, TargetAccount, bForce](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
 			if (!Self || !bOk)
@@ -4152,6 +4167,11 @@ void UMyBondageLifeAccountSubsystem::RequestSetKneel(const FString& TargetAccoun
 				return;
 			}
 			Self->ApplyKneelEvent(TargetAccount, bForce, bForce ? Self->GetAccountName() : FString());
+			if (AMyBondageLifePlayerController* PC = RoomController.Get())
+			{
+				PC->ServerAnnounceControlChange(TargetAccount,
+					bForce ? EMyBondageLifeControlNotice::Kneel : EMyBondageLifeControlNotice::Release, 0);
+			}
 		});
 }
 

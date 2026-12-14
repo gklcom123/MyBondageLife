@@ -491,8 +491,6 @@ void UMyBondageLifeRestraintSlotsWidget::RefreshSlaveControlPanel()
 	}
 	const int32 ViewedOrgasm = bHasProfile ? FMath::Clamp(ViewedProfile.OrgasmControl, 0, 4) : 1;
 
-	static const TCHAR* OrgasmLabels[] = { TEXT("禁止"), TEXT("允许"), TEXT("轻微"), TEXT("猛烈"), TEXT("寸止") };
-
 	if (KneeButton)
 	{
 		KneeButton->SetVisibility(bIsMaster ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
@@ -516,7 +514,7 @@ void UMyBondageLifeRestraintSlotsWidget::RefreshSlaveControlPanel()
 		if (!OrgasmLabel) { OrgasmLabel = Cast<UTextBlock>(OrgasmButton->GetChildAt(0)); }
 		if (OrgasmLabel)
 		{
-			OrgasmLabel->SetText(FText::FromString(OrgasmLabels[ViewedOrgasm]));
+			OrgasmLabel->SetText(FText::FromString(UMyBondageLifeAccountSubsystem::GetOrgasmControlLabel(ViewedOrgasm)));
 		}
 		if (!OrgasmButton->OnClicked.IsAlreadyBound(this, &UMyBondageLifeRestraintSlotsWidget::HandleOrgasmClicked))
 		{

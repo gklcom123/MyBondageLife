@@ -515,6 +515,7 @@ public:
 	int32 GetThighIndex() const { return ThighIndex; }
 	int32 GetShoulderIndex() const { return ShoulderIndex; }
 	int32 GetOrgasmControl() const { return OrgasmControl; }
+	static const TCHAR* GetOrgasmControlLabel(int32 Level);
 	bool IsKneelForced() const { return bKneelForced; }
 	FString GetKneelForcedBy() const { return KneelForcedBy; }
 	void RequestSetOrgasmControl(const FString& TargetAccount, int32 Level);

@@ -56,6 +56,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "UObject/ConstructorHelpers.h"
 #include "CableComponent.h"
 #include "GameFramework/PlayerState.h"
 #include "InputMappingContext.h"
@@ -126,7 +127,9 @@ namespace
 
 AMyBondageLifePlayerController::AMyBondageLifePlayerController()
 {
-	// The front end is fully C++: no blueprint class is required.
+	// Keep a hard reference so the cooker includes the traction visual and its dependencies.
+	static ConstructorHelpers::FClassFinder<AActor> ChainCable(TEXT("/Game/FunctionActor_BP/Chain/ChainCable"));
+	ChainCableClass = ChainCable.Class;
 }
 
 // ---------------------------------------------------------------------------
@@ -946,6 +949,48 @@ void AMyBondageLifePlayerController::BroadcastSystemMessage(const FString& Messa
 		{
 			OtherController->ClientReceiveSystemMessage(Message);
 		}
+	}
+}
+
+void AMyBondageLifePlayerController::ServerAnnounceControlChange_Implementation(
+	const FString& TargetAccount, EMyBondageLifeControlNotice Notice, int32 Level)
+{
+	const AMyBondageLifeCharacter* Operator = Cast<AMyBondageLifeCharacter>(GetPawn());
+	UWorld* World = GetWorld();
+	if (!Operator || !World || TargetAccount.IsEmpty())
+	{
+		return;
+	}
+
+	for (TActorIterator<AMyBondageLifeCharacter> It(World); It; ++It)
+	{
+		const AMyBondageLifeCharacter* Target = *It;
+		if (!IsValid(Target) || Target == Operator || !Target->GetPlayerState()
+			|| !Target->GetAccountName().Equals(TargetAccount, ESearchCase::IgnoreCase))
+		{
+			continue;
+		}
+
+		const FString OperatorName = GetDisplayCharacterName();
+		const FString CharacterName = Target->GetCharacterName().ToString();
+		const FString& TargetName = CharacterName.IsEmpty() ? TargetAccount : CharacterName;
+		switch (Notice)
+		{
+		case EMyBondageLifeControlNotice::Kneel:
+			BroadcastSystemMessage(FString::Printf(TEXT("[%s]命令[%s]强制跪了下来"), *OperatorName, *TargetName));
+			break;
+		case EMyBondageLifeControlNotice::Release:
+			BroadcastSystemMessage(FString::Printf(TEXT("[%s]允许[%s]可以继续自由行动"), *OperatorName, *TargetName));
+			break;
+		case EMyBondageLifeControlNotice::Orgasm:
+			if (Level >= 0 && Level <= 4)
+			{
+				BroadcastSystemMessage(FString::Printf(TEXT("[%s]控制了[%s]的高潮进度为[%s]"),
+					*OperatorName, *TargetName, UMyBondageLifeAccountSubsystem::GetOrgasmControlLabel(Level)));
+			}
+			break;
+		}
+		return;
 	}
 }
 
@@ -4741,7 +4786,7 @@ void AMyBondageLifePlayerController::UpdateTractionChain()
 	UWorld* World = GetWorld();
 	const UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
-	if (!World || !Account)
+	if (!World || !Account || !IsLocalPlayerController())
 	{
 		return;
 	}
@@ -4760,7 +4805,7 @@ void AMyBondageLifePlayerController::UpdateTractionChain()
 		LeaderChar = Local;
 		for (TActorIterator<AMyBondageLifeCharacter> It(World); It; ++It)
 		{
-			if (IsValid(*It) && (*It)->GetAccountName() == Account->GetTractionFollowers()[0])
+			if (IsValid(*It) && (*It)->GetAccountName().Equals(Account->GetTractionFollowers()[0], ESearchCase::IgnoreCase))
 			{
 				FollowerChar = *It;
 				break;
@@ -4779,23 +4824,11 @@ void AMyBondageLifePlayerController::UpdateTractionChain()
 	}
 
 	// 蓝图 ChainCable：创建一次并调用 CreateLink(Master, Slave)。
-	if (!IsValid(ChainCableActor))
+	if (!IsValid(ChainCableActor) && ChainCableClass)
 	{
-		// 资产已移动到 FunctionActor_BP/Chain；保留旧路径作为兼容回退。
-		UClass* CableClass = LoadClass<AActor>(nullptr, TEXT("/Game/FunctionActor_BP/Chain/ChainCable.ChainCable_C"));
-		if (!CableClass)
-		{
-			CableClass = LoadClass<AActor>(nullptr, TEXT("/Game/BP/Chain/ChainCable.ChainCable_C"));
-		}
-		if (!CableClass)
-		{
-			UE_LOG(LogMyBondageLife, Warning, TEXT("Traction: ChainCable class not found"));
-			return;
-		}
-
 		FActorSpawnParameters SpawnParams;
 		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		ChainCableActor = World->SpawnActor<AActor>(CableClass, LeaderChar->GetActorLocation(), FRotator::ZeroRotator, SpawnParams);
+		ChainCableActor = World->SpawnActor<AActor>(ChainCableClass, LeaderChar->GetActorLocation(), FRotator::ZeroRotator, SpawnParams);
 
 		if (UFunction* CreateLink = ChainCableActor ? ChainCableActor->FindFunction(TEXT("CreateLink")) : nullptr)
 		{

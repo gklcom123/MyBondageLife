@@ -33,6 +33,14 @@ class AMyBondageLifeCharacter;
 class AMyBondageLifeDoor;
 class UMyBondageLifeQTEWidget;
 
+UENUM()
+enum class EMyBondageLifeControlNotice : uint8
+{
+	Kneel,
+	Release,
+	Orgasm
+};
+
 UCLASS()
 class UMyBondageLifeShopItemProxy : public UObject
 {
@@ -650,6 +658,9 @@ public:
 	/** 游戏设置（F10 打开，ESC 关闭）。 */
 	void ToggleSettings();
 
+	UFUNCTION(Server, Reliable)
+	void ServerAnnounceControlChange(const FString& TargetAccount, EMyBondageLifeControlNotice Notice, int32 Level);
+
 	// ---- 牵引 ----
 	void ToggleTractionFor(const FString& TargetAccount);
 	UFUNCTION()
@@ -671,6 +682,9 @@ public:
 
 	UPROPERTY(Transient)
 	TObjectPtr<AActor> ChainCableActor;
+
+	UPROPERTY()
+	TSubclassOf<AActor> ChainCableClass;
 
 	/** 家具交互时绑到角色身上的悬挂缆索（Actor_HangingCable 里的 Cable 组件）。 */
 	TArray<TWeakObjectPtr<class UCableComponent>> HangingCables;
