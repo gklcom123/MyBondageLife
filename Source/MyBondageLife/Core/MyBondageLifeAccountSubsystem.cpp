@@ -437,7 +437,10 @@ void UMyBondageLifeAccountSubsystem::LogOut()
 	SendPresenceOffline();
 
 
+	++AccountSessionGeneration;
 	bLoggedIn = false;
+	Token.Reset();
+	DisconnectRealtime();
 	StopFriendPolling();
 
 	Friends.Reset();
@@ -445,10 +448,65 @@ void UMyBondageLifeAccountSubsystem::LogOut()
 	SeenRequestIds.Reset();
 	AccountName.Reset();
 	AccountId.Reset();
-	Token.Reset();
+	OwnUid.Reset();
 	CharacterName.Reset();
 	CharacterClass = 1;
 	CreatedAt = FDateTime();
+	HeightScale = 1.0f;
+	HairIndex = MakeupIndex = EyeIndex = BreastIndex = WaistIndex = ThighIndex = 1;
+	ShoulderIndex = IdlePose = WalkPose = 0;
+	SkinId = SkinColorIndex = LastBgmId = OrgasmControl = 1;
+	bKneelForced = false;
+	KneelForcedBy.Reset();
+	Difficulty = TEXT("normal");
+	bCanChangeDifficulty = true;
+	DifficultyCooldownSeconds = SafewordCooldownSeconds = 0;
+	SafewordCooldownEndSeconds = 0.0;
+
+	UserProfiles.Reset();
+	UserProfileFetchSeconds.Reset();
+	bHasMaster = false;
+	ContractAsSlave = {};
+	ContractsAsMaster.Reset();
+	SeenContractRequestIds.Reset();
+	KnownOwnedAccounts.Reset();
+	OwnRomances.Reset();
+	ViewedRomances.Reset();
+	PendingNotifications.Reset();
+	NotifiedNotificationIds.Reset();
+	ResolvingNotificationIds.Reset();
+	LastNotificationCharacterName.Reset();
+
+	ViewedAccount.Reset();
+	EquippedRestraints.Reset();
+	RestraintLocks.Reset();
+	ViewedRestraints.Reset();
+	ViewedLocks.Reset();
+	OwnRestraintColors.Reset();
+	EquippedOutfits.Reset();
+	ViewedOutfits.Reset();
+	OwnOutfitColors.Reset();
+	OtherOutfitColors.Reset();
+	OtherOutfits.Reset();
+	Money = 0;
+	OwnedRestraintIds.Reset();
+	OwnedOutfitIds.Reset();
+
+	bHasQuestMaster = false;
+	QuestMasterAccount.Reset();
+	QuestRemainSeconds = 0;
+	DailyQuests.Reset();
+	WeeklyQuest = {};
+	SlaveQuestsAccount.Reset();
+	SlaveDailyQuests.Reset();
+	SlaveWeeklyQuest = {};
+
+	FurnitureStates.Reset();
+	FurnitureHostAccount.Reset();
+	DoorStates.Reset();
+	DoorHostAccount.Reset();
+	TractionLeader.Reset();
+	TractionFollowers.Reset();
 }
 
 FString UMyBondageLifeAccountSubsystem::GetDefaultRoomName() const
@@ -646,9 +704,10 @@ void UMyBondageLifeAccountSubsystem::SendFriendApiRequest(
 
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 	Request->OnProcessRequestComplete().BindLambda(
-		[WeakThis, Verb, Path, OnDone](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnectedSuccessfully)
+		[WeakThis, Generation = AccountSessionGeneration, Verb, Path, OnDone](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnectedSuccessfully)
 		{
-			if (!WeakThis.IsValid())
+			const UMyBondageLifeAccountSubsystem* Account = WeakThis.Get();
+			if (!Account || Account->AccountSessionGeneration != Generation)
 			{
 				return;
 			}

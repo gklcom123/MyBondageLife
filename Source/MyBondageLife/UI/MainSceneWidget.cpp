@@ -196,11 +196,13 @@ void UMainSceneWidget::BuildLayout()
 	UButton* JoinLocalRoomButton = CreateMenuButton(CenterBox, TEXT("\u52A0\u5165\u672C\u5730\u623F\u95F4"), MenuButtonHeight, true);
 	JoinLocalRoomButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandleJoinLocalRoomClicked);
 
-	// 游戏设置 / 离开游戏 - visible but not implemented yet.
+	// 游戏设置
 	UButton* SettingsButton = CreateMenuButton(CenterBox, TEXT("\u6E38\u620F\u8BBE\u7F6E"), MenuButtonHeight, true);
 	SettingsButton->SetToolTipText(FText::FromString(TEXT("\u5C1A\u672A\u5B9E\u73B0")));
 	SettingsButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandleSettingsClicked);
 
+	UButton* LogoutButton = CreateMenuButton(CenterBox, TEXT("退出登录"), MenuButtonHeight, true);
+	LogoutButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandleLogoutClicked);
 
 	// 离开游戏: closes the game process.
 	UButton* QuitButton = CreateMenuButton(CenterBox, TEXT("\u79BB\u5F00\u6E38\u620F"), MenuButtonHeight, true);
@@ -1021,6 +1023,27 @@ void UMainSceneWidget::HandleSettingsClicked()
 	{
 		PC->ToggleSettings();
 	}
+}
+
+void UMainSceneWidget::HandleLogoutClicked()
+{
+	UGameInstance* GameInstance = GetGameInstance();
+	UMyBondageLifeAccountSubsystem* Account = GameInstance
+		? GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>()
+		: nullptr;
+	AMyBondageLifePlayerController* PC = Cast<AMyBondageLifePlayerController>(GetOwningPlayer());
+	if (!Account || !Account->IsLoggedIn() || !PC)
+	{
+		return;
+	}
+
+	if (UMyBondageLifeSessionSubsystem* Session = GameInstance->GetSubsystem<UMyBondageLifeSessionSubsystem>())
+	{
+		Session->SetRoomSettings(FMyBondageLifeRoomSettings{});
+	}
+	Account->LogOut();
+	PC->HideMainScene();
+	PC->ShowLogin();
 }
 
 void UMainSceneWidget::HandleQuitClicked()

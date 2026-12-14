@@ -150,7 +150,8 @@ protected:
 	UFUNCTION()
 	void HandleSettingsClicked();
 
-
+	UFUNCTION()
+	void HandleLogoutClicked();
 
 	UFUNCTION()
 	void HandleQuitClicked();

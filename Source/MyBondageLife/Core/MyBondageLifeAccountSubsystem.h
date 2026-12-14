@@ -1026,6 +1026,7 @@ private:
 
 	bool bLoggedIn = false;
 	bool bAuthInFlight = false;
+	uint64 AccountSessionGeneration = 0;
 
 	FString AccountName;
 	FString AccountId;

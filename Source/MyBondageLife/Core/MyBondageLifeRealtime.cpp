@@ -92,11 +92,16 @@ void UMyBondageLifeAccountSubsystem::DisconnectRealtime()
 
 	if (RealtimeSocket.IsValid())
 	{
+		RealtimeSocket->OnConnected().Clear();
+		RealtimeSocket->OnConnectionError().Clear();
+		RealtimeSocket->OnClosed().Clear();
+		RealtimeSocket->OnMessage().Clear();
 		RealtimeSocket->Close();
 		RealtimeSocket.Reset();
 	}
 
 	bRealtimeConnected = false;
+	RealtimeRetryIndex = 0;
 }
 
 void UMyBondageLifeAccountSubsystem::HandleRealtimeMessage(const FString& InMessage)
