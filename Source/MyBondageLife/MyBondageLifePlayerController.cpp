@@ -2059,16 +2059,14 @@ void AMyBondageLifePlayerController::SetupInputComponent()
 	InputComponent->BindKey(EKeys::S, IE_Pressed, this, &AMyBondageLifePlayerController::HandleStandUpOnMove);
 	InputComponent->BindKey(EKeys::D, IE_Pressed, this, &AMyBondageLifePlayerController::HandleStandUpOnMove);
 
-	if (UWorld* SeatWorld = GetWorld())
+	if (UWorld* World = GetWorld())
 	{
-		SeatWorld->GetTimerManager().SetTimer(SeatProximityTimer, this,
-			&AMyBondageLifePlayerController::UpdateSeatProximity, 0.25f, true);
 	GetWorld()->GetTimerManager().SetTimer(OutlineTimer, FTimerDelegate::CreateUObject(this, &AMyBondageLifePlayerController::UpdateOutlineTrace), 0.2f, true);
 	GetWorld()->GetTimerManager().SetTimer(OutlineTimer, FTimerDelegate::CreateUObject(this, &AMyBondageLifePlayerController::UpdateOutlineTrace), 0.2f, true);
 	GetWorld()->GetTimerManager().SetTimer(BgmProximityTimer, FTimerDelegate::CreateUObject(this, &AMyBondageLifePlayerController::UpdateBgmProximity), 0.25f, true);
 
 		// 拘束染色：低频重申，保证远端一定拿到最新颜色
-		SeatWorld->GetTimerManager().SetTimer(RestraintColorSyncTimer, this,
+		World->GetTimerManager().SetTimer(RestraintColorSyncTimer, this,
 			&AMyBondageLifePlayerController::PushRestraintColors, 2.0f, true);
 	}
 
@@ -3358,7 +3356,11 @@ void AMyBondageLifePlayerController::ServerSetOutfitColors_Implementation(const 
 }
 void AMyBondageLifePlayerController::HandleInteractPressed()
 {
-	TryToggleSitting();
+	const AMyBondageLifeCharacter* SittingPawn = Cast<AMyBondageLifeCharacter>(GetPawn());
+	if (SittingPawn)
+	{
+		TryToggleSitting(SittingPawn->IsSitting() ? nullptr : FindNearbySeat(*SittingPawn));
+	}
 }
 
 void AMyBondageLifePlayerController::HandleSitKeyPressed()
@@ -3373,32 +3375,33 @@ void AMyBondageLifePlayerController::HandleSitKeyPressed()
 		return;
 	}
 
-	if (HandleFurnitureInteraction())
+	AActor* Target = NearbyFurnitureInteractionTarget.Get();
+	AMyBondageLifeFurnitureBase* Furniture = Cast<AMyBondageLifeFurnitureBase>(Target);
+	if (bInFurniture || Furniture)
 	{
+		HandleFurnitureInteraction(Furniture);
 		return;
 	}
 
-	if (bTractionFollower || bKneelApplied) { return; }
-	if (bClimaxLocked)
+	if (CanUseSeat())
 	{
-		return;
+		TryToggleSitting(Cast<AMyBondageLifeSeatBase>(Target));
 	}
-
-
-	// CantSit：规则开启时按 R 直接无效。
-	if (const UMyBondageLifeAccountSubsystem* SitAccount = GetGameInstance()
-		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
-	{
-		if (SitAccount->IsRuleEnabled(TEXT("CantSit")))
-		{
-			return;
-		}
-	}
-
-	TryToggleSitting();
 }
 
-void AMyBondageLifePlayerController::TryToggleSitting()
+bool AMyBondageLifePlayerController::CanUseSeat() const
+{
+	if (bTractionFollower || bKneelApplied || bClimaxLocked)
+	{
+		return false;
+	}
+
+	const UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	return !Account || !Account->IsRuleEnabled(TEXT("CantSit"));
+}
+
+void AMyBondageLifePlayerController::TryToggleSitting(AMyBondageLifeSeatBase* Seat)
 {
 	AMyBondageLifeCharacter* SittingPawn = Cast<AMyBondageLifeCharacter>(GetPawn());
 	if (!SittingPawn)
@@ -3412,7 +3415,7 @@ void AMyBondageLifePlayerController::TryToggleSitting()
 		return;
 	}
 
-	if (AMyBondageLifeSeatBase* Seat = FindNearbySeat(*SittingPawn))
+	if (Seat)
 	{
 		SittingPawn->ServerSitOnSeat(Seat);
 	}
@@ -3421,41 +3424,23 @@ void AMyBondageLifePlayerController::TryToggleSitting()
 AMyBondageLifeSeatBase* AMyBondageLifePlayerController::FindNearbySeat(const AMyBondageLifeCharacter& SittingPawn) const
 {
 	AMyBondageLifeSeatBase* Best = nullptr;
-	double BestDistanceSquared = AMyBondageLifeSeatBase::InteractionDistanceSquared;
+	double BestDistanceSquared = TNumericLimits<double>::Max();
+	const FVector PlayerLocation = SittingPawn.GetActorLocation();
 	for (TActorIterator<AMyBondageLifeSeatBase> It(GetWorld()); It; ++It)
 	{
-		if (It->FindClosestAvailableSitPoint(SittingPawn, BestDistanceSquared))
+		const double ActorDistanceSquared = FVector::DistSquared(PlayerLocation, It->GetActorLocation());
+		double PointRangeSquared = AMyBondageLifeSeatBase::InteractionDistanceSquared;
+		if (ActorDistanceSquared < BestDistanceSquared && It->FindClosestAvailableSitPoint(SittingPawn, PointRangeSquared))
 		{
 			Best = *It;
+			BestDistanceSquared = ActorDistanceSquared;
 		}
 	}
 	return Best;
 }
 
-void AMyBondageLifePlayerController::UpdateSeatProximity()
+void AMyBondageLifePlayerController::UpdateSeatHint(bool bShowHint)
 {
-	// CantSit：规则开启时不显示坐下提示，也不允许坐下。
-	if (const UMyBondageLifeAccountSubsystem* SitRuleAccount = GetGameInstance()
-		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
-	{
-		if (SitRuleAccount->IsRuleEnabled(TEXT("CantSit")))
-		{
-			if (SeatHintWidget)
-			{
-				SeatHintWidget->SetVisibility(ESlateVisibility::Collapsed);
-			}
-			return;
-		}
-	}
-
-	AMyBondageLifeCharacter* SittingPawn = Cast<AMyBondageLifeCharacter>(GetPawn());
-	if (!SittingPawn)
-	{
-		return;
-	}
-
-	// UI 提示："按[R]坐下"
-	const bool bShowHint = !SittingPawn->IsSitting() && FindNearbySeat(*SittingPawn) != nullptr;
 	if (bShowHint && !SeatHintWidget)
 	{
 		UClass* HintClass = LoadClass<UUserWidget>(nullptr, TEXT("/Game/UI/WBP_SitHint.WBP_SitHint_C"));
@@ -4940,7 +4925,7 @@ void AMyBondageLifePlayerController::ShowFurnitureHint(const FString& Text)
 	}
 	if (FurnitureHintWidget)
 	{
-		// 每次都写：使用独立控件，不会与椅子提示互相覆盖；避免首帧 HintText 尚未创建导致文本为空。
+		// 每帧更新文本，处理控件首帧尚未初始化 HintText 的情况。
 		FurnitureHintWidget->SetHintText(Text);
 		FurnitureHintWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
 	}
@@ -4953,11 +4938,17 @@ void AMyBondageLifePlayerController::UpdateFurnitureProximity()
 	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
 
-	NearbyFurniture = nullptr;
+	NearbyFurnitureInteractionTarget.Reset();
 	NearbyDoor = nullptr;
+	AMyBondageLifeFurnitureBase* NearbyFurniture = nullptr;
+	AMyBondageLifeFurnitureBase* BestFurnitureTarget = nullptr;
+	const TCHAR* FurnitureHint = nullptr;
+	double BestFurnitureDistanceSquared = TNumericLimits<double>::Max();
 	if (World && OwnPawn && Account)
 	{
-		float Best = 260.0f;
+		double BestInteractionDistance = 260.0;
+		const FVector PlayerLocation = OwnPawn->GetActorLocation();
+		const bool bHasRoomHost = !GetFurnitureHostAccount().IsEmpty();
 		for (TActorIterator<AMyBondageLifeFurnitureBase> It(World); It; ++It)
 		{
 			AMyBondageLifeFurnitureBase* Furniture = *It;
@@ -4965,20 +4956,54 @@ void AMyBondageLifePlayerController::UpdateFurnitureProximity()
 			{
 				continue;
 			}
-			const float Distance = FVector::Dist(OwnPawn->GetActorLocation(), Furniture->GetInteractionLocation());
-			if (Distance <= FMath::Min(Best, Furniture->InteractRange))
+			const double Distance = FVector::Dist(PlayerLocation, Furniture->GetInteractionLocation());
+			if (Distance > 260.0 || Distance > Furniture->InteractRange)
 			{
-				Best = Distance;
+				continue;
+			}
+			if (Distance <= BestInteractionDistance)
+			{
+				BestInteractionDistance = Distance;
 				NearbyFurniture = Furniture;
+			}
+
+			const double ActorDistanceSquared = FVector::DistSquared(PlayerLocation, Furniture->GetActorLocation());
+			if (!bHasRoomHost || ActorDistanceSquared >= BestFurnitureDistanceSquared)
+			{
+				continue;
+			}
+
+			const FMyBondageLifeFurnitureState* State = Account->FindFurniture(Furniture->GetFurnitureKey());
+			const TCHAR* Hint = nullptr;
+			if (!State || State->Occupant.IsEmpty())
+			{
+				Hint = TEXT("按[R]进入");
+			}
+			else if (!State->bLocked && CanLockOccupant(*State))
+			{
+				Hint = TEXT("按[R]上锁");
+			}
+			else if (State->bLocked && CanUnlockOccupant(*State))
+			{
+				Hint = TEXT("按[R]解锁");
+			}
+			if (Hint)
+			{
+				BestFurnitureTarget = Furniture;
+				BestFurnitureDistanceSquared = ActorDistanceSquared;
+				FurnitureHint = Hint;
 			}
 		}
 	}
 
-	AMyBondageLifeFurnitureBase* Furniture = NearbyFurniture.Get();
+	AMyBondageLifeFurnitureBase* Furniture = ActiveFurniture.Get();
+	if (!Furniture)
+	{
+		Furniture = NearbyFurniture;
+	}
 	const FMyBondageLifeFurnitureState* State = (Furniture && Account)
 		? Account->FindFurniture(Furniture->GetFurnitureKey()) : nullptr;
 
-	const bool bShow = Furniture != nullptr;
 	const FString Occupant = State ? State->Occupant : FString();
 	const FString OccupantName = State && !State->OccupantName.IsEmpty()
 		? State->OccupantName : Occupant;
@@ -4988,7 +5013,7 @@ void AMyBondageLifePlayerController::UpdateFurnitureProximity()
 
 	if (MainHudWidget && Furniture)
 	{
-		MainHudWidget->SetInterFurnitureInfo(bShow, Furniture->GetFurnitureDisplayName(), OccupantText);
+		MainHudWidget->SetInterFurnitureInfo(true, Furniture->GetFurnitureDisplayName(), OccupantText);
 
 	}
 	else if (MainHudWidget)
@@ -4996,67 +5021,76 @@ void AMyBondageLifePlayerController::UpdateFurnitureProximity()
 		MainHudWidget->SetInterFurnitureInfo(false, FString(), FString());
 	}
 
-	if (!bShow)
-	{
-		if (FurnitureHintWidget)
-		{
-			FurnitureHintWidget->SetVisibility(ESlateVisibility::Collapsed);
-		}
-
-		UpdateDoorProximity(OwnPawn, Account);
-		return;
-	}
-
 	const bool bMine = State && !State->Occupant.IsEmpty()
 		&& State->Occupant.Equals(Account->GetAccountName(), ESearchCase::IgnoreCase);
 	// 服务端已记录我在使用该家具但本地还没吸附：立即补上（避免事件竞态导致只变 UI 不动人）。
 	if (bMine && OwnPawn)
 	{
-
-		bInFurniture = true;
+		if (!bInFurniture || ActiveFurniture.Get() != Furniture)
+		{
+			AttachToFurniture(Furniture);
+		}
 		OwnPawn->bBlockMoveInput = true;   // 每帧强制，家具交互期间禁止移动
 	}
-
-	if (bMine && (!bInFurniture || ActiveFurniture.Get() != Furniture))
-	{
-		AttachToFurniture(Furniture);
-	}
-	else if (!bMine && bInFurniture && ActiveFurniture.Get() == Furniture && Account->GetFurnitureStates().Num() > 0)
+	else if (Account && bInFurniture && ActiveFurniture.IsValid() && Account->GetFurnitureStates().Num() > 0)
 	{
 		DetachFromFurniture(false);
 	}
-	
 
-	if (bInFurniture && bMine)
+	if (bInFurniture)
 	{
+		UpdateSeatHint(false);
+		if (!bMine)
+		{
+			if (FurnitureHintWidget)
+			{
+				FurnitureHintWidget->SetVisibility(ESlateVisibility::Collapsed);
+			}
+			return;
+		}
+
 		// 解锁后自动释放：避免被离线的人占住。
-		if (bWasLockedFurniture && State && !State->bLocked)
+		if (bWasLockedFurniture && !State->bLocked)
 		{
 			bWasLockedFurniture = false;
-		const FString KeyToRelease = Furniture->GetFurnitureKey();
-		DetachFromFurniture(true);
-		Account->ExitFurniture(KeyToRelease, GetFurnitureHostAccount());
+			const FString KeyToRelease = Furniture->GetFurnitureKey();
+			DetachFromFurniture(true);
+			Account->ExitFurniture(KeyToRelease, GetFurnitureHostAccount());
+			return;
+		}
+		bWasLockedFurniture = State->bLocked;
+		ShowFurnitureHint(State->bLocked ? TEXT("已被锁，无法逃脱") : TEXT("按[R]退出"));
 		return;
 	}
-		bWasLockedFurniture = State && State->bLocked;
 
-		ShowFurnitureHint(State->bLocked ? TEXT("已被锁，无法逃脱") : TEXT("按[R]退出"));
-	}
-	else if (Occupant.IsEmpty())
+	AMyBondageLifeSeatBase* Seat = World && OwnPawn && !OwnPawn->IsSitting() && CanUseSeat()
+		? FindNearbySeat(*OwnPawn) : nullptr;
+	const bool bShowSeatHint = Seat && FVector::DistSquared(OwnPawn->GetActorLocation(), Seat->GetActorLocation())
+		< BestFurnitureDistanceSquared;
+	UpdateSeatHint(bShowSeatHint);
+
+	if (bShowSeatHint)
 	{
-		ShowFurnitureHint(TEXT("按[R]进入"));
+		NearbyFurnitureInteractionTarget = Seat;
 	}
-	else if (State && !State->bLocked && CanLockOccupant(*State))
+	else if (BestFurnitureTarget)
 	{
-		ShowFurnitureHint(TEXT("按[R]上锁"));
+		NearbyFurnitureInteractionTarget = BestFurnitureTarget;
+		ShowFurnitureHint(FurnitureHint);
+		return;
 	}
-	else if (State && State->bLocked && CanUnlockOccupant(*State))
+
+	if (FurnitureHintWidget)
 	{
-		ShowFurnitureHint(TEXT("按[R]解锁"));
+		FurnitureHintWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (!NearbyFurniture)
+	{
+		UpdateDoorProximity(OwnPawn, Account);
 	}
 }
 
-bool AMyBondageLifePlayerController::HandleFurnitureInteraction()
+bool AMyBondageLifePlayerController::HandleFurnitureInteraction(AMyBondageLifeFurnitureBase* Furniture)
 {
 	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
@@ -5111,7 +5145,6 @@ bool AMyBondageLifePlayerController::HandleFurnitureInteraction()
 		return true;
 	}
 
-	AMyBondageLifeFurnitureBase* Furniture = NearbyFurniture.Get();
 	if (!Furniture)
 	{
 		return false;

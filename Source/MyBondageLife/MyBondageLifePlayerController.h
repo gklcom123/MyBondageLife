@@ -780,18 +780,14 @@ public:
 	UFUNCTION()
 	void HandleInteractPressed();
 
-	void TryToggleSitting();
-
-	UFUNCTION()
-	void UpdateSeatProximity();
+	void TryToggleSitting(AMyBondageLifeSeatBase* Seat);
+	bool CanUseSeat() const;
+	void UpdateSeatHint(bool bShowHint);
 
 	AMyBondageLifeSeatBase* FindNearbySeat(const AMyBondageLifeCharacter& SittingPawn) const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UMyBondageLifeSitHintWidget> SeatHintWidget;
-
-	FTimerHandle SeatProximityTimer;
-
 
 	void HandleSitKeyPressed();
 
@@ -799,7 +795,7 @@ public:
 	void HandleFriendInteractKeyPressed();
 
 	// ---- 固定式家具（牢笼等） ----
-	bool HandleFurnitureInteraction();
+	bool HandleFurnitureInteraction(class AMyBondageLifeFurnitureBase* Furniture);
 	void UpdateFurnitureProximity();
 	UFUNCTION()
 	void ApplyFurnitureState();
@@ -811,7 +807,7 @@ public:
 	bool CanUnlockOccupant(const struct FMyBondageLifeFurnitureState& State) const;
 	void ShowFurnitureHint(const FString& Text);
 
-	TWeakObjectPtr<class AMyBondageLifeFurnitureBase> NearbyFurniture;
+	TWeakObjectPtr<AActor> NearbyFurnitureInteractionTarget;
 
 	/** 靠近的门。 */
 	TWeakObjectPtr<AMyBondageLifeDoor> NearbyDoor;

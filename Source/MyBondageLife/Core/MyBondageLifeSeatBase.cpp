@@ -53,6 +53,16 @@ TArray<USceneComponent*> AMyBondageLifeSeatBase::GetSitPoints() const
 const USceneComponent* AMyBondageLifeSeatBase::FindClosestAvailableSitPoint(
 	const AMyBondageLifeCharacter& Character, double& MaxDistanceSquared) const
 {
+	const FVector Location = Character.GetActorLocation();
+	const TArray<USceneComponent*> Points = GetSitPoints();
+	if (!Points.ContainsByPredicate([&](const USceneComponent* Point)
+	{
+		return FVector::DistSquared(Location, Point->GetComponentLocation()) < MaxDistanceSquared;
+	}))
+	{
+		return nullptr;
+	}
+
 	TSet<FName> OccupiedPoints;
 	for (TActorIterator<AMyBondageLifeCharacter> It(GetWorld()); It; ++It)
 	{
@@ -63,8 +73,7 @@ const USceneComponent* AMyBondageLifeSeatBase::FindClosestAvailableSitPoint(
 	}
 
 	const USceneComponent* Closest = nullptr;
-	const FVector Location = Character.GetActorLocation();
-	for (const USceneComponent* Point : GetSitPoints())
+	for (const USceneComponent* Point : Points)
 	{
 		const double DistanceSquared = FVector::DistSquared(Location, Point->GetComponentLocation());
 		if (DistanceSquared < MaxDistanceSquared && !OccupiedPoints.Contains(Point->GetFName()))
