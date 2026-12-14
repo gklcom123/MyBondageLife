@@ -556,7 +556,7 @@ protected:
 	void SetEyeIndex(int32 NewEyeIndex);
 
 	/** DT_Restraint row names of the equipped items. */
-	UPROPERTY(Replicated, BlueprintReadOnly, Category="Restraint", meta = (AllowPrivateAccess = "true"))
+	UPROPERTY(ReplicatedUsing = OnRep_Restraints, BlueprintReadOnly, Category="Restraint", meta = (AllowPrivateAccess = "true"))
 	TArray<FName> RestraintItemIds;
 
 	UPROPERTY(Replicated, BlueprintReadOnly, Category="Restraint", meta = (AllowPrivateAccess = "true"))

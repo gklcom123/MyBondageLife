@@ -820,6 +820,11 @@ void AMyBondageLifeCharacter::ApplyMoveSpeed()
 
 void AMyBondageLifeCharacter::SetRestraints(const TArray<int32>& InSlots, const TArray<FName>& InItems)
 {
+	if (RestraintSlots == InSlots && RestraintItemIds == InItems)
+	{
+		return;
+	}
+
 	RestraintSlots = InSlots;
 	RestraintItemIds = InItems;
 

@@ -977,15 +977,15 @@ void AMyBondageLifePlayerController::ServerAnnounceControlChange_Implementation(
 		switch (Notice)
 		{
 		case EMyBondageLifeControlNotice::Kneel:
-			BroadcastSystemMessage(FString::Printf(TEXT("[%s]命令[%s]强制跪了下来"), *OperatorName, *TargetName));
+			BroadcastSystemMessage(FString::Printf(TEXT("%s命令%s强制跪了下来"), *OperatorName, *TargetName));
 			break;
 		case EMyBondageLifeControlNotice::Release:
-			BroadcastSystemMessage(FString::Printf(TEXT("[%s]允许[%s]可以继续自由行动"), *OperatorName, *TargetName));
+			BroadcastSystemMessage(FString::Printf(TEXT("%s允许%s可以继续自由行动"), *OperatorName, *TargetName));
 			break;
 		case EMyBondageLifeControlNotice::Orgasm:
 			if (Level >= 0 && Level <= 4)
 			{
-				BroadcastSystemMessage(FString::Printf(TEXT("[%s]控制了[%s]的高潮进度为[%s]"),
+				BroadcastSystemMessage(FString::Printf(TEXT("%s控制了%s的高潮进度为%s"),
 					*OperatorName, *TargetName, UMyBondageLifeAccountSubsystem::GetOrgasmControlLabel(Level)));
 			}
 			break;
@@ -1079,14 +1079,13 @@ void AMyBondageLifePlayerController::ShowPlayerInfo()
 	PlayerInfoWidget->OnAddFriendRequested.AddDynamic(this, &AMyBondageLifePlayerController::HandleAddFriendRequested);
 	PlayerInfoWidget->OnContractRequested.AddDynamic(this, &AMyBondageLifePlayerController::HandleContractRequested);
 
-	// A new body height has to reach this pawn (and replicate to everyone else).
+	// A new body height or hairstyle has to reach this pawn (and replicate to everyone else).
 	if (UGameInstance* GameInstance = GetGameInstance())
 	{
 		if (UMyBondageLifeAccountSubsystem* Account = GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>())
 		{
 			Account->OnHeightChanged.AddDynamic(this, &AMyBondageLifePlayerController::HandleHeightChanged);
 			Account->OnHairChanged.AddDynamic(this, &AMyBondageLifePlayerController::HandleHairChanged);
-			Account->OnRestraintsChanged.AddDynamic(this, &AMyBondageLifePlayerController::HandleRestraintsChanged);
 		}
 	}
 	PlayerInfoWidget->AddToViewport(PlayerInfoZOrder);
@@ -1846,6 +1845,12 @@ void AMyBondageLifePlayerController::OnPossess(APawn* InPawn)
 	RefreshChatInputState();
 }
 
+void AMyBondageLifePlayerController::AcknowledgePossession(APawn* InPawn)
+{
+	Super::AcknowledgePossession(InPawn);
+	PushRestraintsToPawn();
+}
+
 void AMyBondageLifePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	// 房主关闭游戏时，尽量先通知所有客机，避免它们进入重连等待。
@@ -1881,6 +1886,7 @@ void AMyBondageLifePlayerController::EndPlay(const EEndPlayReason::Type EndPlayR
 		{
 			if (UMyBondageLifeAccountSubsystem* Account = GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>())
 			{
+				Account->OnRestraintsChanged.RemoveDynamic(this, &AMyBondageLifePlayerController::HandleRestraintsChanged);
 				Account->SendPresenceOffline();
 			}
 		}
@@ -1924,7 +1930,7 @@ void AMyBondageLifePlayerController::BeginPlay()
 
 	// 统一字体：登录/菜单/游戏内控件都会在此后创建，用低频轮询持续覆盖。
 	const UGameInstance* GameInstance = GetGameInstance();
-	const UMyBondageLifeAccountSubsystem* Account = GameInstance
+	UMyBondageLifeAccountSubsystem* Account = GameInstance
 		? GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>()
 		: nullptr;
 	const UMyBondageLifeSessionSubsystem* Session = GameInstance
@@ -1933,6 +1939,11 @@ void AMyBondageLifePlayerController::BeginPlay()
 
 	const bool bLoggedIn = Account && Account->IsLoggedIn();
 	const bool bInSession = Session && Session->IsInSession();
+
+	if (Account)
+	{
+		Account->OnRestraintsChanged.AddUniqueDynamic(this, &AMyBondageLifePlayerController::HandleRestraintsChanged);
+	}
 
 	// Fresh world: make sure no stale move/look ignore survives the travel.
 	bGameplayInputBlocked = false;
@@ -1945,6 +1956,11 @@ void AMyBondageLifePlayerController::BeginPlay()
 
 	if (bInSession)
 	{
+		if (bLoggedIn)
+		{
+			Account->RefreshRestraints();
+		}
+
 		// Nameplates and the chat box only exist while in a room.
 		// The HUD hosts must exist before anything is placed inside them.
 		ShowMainHud();
@@ -2661,16 +2677,25 @@ void AMyBondageLifePlayerController::ServerSetRestraintPose_Implementation(bool 
 
 void AMyBondageLifePlayerController::PushRestraintsToPawn()
 {
-	UGameInstance* GameInstance = GetGameInstance();
-	UMyBondageLifeAccountSubsystem* Account = GameInstance
-		? GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>()
-		: nullptr;
-	if (!Account)
+	// The listen server's game instance contains the host's wardrobe, so only
+	// the owning controller may publish its account's snapshot.
+	AMyBondageLifeCharacter* TargetCharacter = Cast<AMyBondageLifeCharacter>(GetPawn());
+	if (!IsLocalPlayerController() || !TargetCharacter)
 	{
 		return;
 	}
 
-	const TMap<int32, FString> Equipped = Account->GetEquippedRestraints();
+	UGameInstance* GameInstance = GetGameInstance();
+	UMyBondageLifeAccountSubsystem* Account = GameInstance
+		? GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>()
+		: nullptr;
+	if (!Account || !Account->IsLoggedIn())
+	{
+		return;
+	}
+
+	TMap<int32, FString> Equipped = Account->GetEquippedRestraints();
+	Equipped.KeySort(TLess<int32>());
 
 	TArray<int32> Slots;
 	TArray<FName> Items;
@@ -2684,41 +2709,12 @@ void AMyBondageLifePlayerController::PushRestraintsToPawn()
 		Items.Add(FName(*Pair.Value));
 	}
 
-	if (HasAuthority())
-	{
-		if (AMyBondageLifeCharacter* TargetCharacter = Cast<AMyBondageLifeCharacter>(GetPawn()))
-		{
-			TargetCharacter->SetRestraints(Slots, Items);
-		}
-	}
-	else
+	TargetCharacter->SetRestraints(Slots, Items);
+	if (!HasAuthority())
 	{
 		ServerSetRestraints(Slots, Items);
-
-	// 拘束染色：每次推送拘束时一起下发，远端才能看到颜色
-	TArray<FString> RestraintColors;
-	for (int32 SlotIndex = 0; SlotIndex < FMyBondageLifeRestraintCatalog::SlotCount; ++SlotIndex)
-	{
-		const TMap<int32, FString> SlotColors = Account->GetRestraintColors(SlotIndex);
-		for (int32 Channel = 1; Channel <= 3; ++Channel)
-		{
-			const FString* Hex = SlotColors.Find(Channel);
-			RestraintColors.Add(Hex ? *Hex : FString());
-		}
 	}
-
-	if (HasAuthority())
-	{
-		if (AMyBondageLifeCharacter* ColorCharacter = Cast<AMyBondageLifeCharacter>(GetPawn()))
-		{
-			ColorCharacter->SetRestraintColors(RestraintColors);
-		}
-	}
-	else
-	{
-		ServerSetRestraintColors(RestraintColors);
-	}
-	}
+	PushRestraintColors();
 }
 
 void AMyBondageLifePlayerController::ServerSetRestraints_Implementation(const TArray<int32>& Slots, const TArray<FName>& Items)
@@ -3627,11 +3623,8 @@ void AMyBondageLifePlayerController::PushRestraintColors()
 
 	if (AMyBondageLifeCharacter* ColorPawn = Cast<AMyBondageLifeCharacter>(GetPawn()))
 	{
-		if (HasAuthority())
-		{
-			ColorPawn->SetRestraintColors(Colors);
-		}
-		else
+		ColorPawn->SetRestraintColors(Colors);
+		if (!HasAuthority())
 		{
 			ServerSetRestraintColors(Colors);
 		}
