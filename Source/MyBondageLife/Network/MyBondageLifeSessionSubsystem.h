@@ -146,6 +146,8 @@ private:
 	void BeginReconnect();
 	void AttemptReconnect();
 	void EndReconnect(bool bSuccess);
+	FReply HandleCancelReconnect();
+
 	void ShowReconnectOverlay(const FString& Message);
 	void UpdateReconnectOverlay(const FString& Message);
 	void HideReconnectOverlay();

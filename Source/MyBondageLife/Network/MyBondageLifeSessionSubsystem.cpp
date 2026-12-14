@@ -13,6 +13,8 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/SOverlay.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Input/SButton.h"
 #include "Styling/SlateBrush.h"
 #include "TextureResource.h"
 #include "Engine/Texture2D.h"
@@ -756,16 +758,44 @@ void UMyBondageLifeSessionSubsystem::ShowReconnectOverlay(const FString& Message
 			+ SOverlay::Slot()
 			[
 				SNew(SImage)
+				.Visibility(EVisibility::HitTestInvisible)
 				.ColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 1.0f))
 			]
 			+ SOverlay::Slot()
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
 			[
-				SAssignNew(ReconnectOverlayText, STextBlock)
-				.Text(FText::FromString(Message))
-				.ColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.95f, 1.0f)))
-				.Font(MyBondageLifeUI::Font(30))
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(HAlign_Center)
+				[
+					SAssignNew(ReconnectOverlayText, STextBlock)
+					.Text(FText::FromString(Message))
+					.ColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.95f, 1.0f)))
+					.Font(MyBondageLifeUI::Font(30))
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.HAlign(HAlign_Center)
+				.Padding(FMargin(0.0f, 24.0f, 0.0f, 0.0f))
+				[
+					SNew(SBox)
+					.WidthOverride(180.0f)
+					.HeightOverride(48.0f)
+					[
+						SNew(SButton)
+						.HAlign(HAlign_Center)
+						.VAlign(VAlign_Center)
+						.OnClicked(FOnClicked::CreateUObject(this, &UMyBondageLifeSessionSubsystem::HandleCancelReconnect))
+						[
+							SNew(STextBlock)
+							.Text(FText::FromString(TEXT("取消重连")))
+							.ColorAndOpacity(FSlateColor(FLinearColor(0.95f, 0.95f, 1.0f)))
+							.Font(MyBondageLifeUI::Font(22))
+						]
+					]
+				]
 			];
 		GEngine->GameViewport->AddViewportWidgetContent(ReconnectOverlay.ToSharedRef(), 90);
 	}
@@ -830,4 +860,17 @@ UTexture2D* UMyBondageLifeSessionSubsystem::CaptureReconnectScreenshot()
 	Texture->UpdateResource();
 	Texture->AddToRoot();
 	return Texture;
+}
+
+FReply UMyBondageLifeSessionSubsystem::HandleCancelReconnect()
+{
+	if (!bReconnecting)
+	{
+		return FReply::Handled();
+	}
+
+	UE_LOG(LogMyBondageLife, Log, TEXT("Session: reconnect cancelled by the player."));
+	EndReconnect(false);
+	LeaveRoom();
+	return FReply::Handled();
 }
