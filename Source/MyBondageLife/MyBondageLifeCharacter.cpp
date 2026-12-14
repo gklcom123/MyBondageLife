@@ -61,6 +61,10 @@ AMyBondageLifeCharacter::AMyBondageLifeCharacter()
 {
 	static ConstructorHelpers::FObjectFinder<USoundBase> GagCueFinder(TEXT("/Game/Sound/Gag/Gag_Cue.Gag_Cue"));
 	if (GagCueFinder.Succeeded()) { GagSoundCue = GagCueFinder.Object; }
+	LibidoGaspingAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("LibidoGaspingAudio"));
+	LibidoGaspingAudio->SetupAttachment(GetCapsuleComponent());
+	LibidoGaspingAudio->bAutoActivate = false;
+	LibidoGaspingAudio->bAllowSpatialization = false;
 	// Set size for collision capsule
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.0f);
 
@@ -212,6 +216,7 @@ void AMyBondageLifeCharacter::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	DOREPLIFETIME(AMyBondageLifeCharacter, OccupiedSeat);
 	DOREPLIFETIME(AMyBondageLifeCharacter, OccupiedSeatPoint);
 	DOREPLIFETIME(AMyBondageLifeCharacter, HangingCableFurnitureKey);
+	DOREPLIFETIME_CONDITION(AMyBondageLifeCharacter, bLibidoGasping, COND_SkipOwner);
 	DOREPLIFETIME(AMyBondageLifeCharacter, RestraintColorArray);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bRestraintLeg);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bCantMove);
@@ -1287,14 +1292,13 @@ void AMyBondageLifeCharacter::ApplyBlindEffect(float InDeltaTime)
 	PP.bOverride_AutoExposureBias = bActive;
 	PP.AutoExposureBias = -0.55f * BlindVisualLevel;
 
-	// 模糊：性欲比蒙眼更明显地拉近焦平面并压低 F 值。
-	PP.bOverride_DepthOfFieldFstop = bActive;
-	PP.DepthOfFieldFstop = FMath::Max(0.45f, 2.4f - 0.5f * BlindVisualLevel - 0.9f * LibidoVisualLevel);
+	PP.bOverride_DepthOfFieldFstop = bBlind;
+	PP.DepthOfFieldFstop = FMath::Max(0.45f, 2.4f - 0.5f * BlindVisualLevel);
 
-	PP.bOverride_DepthOfFieldFocalDistance = bActive;
-	PP.DepthOfFieldFocalDistance = FMath::Max(140.0f, 320.0f - 90.0f * LibidoVisualLevel);
+	PP.bOverride_DepthOfFieldFocalDistance = bBlind;
+	PP.DepthOfFieldFocalDistance = 320.0f;
 
-	PP.bOverride_DepthOfFieldSensorWidth = bActive;
+	PP.bOverride_DepthOfFieldSensorWidth = bBlind;
 	PP.DepthOfFieldSensorWidth = 24.0f;
 
 	// 性欲的粉色染色：越强越明显（不影响蒙眼的黑色暗角）。
@@ -2340,6 +2344,54 @@ void AMyBondageLifeCharacter::MulticastSystemMessage_Implementation(const FStrin
 void AMyBondageLifeCharacter::SetLibidoScreenLevel(int32 InLevel)
 {
 	LibidoScreenLevel = FMath::Clamp(InLevel, 0, 2);
+}
+
+void AMyBondageLifeCharacter::SetLibidoGasping(bool bEnabled)
+{
+	if (bLibidoGasping == bEnabled)
+	{
+		return;
+	}
+	bLibidoGasping = bEnabled;
+	OnRep_LibidoGasping();
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
+	else
+	{
+		ServerSetLibidoGasping(bEnabled);
+	}
+}
+
+void AMyBondageLifeCharacter::ServerSetLibidoGasping_Implementation(bool bEnabled)
+{
+	SetLibidoGasping(bEnabled);
+}
+
+void AMyBondageLifeCharacter::OnRep_LibidoGasping()
+{
+	if (!LibidoGaspingAudio || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	if (!bLibidoGasping)
+	{
+		LibidoGaspingAudio->OnAudioFinished.RemoveDynamic(this, &AMyBondageLifeCharacter::OnRep_LibidoGasping);
+		LibidoGaspingAudio->Stop();
+		return;
+	}
+	if (!bTriedLoadingLibidoGasping)
+	{
+		bTriedLoadingLibidoGasping = true;
+		const FSoftObjectPath SoundPath(TEXT("/Game/Characters/Sound/Sex/Sound_FemaleBreathing.Sound_FemaleBreathing"));
+		LibidoGaspingAudio->SetSound(Cast<USoundBase>(SoundPath.TryLoad()));
+	}
+	if (LibidoGaspingAudio->Sound && !LibidoGaspingAudio->IsPlaying())
+	{
+		LibidoGaspingAudio->OnAudioFinished.AddUniqueDynamic(this, &AMyBondageLifeCharacter::OnRep_LibidoGasping);
+		LibidoGaspingAudio->Play();
+	}
 }
 
 void AMyBondageLifeCharacter::BeginClimax()

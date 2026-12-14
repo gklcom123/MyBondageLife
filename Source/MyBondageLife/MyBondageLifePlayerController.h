@@ -1088,14 +1088,14 @@ public:
 	void TickLibidoAudio();
 
 	FTimerHandle LibidoAudioTimer;
+	FTimerHandle LibidoShakeTimer;
+	void PlayLibidoShake();
 
 	int32 LibidoEffectLevel = -1;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> HeartbeatAudio;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UAudioComponent> GaspingAudio;
 
 	float ComputeLibidoSum() const;
 

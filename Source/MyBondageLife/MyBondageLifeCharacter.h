@@ -720,6 +720,24 @@ protected:
 	/** 性欲值屏幕效果等级：0 < 40%，1 >= 40%，2 >= 70%（本地玩家）。 */
 public:
 	void SetLibidoScreenLevel(int32 InLevel);
+	void SetLibidoGasping(bool bEnabled);
+
+private:
+	UPROPERTY(ReplicatedUsing = OnRep_LibidoGasping)
+	bool bLibidoGasping = false;
+
+	UPROPERTY()
+	TObjectPtr<class UAudioComponent> LibidoGaspingAudio;
+
+	bool bTriedLoadingLibidoGasping = false;
+
+	UFUNCTION(Server, Reliable)
+	void ServerSetLibidoGasping(bool bEnabled);
+
+	UFUNCTION()
+	void OnRep_LibidoGasping();
+
+public:
 
 	// ---- 拘束穿戴流程（服务器权威） ----
 	UFUNCTION(Server, Reliable)

@@ -102,6 +102,7 @@
 
 #include "Components/PrimitiveComponent.h"
 #include "Camera/PlayerCameraManager.h"
+#include "UI/MyBondageLifeLibidoShake.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 
@@ -4129,11 +4130,25 @@ void AMyBondageLifePlayerController::TickSexLibido()
 void AMyBondageLifePlayerController::UpdateLibidoEffects(float Value)
 {
 	const int32 Level = (Value >= 70.0f) ? 2 : ((Value >= 40.0f) ? 1 : 0);
+	if (AMyBondageLifeCharacter* LibidoCharacter = Cast<AMyBondageLifeCharacter>(GetPawn()))
+	{
+		LibidoCharacter->SetLibidoScreenLevel(Level);
+		LibidoCharacter->SetLibidoGasping(Level >= 1);
+	}
 	if (Level == LibidoEffectLevel)
 	{
 		return;
 	}
 	LibidoEffectLevel = Level;
+	if (Level >= 2)
+	{
+		GetWorldTimerManager().SetTimer(LibidoShakeTimer, this,
+			&AMyBondageLifePlayerController::PlayLibidoShake, 3.0f, true);
+	}
+	else
+	{
+		GetWorldTimerManager().ClearTimer(LibidoShakeTimer);
+	}
 
 	if (UWorld* AudioWorld = GetWorld())
 	{
@@ -4148,13 +4163,7 @@ void AMyBondageLifePlayerController::UpdateLibidoEffects(float Value)
 		}
 	}
 
-	// 画面：交给角色的后处理合并（与蒙眼共存）。
-	if (AMyBondageLifeCharacter* LibidoCharacter = Cast<AMyBondageLifeCharacter>(GetPawn()))
-	{
-		LibidoCharacter->SetLibidoScreenLevel(Level);
-	}
-
-	// 音效：40% 心跳，70% 喘息；低于阈值即停。
+	// Heartbeat is a local effect. Breathing is replicated by the character.
 	auto EnsureAudio = [this](TObjectPtr<UAudioComponent>& Comp, const TCHAR* Path, bool bPlay)
 	{
 		if (bPlay)
@@ -4183,7 +4192,14 @@ void AMyBondageLifePlayerController::UpdateLibidoEffects(float Value)
 	};
 
 	EnsureAudio(HeartbeatAudio, TEXT("/Game/Characters/Sound/Sex/Sound_Heartbeat_Cue.Sound_Heartbeat_Cue"), Level >= 1);
-	EnsureAudio(GaspingAudio, TEXT("/Game/Characters/Sound/Sex/Sound_Gasping_Cue.Sound_Gasping_Cue"), Level >= 2);
+}
+
+void AMyBondageLifePlayerController::PlayLibidoShake()
+{
+	if (PlayerCameraManager && IsLocalPlayerController() && GetPawn() && LibidoEffectLevel >= 2)
+	{
+		PlayerCameraManager->StartCameraShake(UMyBondageLifeLibidoShake::StaticClass());
+	}
 }
 
 void AMyBondageLifePlayerController::TickLibidoAudio()
@@ -4199,10 +4215,6 @@ void AMyBondageLifePlayerController::TickLibidoAudio()
 	if (LibidoEffectLevel >= 1)
 	{
 		KeepPlaying(HeartbeatAudio);
-	}
-	if (LibidoEffectLevel >= 2)
-	{
-		KeepPlaying(GaspingAudio);
 	}
 }
 void AMyBondageLifePlayerController::BeginClimaxSequence()
