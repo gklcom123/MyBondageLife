@@ -439,6 +439,9 @@ void UMyBondageLifeAccountSubsystem::LogOut()
 
 
 	++AccountSessionGeneration;
+	BodyRequests.Reset();
+	UnsavedBodyFields.Reset();
+	bBodyRequestInFlight = false;
 	bLoggedIn = false;
 	Token.Reset();
 	DisconnectRealtime();
@@ -1075,7 +1078,7 @@ void UMyBondageLifeAccountSubsystem::RequestUpdateHeight(float NewHeightScale)
 
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 
-	SendFriendApiRequest(TEXT("PATCH"), TEXT("/users/me"), Body,
+	QueueBodyRequest(TEXT("PATCH"), TEXT("/users/me"), Body,
 		[WeakThis, ClampedScale](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
@@ -1485,7 +1488,7 @@ void UMyBondageLifeAccountSubsystem::RequestUpdateHair(int32 NewHairIndex)
 
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 
-	SendFriendApiRequest(TEXT("PATCH"), TEXT("/users/me"), Body,
+	QueueBodyRequest(TEXT("PATCH"), TEXT("/users/me"), Body,
 		[WeakThis, ClampedIndex](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
@@ -2357,7 +2360,7 @@ void UMyBondageLifeAccountSubsystem::RequestUpdateSkin(int32 NewSkinId)
 	Body->SetNumberField(TEXT("skinId"), ClampedId);
 
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
-	SendFriendApiRequest(TEXT("PATCH"), TEXT("/users/me"), Body,
+	QueueBodyRequest(TEXT("PATCH"), TEXT("/users/me"), Body,
 		[WeakThis, ClampedId](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
@@ -3849,7 +3852,7 @@ void UMyBondageLifeAccountSubsystem::RequestUpdateMakeup(int32 NewMakeupIndex)
 
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 
-	SendFriendApiRequest(TEXT("PATCH"), TEXT("/users/me/makeup"), Body,
+	QueueBodyRequest(TEXT("PATCH"), TEXT("/users/me/makeup"), Body,
 		[WeakThis, ClampedIndex](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
@@ -3878,7 +3881,7 @@ void UMyBondageLifeAccountSubsystem::RequestUpdateEye(int32 NewEyeIndex)
 	Body->SetNumberField(TEXT("eyeIndex"), ClampedIndex);
 
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
-	SendFriendApiRequest(TEXT("PATCH"), TEXT("/users/me/eye"), Body,
+	QueueBodyRequest(TEXT("PATCH"), TEXT("/users/me/eye"), Body,
 		[WeakThis, ClampedIndex](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
@@ -3910,7 +3913,7 @@ void UMyBondageLifeAccountSubsystem::RequestUpdateBodyProportions(int32 NewBreas
 	}
 
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
-	SendFriendApiRequest(TEXT("PATCH"), TEXT("/users/me/body-proportions"), Body,
+	QueueBodyRequest(TEXT("PATCH"), TEXT("/users/me/body-proportions"), Body,
 		[WeakThis, Breast, Waist, Thigh, Shoulder](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
@@ -3934,7 +3937,7 @@ void UMyBondageLifeAccountSubsystem::RequestUpdateSkinColor(int32 NewSkinColorIn
 	Body->SetNumberField(TEXT("skinColorIndex"), Clamped);
 
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
-	SendFriendApiRequest(TEXT("PATCH"), TEXT("/users/me/skin-color"), Body,
+	QueueBodyRequest(TEXT("PATCH"), TEXT("/users/me/skin-color"), Body,
 		[WeakThis, Clamped](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
@@ -4065,7 +4068,7 @@ void UMyBondageLifeAccountSubsystem::RequestUpdatePoses(int32 NewIdlePose, int32
 	Body->SetNumberField(TEXT("walkPose"), Walk);
 
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
-	SendFriendApiRequest(TEXT("PATCH"), TEXT("/users/me"), Body,
+	QueueBodyRequest(TEXT("PATCH"), TEXT("/users/me"), Body,
 		[WeakThis, Idle, Walk](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();

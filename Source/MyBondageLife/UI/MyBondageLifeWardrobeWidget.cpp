@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MyBondageLifeWardrobeWidget.h"
+#include "UI/MyBondageLifeBodyPresetMenu.h"
 #include "MyBondageLifeUIStyle.h"
 #include "MyBondageLifeRestraintSlotsWidget.h"
 #include "MyBondageLifeRestraintPickerWidget.h"
@@ -630,11 +631,32 @@ void UMyBondageLifeWardrobeWidget::NativeConstruct()
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>()
 		: nullptr)
 	{
-		Account->OnRestraintsChanged.AddDynamic(this, &UMyBondageLifeWardrobeWidget::HandleRestraintsChanged);
-		Account->OnSkinChanged.AddDynamic(this, &UMyBondageLifeWardrobeWidget::HandleSkinChanged);
+		Account->OnRestraintsChanged.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleRestraintsChanged);
+		Account->OnSkinChanged.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleSkinChanged);
+		Account->OnBodyPresetApplied.AddUObject(this, &UMyBondageLifeWardrobeWidget::RefreshBodyFromAccount);
 	}
 
-	// Start from the height the account service already has.
+	RefreshBodyFromAccount();
+}
+
+void UMyBondageLifeWardrobeWidget::NativeDestruct()
+{
+	if (BodyPresetMenu)
+	{
+		BodyPresetMenu->Close();
+	}
+	if (UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
+	{
+		Account->OnRestraintsChanged.RemoveDynamic(this, &UMyBondageLifeWardrobeWidget::HandleRestraintsChanged);
+		Account->OnSkinChanged.RemoveDynamic(this, &UMyBondageLifeWardrobeWidget::HandleSkinChanged);
+		Account->OnBodyPresetApplied.RemoveAll(this);
+	}
+	Super::NativeDestruct();
+}
+
+void UMyBondageLifeWardrobeWidget::RefreshBodyFromAccount()
+{
 	const UGameInstance* GameInstance = GetGameInstance();
 	const UMyBondageLifeAccountSubsystem* Account = GameInstance
 		? GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>()
@@ -678,9 +700,36 @@ void UMyBondageLifeWardrobeWidget::NativeConstruct()
 	IdlePoseIndex = Account ? FMath::Clamp(Account->GetIdlePose(), 0, 2) : 0;
 	WalkPoseIndex = Account ? FMath::Clamp(Account->GetWalkPose(), 0, 1) : 0;
 	SkinColorId = FMyBondageLifeSkinColorCatalog::ClampId(Account ? Account->GetSkinColorIndex() : 1);
+	RefreshSkinLabel();
 	RefreshSkinColorLabel();
 	RefreshBodyProportionLabels();
 	RefreshPoseLabels();
+}
+
+void UMyBondageLifeWardrobeWidget::OpenBodyPresets()
+{
+	if (bFriendMode || !IsPanelOpen() || BodyPresetMenu)
+	{
+		return;
+	}
+
+	BodyPresetMenu = NewObject<UMyBondageLifeBodyPresetMenu>(this);
+	if (!BodyPresetMenu->Open(GetOwningPlayer(), [WeakThis = TWeakObjectPtr<UMyBondageLifeWardrobeWidget>(this)]()
+	{
+		if (UMyBondageLifeWardrobeWidget* Self = WeakThis.Get())
+		{
+			Self->BodyPresetMenu = nullptr;
+			if (Self->PanelBorder)
+			{
+				Self->PanelBorder->SetIsEnabled(true);
+			}
+		}
+	}))
+	{
+		BodyPresetMenu = nullptr;
+		return;
+	}
+	PanelBorder->SetIsEnabled(false);
 }
 
 void UMyBondageLifeWardrobeWidget::SelectTab(int32 TabIndex)
@@ -2265,6 +2314,10 @@ void UMyBondageLifeWardrobeWidget::EnterFriendMode(const FString& InAccount)
 {
 	FriendAccount = InAccount;
 	bFriendMode = !InAccount.IsEmpty();
+	if (bFriendMode && BodyPresetMenu)
+	{
+		BodyPresetMenu->Close();
+	}
 	bPendingFriendOpen = bFriendMode;
 
 	if (bFriendMode && BodyTabLabel)
@@ -2489,6 +2542,10 @@ bool UMyBondageLifeWardrobeWidget::TryAdoptBlueprintLayout()
 
 void UMyBondageLifeWardrobeWidget::WireAdoptedLayout()
 {
+	if (UButton* SaveConfigButton = FindNamedButton(WidgetTree, TEXT("W_SaveConfig"), TEXT("W_SaveConfig")))
+	{
+		SaveConfigButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::OpenBodyPresets);
+	}
 	if (!WidgetTree)
 	{
 		return;
@@ -3175,6 +3232,11 @@ void UMyBondageLifeWardrobeWidget::HandleRestraintColorCommitted(int32 SlotIndex
 
 bool UMyBondageLifeWardrobeWidget::CloseTopPopup()
 {
+	if (BodyPresetMenu && BodyPresetMenu->CloseTopPopup())
+	{
+		return true;
+	}
+
 	auto IsShown = [](const UWidget* Widget)
 	{
 		return Widget && Widget->GetVisibility() != ESlateVisibility::Collapsed

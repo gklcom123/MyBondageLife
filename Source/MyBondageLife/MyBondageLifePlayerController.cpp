@@ -1849,6 +1849,13 @@ void AMyBondageLifePlayerController::AcknowledgePossession(APawn* InPawn)
 {
 	Super::AcknowledgePossession(InPawn);
 	PushRestraintsToPawn();
+	AMyBondageLifeCharacter* BodyPawn = Cast<AMyBondageLifeCharacter>(InPawn);
+	const UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	if (IsLocalPlayerController() && BodyPawn && Account && Account->IsLoggedIn())
+	{
+		BodyPawn->ApplyBodyPreset(Account->GetBodyProfile());
+	}
 }
 
 void AMyBondageLifePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)

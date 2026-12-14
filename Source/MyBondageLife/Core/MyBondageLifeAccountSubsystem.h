@@ -6,7 +6,10 @@
 #include "Containers/Ticker.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Subsystems/GameInstanceSubsystem.h"
+#include "Core/MyBondageLifeBodyProfile.h"
 #include "MyBondageLifeAccountSubsystem.generated.h"
+enum class EMyBondageLifeBodyPresetAction : uint8 { Save, Apply, Clear };
+
 /** Kinds of pending notification shown in the message center. */
 UENUM(BlueprintType)
 enum class EMyBondageLifeNotificationType : uint8
@@ -528,6 +531,15 @@ public:
 	int32 GetWalkPose() const { return WalkPose; }
 	void RequestUpdatePoses(int32 NewIdlePose, int32 NewWalkPose);
 
+	static constexpr int32 BodyPresetSlotCount = 3;
+	static constexpr int32 BodyPresetNameLimit = 8;
+	void ListBodyPresets(TFunction<void(const TArray<FString>& Names, const FText& Error)> OnDone);
+	void ChangeBodyPreset(EMyBondageLifeBodyPresetAction Action, int32 Slot, const FString& Name,
+		TFunction<void(const FString& SavedName, const FText& Error)> OnDone);
+	FMyBondageLifeBodyProfile GetBodyProfile() const;
+	DECLARE_MULTICAST_DELEGATE(FOnBodyPresetApplied);
+	FOnBodyPresetApplied OnBodyPresetApplied;
+
 	/** NewShoulder < 0 表示本次不修改肩宽。 */
 	void RequestUpdateBodyProportions(int32 NewBreast, int32 NewWaist, int32 NewThigh, int32 NewShoulder = -1);
 
@@ -1024,6 +1036,23 @@ private:
 		const FString& Path,
 		const TSharedPtr<class FJsonObject>& Body,
 		TFunction<void(bool bOk, int32 StatusCode, const TSharedPtr<class FJsonObject>& Json)>&& OnDone);
+
+	using FBodyRequestCallback = TFunction<void(bool, int32, const TSharedPtr<FJsonObject>&)>;
+	struct FQueuedBodyRequest
+	{
+		FString Verb;
+		FString Path;
+		TSharedPtr<FJsonObject> Payload;
+		FBodyRequestCallback OnDone;
+	};
+
+	void QueueBodyRequest(const FString& Verb, const FString& Path, const TSharedPtr<FJsonObject>& Payload,
+		FBodyRequestCallback OnDone);
+	void SendNextBodyRequest();
+	void ApplyBodyPresetProfile(const FMyBondageLifeBodyProfile& Profile);
+	TArray<FQueuedBodyRequest> BodyRequests;
+	TSet<FString> UnsavedBodyFields;
+	bool bBodyRequestInFlight = false;
 
 	bool bLoggedIn = false;
 	bool bAuthInFlight = false;

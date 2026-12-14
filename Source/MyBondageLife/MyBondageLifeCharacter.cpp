@@ -1782,6 +1782,42 @@ void AMyBondageLifeCharacter::ServerSetSkin_Implementation(int32 InSkinId)
 	ApplySkin();
 }
 
+void AMyBondageLifeCharacter::ApplyBodyPreset(const FMyBondageLifeBodyProfile& Profile)
+{
+	if (!Profile.IsValid())
+	{
+		return;
+	}
+
+	HeightScale = Profile.HeightScale;
+	HairIndex = Profile.HairIndex;
+	SkinId = Profile.SkinId;
+	SkinColorIndex = Profile.SkinColorIndex;
+	MakeupIndex = Profile.MakeupIndex;
+	EyeIndex = Profile.EyeIndex;
+	BreastIndex = Profile.BreastIndex;
+	WaistIndex = Profile.WaistIndex;
+	ThighIndex = Profile.ThighIndex;
+	ShoulderIndex = Profile.ShoulderIndex;
+	IdlePoseType = Profile.IdlePose;
+	WalkPoseType = Profile.WalkPose;
+
+	ApplyHeightScale();
+	ApplyHairStyle();
+	ApplySkin();
+	ApplyEye();
+	ApplyBodyProportions();
+	if (!HasAuthority())
+	{
+		ServerApplyBodyPreset(Profile);
+	}
+}
+
+void AMyBondageLifeCharacter::ServerApplyBodyPreset_Implementation(const FMyBondageLifeBodyProfile& Profile)
+{
+	ApplyBodyPreset(Profile);
+}
+
 void AMyBondageLifeCharacter::SetOutfitColors(const TArray<FString>& InColors)
 {
 	OutfitColorHex = InColors;

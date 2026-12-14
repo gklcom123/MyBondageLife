@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "Logging/LogMacros.h"
+#include "Core/MyBondageLifeBodyProfile.h"
 #include "MyBondageLifeCharacter.generated.h"
 
 class USpringArmComponent;
@@ -812,6 +813,11 @@ protected:
 public:
 	UFUNCTION(Server, Reliable)
 	void ServerSetSkin(int32 InSkinId);
+
+	void ApplyBodyPreset(const FMyBondageLifeBodyProfile& Profile);
+
+	UFUNCTION(Server, Reliable)
+	void ServerApplyBodyPreset(const FMyBondageLifeBodyProfile& Profile);
 
 	UPROPERTY(Transient)
 	TMap<FName, TObjectPtr<class UMaterialInstanceDynamic>> SkinBodyMaterials;

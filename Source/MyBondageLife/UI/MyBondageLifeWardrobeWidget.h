@@ -15,6 +15,7 @@ class UTextBlock;
 class UTexture2D;
 
 class UMyBondageLifeWardrobeWidget;
+class UMyBondageLifeBodyPresetMenu;
 
 /** Carries the slot / item of a button click into a per-instance handler. */
 UCLASS()
@@ -112,6 +113,15 @@ protected:
 
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
+
+	void RefreshBodyFromAccount();
+
+	UFUNCTION()
+	void OpenBodyPresets();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMyBondageLifeBodyPresetMenu> BodyPresetMenu;
 
 	void BuildLayout();
 
