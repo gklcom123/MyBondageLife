@@ -688,24 +688,7 @@ public:
 	UPROPERTY()
 	TSubclassOf<AActor> ChainCableClass;
 
-	/** 家具交互时绑到角色身上的悬挂缆索（Actor_HangingCable 里的 Cable 组件）。 */
-	TArray<TWeakObjectPtr<class UCableComponent>> HangingCables;
-	void AttachHangingCables(AActor* Furniture);
-
-	void ApplyHangingCablesTo(AActor* Furniture, USkeletalMeshComponent* CharMesh, bool bAttach,
-		TArray<TWeakObjectPtr<class UCableComponent>>* OutLocal);
-
-	TWeakObjectPtr<AActor> HangingCableFurniture;
-
-	UFUNCTION(Server, Reliable)
-	void ServerSetHangingCables(class AMyBondageLifeFurnitureBase* Furniture, const FString& FurnitureKey,
-		FVector FurnitureLocation, class AMyBondageLifeCharacter* TargetChar, bool bAttach);
-
-	UFUNCTION(NetMulticast, Reliable)
-	void MulticastSetHangingCables(class AMyBondageLifeFurnitureBase* Furniture, const FString& FurnitureKey,
-		FVector FurnitureLocation, class AMyBondageLifeCharacter* TargetChar, bool bAttach);
 	void SetFunctionButtonListVisible(bool bVisible);
-	void DetachHangingCables();
 
 	/** 统一 UI 字体：把已创建控件树里的所有 TextBlock 换成 AlimamaFangYuanTiVF-Thin-2_Font。 */
 	void ApplyUIFontsPass();

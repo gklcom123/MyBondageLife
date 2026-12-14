@@ -58,7 +58,6 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "UObject/ConstructorHelpers.h"
-#include "CableComponent.h"
 #include "GameFramework/PlayerState.h"
 #include "InputMappingContext.h"
 #include "MyBondageLife.h"
@@ -5613,191 +5612,6 @@ void AMyBondageLifePlayerController::CleanupStruggle(bool bSuccess)
 	StruggleItemId = NAME_None;
 }
 
-void AMyBondageLifePlayerController::ApplyHangingCablesTo(AActor* Furniture, USkeletalMeshComponent* CharMesh, bool bAttach,
-	TArray<TWeakObjectPtr<UCableComponent>>* OutLocal)
-{
-	if (!Furniture || !GetWorld())
-	{
-		return;
-	}
-
-	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
-	{
-		AActor* Actor = *It;
-		if (!IsValid(Actor))
-		{
-			continue;
-		}
-		if (!Actor->GetClass()->GetName().Contains(TEXT("HangingCable"), ESearchCase::IgnoreCase))
-		{
-			continue;
-		}
-		const bool bChildOfFurniture = Actor->GetAttachParentActor() == Furniture;
-		const bool bOwnedByFurniture = Actor->GetOwner() == Furniture;
-		const bool bVeryNearFurniture = FVector::DistSquared(Actor->GetActorLocation(), Furniture->GetActorLocation()) < FMath::Square(250.0f);
-		if (!bChildOfFurniture && !bOwnedByFurniture && !bVeryNearFurniture)
-		{
-			continue;
-		}
-
-		UCableComponent* Cable = Actor->FindComponentByClass<UCableComponent>();
-		if (!Cable)
-		{
-			continue;
-		}
-
-		if (!bAttach || !CharMesh)
-		{
-			Cable->SetAttachEndToComponent(nullptr);
-			Cable->EndLocation = FVector(0.0f, 8.0f, 0.0f);
-			continue;
-		}
-
-		FString SocketName = TEXT("hand_r");
-		bool bSlotFound = false;
-		auto ReadSlotFrom = [&SocketName, &bSlotFound](const FProperty* SlotProp, const UObject* TargetObject)
-		{
-			if (!SlotProp || !TargetObject) { return; }
-			if (const FStrProperty* StrProp = CastField<FStrProperty>(SlotProp))
-			{
-				const FString Configured = StrProp->GetPropertyValue_InContainer(TargetObject);
-				if (!Configured.IsEmpty()) { SocketName = Configured; bSlotFound = true; }
-			}
-			else if (const FNameProperty* NameProp = CastField<FNameProperty>(SlotProp))
-			{
-				const FName Configured = NameProp->GetPropertyValue_InContainer(TargetObject);
-				if (!Configured.IsNone()) { SocketName = Configured.ToString(); bSlotFound = true; }
-			}
-			else if (const FTextProperty* TextProp = CastField<FTextProperty>(SlotProp))
-			{
-				const FString Configured = TextProp->GetPropertyValue_InContainer(TargetObject).ToString();
-				if (!Configured.IsEmpty()) { SocketName = Configured; bSlotFound = true; }
-			}
-		};
-		ReadSlotFrom(Actor->GetClass()->FindPropertyByName(TEXT("HangingSlotName")), Actor);
-		if (!bSlotFound)
-		{
-			for (TFieldIterator<FProperty> PropIt(Actor->GetClass()); PropIt; ++PropIt)
-			{
-				const FString PropName = PropIt->GetName();
-				if (!PropName.Contains(TEXT("HangingSlot"), ESearchCase::IgnoreCase)
-					&& !PropName.Contains(TEXT("SlotName"), ESearchCase::IgnoreCase))
-				{
-					continue;
-				}
-				ReadSlotFrom(*PropIt, Actor);
-				if (bSlotFound) { break; }
-			}
-		}
-		if (!bSlotFound)
-		{
-			auto ReadTagSlot = [&SocketName, &bSlotFound](const TArray<FName>& InTags)
-			{
-				for (const FName& Tag : InTags)
-				{
-					const FString TagText = Tag.ToString();
-					if (TagText.StartsWith(TEXT("Slot:"), ESearchCase::IgnoreCase) && TagText.Len() > 5)
-					{
-						SocketName = TagText.Mid(5); bSlotFound = true; return;
-					}
-					if (TagText.Contains(TEXT("hanging"), ESearchCase::IgnoreCase))
-					{
-						SocketName = TagText; bSlotFound = true; return;
-					}
-				}
-			};
-			ReadTagSlot(Actor->Tags);
-			if (!bSlotFound && Cable) { ReadTagSlot(Cable->ComponentTags); }
-		}
-
-		Cable->SetAttachEndToComponent(CharMesh, FName(*SocketName));
-		Cable->EndLocation = FVector::ZeroVector;
-		if (OutLocal)
-		{
-			OutLocal->Add(Cable);
-		}
-	}
-}
-
-void AMyBondageLifePlayerController::AttachHangingCables(AActor* Furniture)
-{
-	DetachHangingCables();
-	AMyBondageLifeCharacter* OwnPawn = Cast<AMyBondageLifeCharacter>(GetPawn());
-	USkeletalMeshComponent* CharMesh = OwnPawn ? OwnPawn->GetMesh() : nullptr;
-	if (!Furniture || !CharMesh || !GetWorld())
-	{
-		return;
-	}
-
-	ApplyHangingCablesTo(Furniture, CharMesh, true, &HangingCables);
-	HangingCableFurniture = Furniture;
-
-	AMyBondageLifeFurnitureBase* FurnitureBase = Cast<AMyBondageLifeFurnitureBase>(Furniture);
-	ServerSetHangingCables(FurnitureBase,
-		FurnitureBase ? FurnitureBase->GetFurnitureKey() : FString(),
-		Furniture->GetActorLocation(), OwnPawn, true);
-
-	UE_LOG(LogMyBondageLife, Log, TEXT("Furniture: attached %d hanging cable(s)."), HangingCables.Num());
-}
-
-void AMyBondageLifePlayerController::DetachHangingCables()
-{
-	AMyBondageLifeCharacter* OwnPawn = Cast<AMyBondageLifeCharacter>(GetPawn());
-	USkeletalMeshComponent* CharMesh = OwnPawn ? OwnPawn->GetMesh() : nullptr;
-	AActor* CableFurniture = HangingCableFurniture.Get();
-
-	if (CableFurniture && CharMesh)
-	{
-		AMyBondageLifeFurnitureBase* FurnitureBase = Cast<AMyBondageLifeFurnitureBase>(CableFurniture);
-		ServerSetHangingCables(FurnitureBase,
-			FurnitureBase ? FurnitureBase->GetFurnitureKey() : FString(),
-			CableFurniture->GetActorLocation(), OwnPawn, false);
-		ApplyHangingCablesTo(CableFurniture, CharMesh, false, nullptr);
-	}
-	else
-	{
-		for (const TWeakObjectPtr<UCableComponent>& WeakCable : HangingCables)
-		{
-			if (UCableComponent* Cable = WeakCable.Get())
-			{
-				Cable->SetAttachEndToComponent(nullptr);
-				Cable->EndLocation = FVector(0.0f, 8.0f, 0.0f);
-			}
-		}
-	}
-
-	HangingCables.Reset();
-	HangingCableFurniture = nullptr;
-}
-
-void AMyBondageLifePlayerController::ServerSetHangingCables_Implementation(AMyBondageLifeFurnitureBase* Furniture,
-	const FString& FurnitureKey, FVector FurnitureLocation, AMyBondageLifeCharacter* TargetChar, bool bAttach)
-{
-	MulticastSetHangingCables(Furniture, FurnitureKey, FurnitureLocation, TargetChar, bAttach);
-}
-
-void AMyBondageLifePlayerController::MulticastSetHangingCables_Implementation(AMyBondageLifeFurnitureBase* Furniture,
-	const FString& FurnitureKey, FVector FurnitureLocation, AMyBondageLifeCharacter* TargetChar, bool bAttach)
-{
-	AActor* ResolvedFurniture = Furniture;
-	if (!ResolvedFurniture && GetWorld())
-	{
-		for (TActorIterator<AMyBondageLifeFurnitureBase> It(GetWorld()); It; ++It)
-		{
-			AMyBondageLifeFurnitureBase* Candidate = *It;
-			if (!Candidate) { continue; }
-			if ((!FurnitureKey.IsEmpty() && Candidate->GetFurnitureKey() == FurnitureKey)
-				|| FVector::DistSquared(Candidate->GetActorLocation(), FurnitureLocation) < FMath::Square(250.0f))
-			{
-				ResolvedFurniture = Candidate;
-				break;
-			}
-		}
-	}
-
-	USkeletalMeshComponent* TargetMesh = TargetChar ? TargetChar->GetMesh() : nullptr;
-	ApplyHangingCablesTo(ResolvedFurniture, TargetMesh, bAttach, nullptr);
-}
 void AMyBondageLifePlayerController::SetFunctionButtonListVisible(bool bVisible)
 {
 	if (!MainHudWidget || !MainHudWidget->WidgetTree)
@@ -5880,7 +5694,6 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 
 	OwnPawn->ApplyFullAnmi(true);
 	OwnPawn->ServerSetFullAnmi(true);
-	AttachHangingCables(Furniture);
 	// 交互任何 MyBondageLifeFurnitureBase 家具时隐藏主界面功能按钮列表。
 	SetFunctionButtonListVisible(false);
 	FTransform SocketTransform = Furniture->GetInteractionTransform();
@@ -5892,7 +5705,7 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 	SocketTransform.SetScale3D(OwnPawn->GetActorScale3D());
 	OwnPawn->SetActorTransform(SocketTransform, false, nullptr, ETeleportType::TeleportPhysics);
 	// 服务器也要传送，否则客机会被服务器位置纠正回原地。
-	OwnPawn->ServerTeleportToFurniture(SocketTransform.GetLocation(), SocketTransform.Rotator());
+	OwnPawn->ServerTeleportToFurniture(SocketTransform.GetLocation(), SocketTransform.Rotator(), Furniture->GetFurnitureKey());
 
 	if (UAnimMontage* Montage = Furniture->GetInteractionMontage())
 	{
@@ -5912,7 +5725,6 @@ void AMyBondageLifePlayerController::DetachFromFurniture(bool bMoveForward)
 	{
 		DetachPawn->SetFurnitureIgnoreHeelPublic(false);
 	}
-	DetachHangingCables();
 	AMyBondageLifeCharacter* OwnPawn = Cast<AMyBondageLifeCharacter>(GetPawn());
 	if (OwnPawn)
 	{

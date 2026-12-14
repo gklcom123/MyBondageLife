@@ -13,6 +13,8 @@ class UCameraComponent;
 class UInputAction;
 class APlayerState;
 class AMyBondageLifeSeatBase;
+class AMyBondageLifeFurnitureBase;
+class UCableComponent;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -678,6 +680,7 @@ protected:
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	virtual void PostInitializeComponents() override;
 
@@ -751,11 +754,35 @@ public:
 	void ServerSetFullAnmi(bool bEnabled);
 
 	UFUNCTION(Server, Reliable)
-	void ServerTeleportToFurniture(FVector Location, FRotator Rotation);
+	void ServerTeleportToFurniture(FVector Location, FRotator Rotation, const FString& FurnitureKey);
 
 	UFUNCTION(Server, Reliable)
 	void ServerLeaveFurniture();
 
+private:
+	UPROPERTY(ReplicatedUsing = OnRep_HangingCableFurnitureKey)
+	FString HangingCableFurnitureKey;
+
+	UFUNCTION()
+	void OnRep_HangingCableFurnitureKey();
+
+	void RefreshHangingCables();
+	void RestoreHangingCables();
+
+	struct FHangingCableBinding
+	{
+		TWeakObjectPtr<UCableComponent> Cable;
+		FComponentReference OriginalTarget;
+		FName OriginalSocket;
+		FVector OriginalEndLocation;
+		bool bOriginallyAttached = false;
+	};
+
+	TArray<FHangingCableBinding> HangingCableBindings;
+	TWeakObjectPtr<AMyBondageLifeFurnitureBase> HangingCableFurniture;
+	FTimerHandle HangingCableRefreshTimer;
+
+public:
 	UFUNCTION(NetMulticast, Reliable)
 	void MulticastSetFullAnmi(bool bEnabled);
 

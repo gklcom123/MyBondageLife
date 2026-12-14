@@ -211,6 +211,7 @@ void AMyBondageLifeCharacter::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	DOREPLIFETIME(AMyBondageLifeCharacter, SittingOffset);
 	DOREPLIFETIME(AMyBondageLifeCharacter, OccupiedSeat);
 	DOREPLIFETIME(AMyBondageLifeCharacter, OccupiedSeatPoint);
+	DOREPLIFETIME(AMyBondageLifeCharacter, HangingCableFurnitureKey);
 	DOREPLIFETIME(AMyBondageLifeCharacter, RestraintColorArray);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bRestraintLeg);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bCantMove);
@@ -2735,7 +2736,7 @@ void AMyBondageLifeCharacter::MulticastSetFullAnmi_Implementation(bool bEnabled)
 	ApplyFullAnmi(bEnabled);
 }
 
-void AMyBondageLifeCharacter::ServerTeleportToFurniture_Implementation(FVector Location, FRotator Rotation)
+void AMyBondageLifeCharacter::ServerTeleportToFurniture_Implementation(FVector Location, FRotator Rotation, const FString& FurnitureKey)
 {
 	// 服务器也要关碰撞与移动，否则胶囊与笼子碰撞会把角色挤出去（水平偏移）。
 	if (UCapsuleComponent* Capsule = GetCapsuleComponent())
@@ -2752,10 +2753,23 @@ void AMyBondageLifeCharacter::ServerTeleportToFurniture_Implementation(FVector L
 	}
 
 	SetActorLocationAndRotation(Location, Rotation, false, nullptr, ETeleportType::TeleportPhysics);
+	if (HangingCableFurnitureKey != FurnitureKey)
+	{
+		HangingCableFurnitureKey = FurnitureKey;
+		OnRep_HangingCableFurnitureKey();
+		ForceNetUpdate();
+	}
 }
 
 void AMyBondageLifeCharacter::ServerLeaveFurniture_Implementation()
 {
+	if (!HangingCableFurnitureKey.IsEmpty())
+	{
+		HangingCableFurnitureKey.Reset();
+		OnRep_HangingCableFurnitureKey();
+		ForceNetUpdate();
+	}
+
 	if (UCapsuleComponent* Capsule = GetCapsuleComponent())
 	{
 		Capsule->SetCollisionProfileName(TEXT("Pawn"));
