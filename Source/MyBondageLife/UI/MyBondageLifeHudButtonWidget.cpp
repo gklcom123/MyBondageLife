@@ -79,14 +79,6 @@ TSharedRef<SWidget> UMyBondageLifeHudButtonWidget::RebuildWidget()
 			IconSize->AddChild(IconOverlay);
 
 			EntryButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("W_Button"));
-			{
-				FButtonStyle Transparent;
-				Transparent.Normal.DrawAs = ESlateBrushDrawType::NoDrawType;
-				Transparent.Hovered.DrawAs = ESlateBrushDrawType::NoDrawType;
-				Transparent.Pressed.DrawAs = ESlateBrushDrawType::NoDrawType;
-				Transparent.Disabled.DrawAs = ESlateBrushDrawType::NoDrawType;
-				EntryButton->SetStyle(Transparent);
-			}
 			IconOverlay->AddChildToOverlay(EntryButton);
 
 			EntryIcon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("W_Icon"));
@@ -135,6 +127,13 @@ TSharedRef<SWidget> UMyBondageLifeHudButtonWidget::RebuildWidget()
 
 		if (EntryButton)
 		{
+			FButtonStyle Style = EntryButton->GetStyle();
+			Style.Normal.DrawAs = ESlateBrushDrawType::NoDrawType;
+			Style.Hovered.DrawAs = ESlateBrushDrawType::NoDrawType;
+			Style.Pressed.DrawAs = ESlateBrushDrawType::NoDrawType;
+			Style.Disabled.DrawAs = ESlateBrushDrawType::NoDrawType;
+			EntryButton->SetStyle(Style);
+
 			// 按下即触发：第一次点击不再被"抢焦点"吃掉
 			EntryButton->SetClickMethod(EButtonClickMethod::MouseDown);
 			EntryButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeHudButtonWidget::HandleClicked);
