@@ -201,6 +201,7 @@ void AMyBondageLifeCharacter::RestoreHangingCables()
 
 void AMyBondageLifeCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	GetWorldTimerManager().ClearTimer(LibidoGaspingTimer);
 	GetWorldTimerManager().ClearTimer(HangingCableRefreshTimer);
 	RestoreHangingCables();
 	Super::EndPlay(EndPlayReason);

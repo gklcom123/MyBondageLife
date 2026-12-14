@@ -65,6 +65,9 @@ AMyBondageLifeCharacter::AMyBondageLifeCharacter()
 	LibidoGaspingAudio->SetupAttachment(GetCapsuleComponent());
 	LibidoGaspingAudio->bAutoActivate = false;
 	LibidoGaspingAudio->bAllowSpatialization = false;
+	static ConstructorHelpers::FObjectFinder<USoundBase> GaspingCue(
+		TEXT("/Game/Sound/Other/Gasp_Cue.Gasp_Cue"));
+	LibidoGaspingAudio->SetSound(GaspingCue.Object);
 	// Set size for collision capsule
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.0f);
 
@@ -216,7 +219,6 @@ void AMyBondageLifeCharacter::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	DOREPLIFETIME(AMyBondageLifeCharacter, OccupiedSeat);
 	DOREPLIFETIME(AMyBondageLifeCharacter, OccupiedSeatPoint);
 	DOREPLIFETIME(AMyBondageLifeCharacter, HangingCableFurnitureKey);
-	DOREPLIFETIME_CONDITION(AMyBondageLifeCharacter, bLibidoGasping, COND_SkipOwner);
 	DOREPLIFETIME(AMyBondageLifeCharacter, RestraintColorArray);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bRestraintLeg);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bCantMove);
@@ -2353,10 +2355,17 @@ void AMyBondageLifeCharacter::SetLibidoGasping(bool bEnabled)
 		return;
 	}
 	bLibidoGasping = bEnabled;
-	OnRep_LibidoGasping();
 	if (HasAuthority())
 	{
-		ForceNetUpdate();
+		if (bEnabled)
+		{
+			ScheduleLibidoGasp();
+		}
+		else
+		{
+			GetWorldTimerManager().ClearTimer(LibidoGaspingTimer);
+			MulticastLibidoGasp(false);
+		}
 	}
 	else
 	{
@@ -2369,28 +2378,38 @@ void AMyBondageLifeCharacter::ServerSetLibidoGasping_Implementation(bool bEnable
 	SetLibidoGasping(bEnabled);
 }
 
-void AMyBondageLifeCharacter::OnRep_LibidoGasping()
+void AMyBondageLifeCharacter::ScheduleLibidoGasp()
+{
+	GetWorldTimerManager().SetTimer(LibidoGaspingTimer, this,
+		&AMyBondageLifeCharacter::PlayLibidoGasp, FMath::FRandRange(9.0f, 12.0f), false);
+}
+
+void AMyBondageLifeCharacter::PlayLibidoGasp()
+{
+	if (!bLibidoGasping)
+	{
+		return;
+	}
+	MulticastLibidoGasp(true);
+	ScheduleLibidoGasp();
+}
+
+void AMyBondageLifeCharacter::MulticastLibidoGasp_Implementation(bool bPlay)
 {
 	if (!LibidoGaspingAudio || GetNetMode() == NM_DedicatedServer)
 	{
 		return;
 	}
-	if (!bLibidoGasping)
+	if (bPlay)
 	{
-		LibidoGaspingAudio->OnAudioFinished.RemoveDynamic(this, &AMyBondageLifeCharacter::OnRep_LibidoGasping);
+		if (LibidoGaspingAudio->Sound && !LibidoGaspingAudio->IsPlaying())
+		{
+			LibidoGaspingAudio->Play();
+		}
+	}
+	else
+	{
 		LibidoGaspingAudio->Stop();
-		return;
-	}
-	if (!bTriedLoadingLibidoGasping)
-	{
-		bTriedLoadingLibidoGasping = true;
-		const FSoftObjectPath SoundPath(TEXT("/Game/Characters/Sound/Sex/Sound_FemaleBreathing.Sound_FemaleBreathing"));
-		LibidoGaspingAudio->SetSound(Cast<USoundBase>(SoundPath.TryLoad()));
-	}
-	if (LibidoGaspingAudio->Sound && !LibidoGaspingAudio->IsPlaying())
-	{
-		LibidoGaspingAudio->OnAudioFinished.AddUniqueDynamic(this, &AMyBondageLifeCharacter::OnRep_LibidoGasping);
-		LibidoGaspingAudio->Play();
 	}
 }
 

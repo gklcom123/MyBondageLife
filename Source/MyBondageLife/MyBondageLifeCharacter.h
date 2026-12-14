@@ -723,19 +723,20 @@ public:
 	void SetLibidoGasping(bool bEnabled);
 
 private:
-	UPROPERTY(ReplicatedUsing = OnRep_LibidoGasping)
 	bool bLibidoGasping = false;
+	FTimerHandle LibidoGaspingTimer;
+
+	void ScheduleLibidoGasp();
+	void PlayLibidoGasp();
 
 	UPROPERTY()
 	TObjectPtr<class UAudioComponent> LibidoGaspingAudio;
 
-	bool bTriedLoadingLibidoGasping = false;
-
 	UFUNCTION(Server, Reliable)
 	void ServerSetLibidoGasping(bool bEnabled);
 
-	UFUNCTION()
-	void OnRep_LibidoGasping();
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastLibidoGasp(bool bPlay);
 
 public:
 
