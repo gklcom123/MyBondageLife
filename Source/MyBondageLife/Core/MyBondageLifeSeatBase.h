@@ -7,17 +7,27 @@
 #include "MyBondageLifeSeatBase.generated.h"
 
 class USceneComponent;
+class AMyBondageLifeCharacter;
 
-/** Shared parent for ordinary chairs and benches. Child Blueprints supply their mesh and SitPoint. */
+/** Shared parent for chairs and benches. Child Blueprints place the mesh and seat points. */
 UCLASS(Abstract, Blueprintable)
 class MYBONDAGELIFE_API AMyBondageLifeSeatBase : public AActor
 {
 	GENERATED_BODY()
 
 public:
-	/** Returns the child Blueprint's SitPoint, which defines where the character sits and faces. */
+	/** Returns the first configured sit point for existing Blueprint callers. */
 	UFUNCTION(BlueprintPure, Category = "Seat")
 	USceneComponent* GetSitPoint() const;
+
+	/** Numbered SitPoint_0, SitPoint_1, ... take precedence over the legacy single SitPoint. */
+	UFUNCTION(BlueprintPure, Category = "Seat")
+	TArray<USceneComponent*> GetSitPoints() const;
+
+	/** Finds the closest unoccupied point and updates the distance limit for subsequent seats. */
+	const USceneComponent* FindClosestAvailableSitPoint(const AMyBondageLifeCharacter& Character, double& MaxDistanceSquared) const;
+
+	static constexpr double InteractionDistanceSquared = 100.0 * 100.0;
 
 	double GetSitOffset() const { return SitOffset; }
 

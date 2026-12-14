@@ -25,6 +25,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Core/MyBondageLifeAccountSubsystem.h"
+#include "Core/MyBondageLifeSeatBase.h"
 #include "Engine/GameInstance.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerState.h"
@@ -209,6 +210,7 @@ void AMyBondageLifeCharacter::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	DOREPLIFETIME(AMyBondageLifeCharacter, SittingRotation);
 	DOREPLIFETIME(AMyBondageLifeCharacter, SittingOffset);
 	DOREPLIFETIME(AMyBondageLifeCharacter, OccupiedSeat);
+	DOREPLIFETIME(AMyBondageLifeCharacter, OccupiedSeatPoint);
 	DOREPLIFETIME(AMyBondageLifeCharacter, RestraintColorArray);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bRestraintLeg);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bCantMove);
@@ -479,8 +481,7 @@ void AMyBondageLifeCharacter::Tick(float DeltaSeconds)
 
 		if (bMoveKeyDown)
 		{
-			const FVector StandLocation = GetActorLocation() + GetActorForwardVector() * 150.0f;
-			ServerSetSitting(false, StandLocation, GetActorRotation());
+			ServerStandUp();
 		}
 	}
 
@@ -1990,14 +1991,45 @@ void AMyBondageLifeCharacter::SetOutfitColorChannel(int32 SlotIndex, int32 Chann
 // Sitting
 // ---------------------------------------------------------------------------
 
-void AMyBondageLifeCharacter::ServerSetSitting_Implementation(bool bSit, FVector SeatLocation, FRotator SeatRotation, float SeatOffset, AActor* SeatActor)
+void AMyBondageLifeCharacter::ServerSitOnSeat_Implementation(AMyBondageLifeSeatBase* Seat)
 {
-	bSitting = bSit;
-	SittingLocation = SeatLocation;
-	SittingRotation = SeatRotation;
-	SittingOffset = SeatOffset;
-	OccupiedSeat = bSit ? SeatActor : nullptr;
+	if (bSitting || !IsValid(Seat) || Seat->GetWorld() != GetWorld())
+	{
+		return;
+	}
+
+	// Only the room authority chooses and claims a point. The next request in the
+	// same tick sees this claim, even when clients still see the point as available.
+	double MaxDistanceSquared = AMyBondageLifeSeatBase::InteractionDistanceSquared;
+	const USceneComponent* Point = Seat->FindClosestAvailableSitPoint(*this, MaxDistanceSquared);
+	if (!Point)
+	{
+		return;
+	}
+
+	OccupiedSeat = Seat;
+	OccupiedSeatPoint = Point->GetFName();
+	SittingLocation = Point->GetComponentLocation();
+	SittingRotation = Point->GetComponentRotation();
+	SittingOffset = static_cast<float>(Seat->GetSitOffset());
+	bSitting = true;
 	ApplySitting();
+	ForceNetUpdate();
+}
+
+void AMyBondageLifeCharacter::ServerStandUp_Implementation()
+{
+	if (!bSitting)
+	{
+		return;
+	}
+
+	bSitting = false;
+	OccupiedSeat = nullptr;
+	OccupiedSeatPoint = NAME_None;
+	SittingOffset = 0.0f;
+	ApplySitting();
+	ForceNetUpdate();
 }
 
 void AMyBondageLifeCharacter::OnRep_Sitting()
@@ -2439,8 +2471,7 @@ void AMyBondageLifeCharacter::ServerStartBondage_Implementation(AMyBondageLifeCh
 			return;
 		}
 
-		const FVector StandLocation = Who->GetActorLocation() + Who->GetActorForwardVector() * 100.0f;
-		Who->ServerSetSitting(false, StandLocation, Who->GetActorRotation());
+		Who->ServerStandUp();
 	};
 
 	ForceStand(this);

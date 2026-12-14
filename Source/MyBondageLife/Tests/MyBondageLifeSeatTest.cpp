@@ -1,0 +1,105 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
+#include "Components/SceneComponent.h"
+#include "Core/MyBondageLifeSeatBase.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
+#include "MyBondageLifeCharacter.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMyBondageLifeSeatOccupancyTest, "MyBondageLife.Seating.MultiSeatOccupancy",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMyBondageLifeSeatOccupancyTest::RunTest(const FString& Parameters)
+{
+	UClass* SeatClass = LoadClass<AMyBondageLifeSeatBase>(nullptr,
+		TEXT("/Game/FunctionActor_BP/Actor_InteractiveFurniture.Actor_InteractiveFurniture_C"));
+	UClass* CharacterClass = LoadClass<AMyBondageLifeCharacter>(nullptr,
+		TEXT("/Game/ThirdPerson/Blueprints/BP_ThirdPersonCharacter.BP_ThirdPersonCharacter_C"));
+	if (!TestNotNull(TEXT("Seat Blueprint"), SeatClass) || !TestNotNull(TEXT("Character Blueprint"), CharacterClass))
+	{
+		return false;
+	}
+
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+	ON_SCOPE_EXIT
+	{
+		World->DestroyWorld(false);
+		GEngine->DestroyWorldContext(World);
+	};
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AMyBondageLifeSeatBase* Seat = World->SpawnActor<AMyBondageLifeSeatBase>(
+		SeatClass, FVector::ZeroVector, FRotator::ZeroRotator, SpawnParams);
+	if (!TestNotNull(TEXT("Seat actor"), Seat))
+	{
+		return false;
+	}
+	TestEqual(TEXT("The original Blueprint has one legacy seat"), Seat->GetSitPoints().Num(), 1);
+
+	const auto AddSitPoint = [Seat](FName Name, double X)
+	{
+		USceneComponent* Component = NewObject<USceneComponent>(Seat, Name);
+		Seat->AddInstanceComponent(Component);
+		Component->SetupAttachment(Seat->GetRootComponent());
+		Component->SetRelativeLocation(FVector(X, 0.0, 45.0));
+		Component->RegisterComponent();
+	};
+	AddSitPoint(TEXT("SitPoint_0"), 0.0);
+	AddSitPoint(TEXT("SitPoint_1"), 75.0);
+	AddSitPoint(TEXT("SitPoint_Marker"), 0.0);
+	TestEqual(TEXT("Two numbered points replace the legacy point"), Seat->GetSitPoints().Num(), 2);
+
+	const auto SpawnCharacter = [World, CharacterClass, &SpawnParams](double X)
+	{
+		return World->SpawnActor<AMyBondageLifeCharacter>(
+			CharacterClass, FVector(X, 0.0, 90.0), FRotator::ZeroRotator, SpawnParams);
+	};
+	AMyBondageLifeCharacter* First = SpawnCharacter(75.0);
+	AMyBondageLifeCharacter* Second = SpawnCharacter(60.0);
+	AMyBondageLifeCharacter* Third = SpawnCharacter(20.0);
+	AMyBondageLifeCharacter* FarAway = SpawnCharacter(500.0);
+	if (!TestNotNull(TEXT("First player"), First) || !TestNotNull(TEXT("Second player"), Second)
+		|| !TestNotNull(TEXT("Third player"), Third) || !TestNotNull(TEXT("Distant player"), FarAway))
+	{
+		return false;
+	}
+
+	double MaxDistanceSquared = AMyBondageLifeSeatBase::InteractionDistanceSquared;
+	if (!TestNotNull(FString::Printf(TEXT("First player has an available point at %s"),
+		*First->GetActorLocation().ToString()), Seat->FindClosestAvailableSitPoint(*First, MaxDistanceSquared)))
+	{
+		for (const USceneComponent* Point : Seat->GetSitPoints())
+		{
+			AddInfo(FString::Printf(TEXT("%s at %s"), *Point->GetName(), *Point->GetComponentLocation().ToString()));
+		}
+		return false;
+	}
+
+	First->ServerSitOnSeat_Implementation(Seat);
+	Second->ServerSitOnSeat_Implementation(Seat);
+	Third->ServerSitOnSeat_Implementation(Seat);
+	TestEqual(TEXT("The first player gets the closer numbered point"), First->GetOccupiedSeatPoint(), FName(TEXT("SitPoint_1")));
+	TestEqual(TEXT("A same-frame claimant gets the other free point"), Second->GetOccupiedSeatPoint(), FName(TEXT("SitPoint_0")));
+	TestFalse(TEXT("A third player cannot sit when both points are occupied"), Third->IsSitting());
+
+	Second->ServerStandUp_Implementation();
+	Third->ServerSitOnSeat_Implementation(Seat);
+	TestEqual(TEXT("Standing up releases only the vacated point"), Third->GetOccupiedSeatPoint(), FName(TEXT("SitPoint_0")));
+	TestEqual(TEXT("The other occupant still has their original point"), First->GetOccupiedSeatPoint(), FName(TEXT("SitPoint_1")));
+
+	First->Destroy();
+	FarAway->ServerSitOnSeat_Implementation(Seat);
+	TestFalse(TEXT("An out-of-range request cannot claim an open point"), FarAway->IsSitting());
+	FarAway->SetActorLocation(FVector(75.0, 0.0, 90.0));
+	FarAway->ServerSitOnSeat_Implementation(Seat);
+	TestEqual(TEXT("Removing a seated character frees their point"), FarAway->GetOccupiedSeatPoint(), FName(TEXT("SitPoint_1")));
+	return true;
+}
+
+#endif

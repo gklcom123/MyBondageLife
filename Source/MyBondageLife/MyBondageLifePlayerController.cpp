@@ -3408,24 +3408,28 @@ void AMyBondageLifePlayerController::TryToggleSitting()
 
 	if (SittingPawn->IsSitting())
 	{
-		const FVector StandLocation = SittingPawn->GetActorLocation()
-			+ SittingPawn->GetActorForwardVector() * 150.0f;
-		SittingPawn->ServerSetSitting(false, StandLocation, SittingPawn->GetActorRotation());
+		SittingPawn->ServerStandUp();
 		return;
 	}
 
-	AMyBondageLifeSeatBase* Seat = NearSeatActor.Get();
-	if (!Seat)
+	if (AMyBondageLifeSeatBase* Seat = FindNearbySeat(*SittingPawn))
 	{
-		UE_LOG(LogMyBondageLife, Verbose, TEXT("Seat: no chair nearby."));
-		return;
+		SittingPawn->ServerSitOnSeat(Seat);
 	}
+}
 
-	if (const USceneComponent* SitPoint = Seat->GetSitPoint())
+AMyBondageLifeSeatBase* AMyBondageLifePlayerController::FindNearbySeat(const AMyBondageLifeCharacter& SittingPawn) const
+{
+	AMyBondageLifeSeatBase* Best = nullptr;
+	double BestDistanceSquared = AMyBondageLifeSeatBase::InteractionDistanceSquared;
+	for (TActorIterator<AMyBondageLifeSeatBase> It(GetWorld()); It; ++It)
 	{
-		SittingPawn->ServerSetSitting(true, SitPoint->GetComponentLocation(), SitPoint->GetComponentRotation(),
-			static_cast<float>(Seat->GetSitOffset()), Seat);
+		if (It->FindClosestAvailableSitPoint(SittingPawn, BestDistanceSquared))
+		{
+			Best = *It;
+		}
 	}
+	return Best;
 }
 
 void AMyBondageLifePlayerController::UpdateSeatProximity()
@@ -3450,58 +3454,8 @@ void AMyBondageLifePlayerController::UpdateSeatProximity()
 		return;
 	}
 
-	AMyBondageLifeSeatBase* Best = nullptr;
-	float BestDistance = 100.0f;
-
-	if (!SittingPawn->IsSitting())
-	{
-		// Iterate seat actors only and read their current positions after level streaming.
-		for (TActorIterator<AMyBondageLifeSeatBase> It(GetWorld()); It; ++It)
-		{
-			AMyBondageLifeSeatBase* Candidate = *It;
-			const USceneComponent* SitPoint = Candidate->GetSitPoint();
-			if (!SitPoint)
-			{
-				continue;
-			}
-
-			const float Distance = FVector::Dist(SittingPawn->GetActorLocation(), SitPoint->GetComponentLocation());
-			if (Distance >= BestDistance)
-			{
-				continue;
-			}
-
-			bool bOccupiedByOther = false;
-			for (TActorIterator<AMyBondageLifeCharacter> CharIt(GetWorld()); CharIt; ++CharIt)
-			{
-				AMyBondageLifeCharacter* OtherCharacter = *CharIt;
-				if (OtherCharacter && OtherCharacter != SittingPawn
-					&& OtherCharacter->GetOccupiedSeat() == Candidate)
-				{
-					bOccupiedByOther = true;
-					break;
-				}
-			}
-
-			if (bOccupiedByOther)
-			{
-				continue;
-			}
-
-			BestDistance = Distance;
-			Best = Candidate;
-		}
-	}
-
-	if (Best)
-	{
-		UE_LOG(LogMyBondageLife, Verbose, TEXT("Seat: near %s (%.0fcm)."), *Best->GetName(), BestDistance);
-	}
-
-	NearSeatActor = Best;
-
 	// UI 提示："按[R]坐下"
-	const bool bShowHint = Best != nullptr;
+	const bool bShowHint = !SittingPawn->IsSitting() && FindNearbySeat(*SittingPawn) != nullptr;
 	if (bShowHint && !SeatHintWidget)
 	{
 		UClass* HintClass = LoadClass<UUserWidget>(nullptr, TEXT("/Game/UI/WBP_SitHint.WBP_SitHint_C"));
@@ -3532,9 +3486,7 @@ void AMyBondageLifePlayerController::HandleStandUpOnMove()
 		return;
 	}
 
-	const FVector StandLocation = MovingPawn->GetActorLocation()
-		+ MovingPawn->GetActorForwardVector() * 150.0f;
-	MovingPawn->ServerSetSitting(false, StandLocation, MovingPawn->GetActorRotation());
+	MovingPawn->ServerStandUp();
 }
 void AMyBondageLifePlayerController::ServerSetRestraintColors_Implementation(const TArray<FString>& Colors)
 {

@@ -802,14 +802,13 @@ public:
 	UFUNCTION()
 	void UpdateSeatProximity();
 
-	TWeakObjectPtr<AMyBondageLifeSeatBase> NearSeatActor;
+	AMyBondageLifeSeatBase* FindNearbySeat(const AMyBondageLifeCharacter& SittingPawn) const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UMyBondageLifeSitHintWidget> SeatHintWidget;
 
 	FTimerHandle SeatProximityTimer;
 
-	TWeakObjectPtr<AActor> LastShownSeat;
 
 	void HandleSitKeyPressed();
 

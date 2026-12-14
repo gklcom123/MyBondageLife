@@ -12,6 +12,7 @@ class USpringArmComponent;
 class UCameraComponent;
 class UInputAction;
 class APlayerState;
+class AMyBondageLifeSeatBase;
 struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
@@ -252,7 +253,10 @@ public:
 
 	// ---------------------------------------------------------------- sitting
 	UFUNCTION(Server, Reliable)
-	void ServerSetSitting(bool bSit, FVector SeatLocation, FRotator SeatRotation, float SeatOffset = 0.0f, AActor* SeatActor = nullptr);
+	void ServerSitOnSeat(AMyBondageLifeSeatBase* Seat);
+
+	UFUNCTION(Server, Reliable)
+	void ServerStandUp();
 
 	// ---------------------------------------------------------------- emote
 	UFUNCTION(BlueprintCallable, Category="Emote")
@@ -328,7 +332,7 @@ public:
 	UPROPERTY(ReplicatedUsing = OnRep_Sitting, BlueprintReadOnly, Category="Sitting")
 	bool bSitting = false;
 
-	UPROPERTY(Replicated)
+	UPROPERTY(ReplicatedUsing = OnRep_Sitting)
 	FVector SittingLocation = FVector::ZeroVector;
 
 	UPROPERTY(Replicated)
@@ -342,6 +346,11 @@ public:
 	/** 当前坐着的椅子（用于占座判定）。 */
 	UPROPERTY(Replicated, BlueprintReadOnly, Category="Sitting")
 	TObjectPtr<AActor> OccupiedSeat;
+
+	UPROPERTY(Replicated)
+	FName OccupiedSeatPoint;
+
+	FName GetOccupiedSeatPoint() const { return OccupiedSeatPoint; }
 
 	UFUNCTION(BlueprintPure, Category="Sitting")
 	AActor* GetOccupiedSeat() const { return OccupiedSeat; }

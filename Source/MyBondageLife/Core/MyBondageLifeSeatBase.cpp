@@ -3,17 +3,75 @@
 #include "Core/MyBondageLifeSeatBase.h"
 
 #include "Components/SceneComponent.h"
+#include "EngineUtils.h"
+#include "MyBondageLifeCharacter.h"
 
 USceneComponent* AMyBondageLifeSeatBase::GetSitPoint() const
 {
+	const TArray<USceneComponent*> Points = GetSitPoints();
+	return Points.IsEmpty() ? nullptr : Points[0];
+}
+
+TArray<USceneComponent*> AMyBondageLifeSeatBase::GetSitPoints() const
+{
 	static const FName SitPointName(TEXT("SitPoint"));
+	TArray<USceneComponent*> Points;
+	USceneComponent* LegacyPoint = nullptr;
 	TInlineComponentArray<USceneComponent*> Components(this);
 	for (USceneComponent* Component : Components)
 	{
-		if (IsValid(Component) && Component->GetFName() == SitPointName)
+		if (!IsValid(Component))
 		{
-			return Component;
+			continue;
+		}
+
+		const FName Name = Component->GetFName();
+		if (!Name.IsEqual(SitPointName, ENameCase::IgnoreCase, false))
+		{
+			continue;
+		}
+		if (Name == SitPointName)
+		{
+			LegacyPoint = Component;
+		}
+		else
+		{
+			Points.Add(Component);
 		}
 	}
-	return nullptr;
+	if (Points.IsEmpty() && LegacyPoint)
+	{
+		Points.Add(LegacyPoint);
+	}
+	Points.Sort([](const USceneComponent& A, const USceneComponent& B)
+	{
+		return A.GetFName().GetNumber() < B.GetFName().GetNumber();
+	});
+	return Points;
+}
+
+const USceneComponent* AMyBondageLifeSeatBase::FindClosestAvailableSitPoint(
+	const AMyBondageLifeCharacter& Character, double& MaxDistanceSquared) const
+{
+	TSet<FName> OccupiedPoints;
+	for (TActorIterator<AMyBondageLifeCharacter> It(GetWorld()); It; ++It)
+	{
+		if (IsValid(*It) && *It != &Character && It->GetOccupiedSeat() == this)
+		{
+			OccupiedPoints.Add(It->GetOccupiedSeatPoint());
+		}
+	}
+
+	const USceneComponent* Closest = nullptr;
+	const FVector Location = Character.GetActorLocation();
+	for (const USceneComponent* Point : GetSitPoints())
+	{
+		const double DistanceSquared = FVector::DistSquared(Location, Point->GetComponentLocation());
+		if (DistanceSquared < MaxDistanceSquared && !OccupiedPoints.Contains(Point->GetFName()))
+		{
+			MaxDistanceSquared = DistanceSquared;
+			Closest = Point;
+		}
+	}
+	return Closest;
 }
