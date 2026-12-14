@@ -42,6 +42,7 @@
 
 #include "Network/MyBondageLifeRoomSubsystem.h"
 #include "Core/MyBondageLifeFurnitureBase.h"
+#include "Core/MyBondageLifeSeatBase.h"
 #include "Core/MyBondageLifeDoor.h"
 
 #include "Components/AudioComponent.h"
@@ -3413,47 +3414,18 @@ void AMyBondageLifePlayerController::TryToggleSitting()
 		return;
 	}
 
-	if (!NearSeatActor.IsValid())
+	AMyBondageLifeSeatBase* Seat = NearSeatActor.Get();
+	if (!Seat)
 	{
-		UE_LOG(LogMyBondageLife, Warning, TEXT("Seat: no chair nearby on G press."));
+		UE_LOG(LogMyBondageLife, Verbose, TEXT("Seat: no chair nearby."));
 		return;
 	}
 
-	UE_LOG(LogMyBondageLife, Log, TEXT("Seat: sitting on '%s'."), *NearSeatActor->GetName());
-
-	USceneComponent* SitPoint = nullptr;
-	TArray<USceneComponent*> Components;
-	NearSeatActor->GetComponents<USceneComponent>(Components);
-	for (USceneComponent* Component : Components)
+	if (const USceneComponent* SitPoint = Seat->GetSitPoint())
 	{
-		if (Component && Component->GetFName() == TEXT("SitPoint"))
-		{
-			SitPoint = Component;
-			break;
-		}
+		SittingPawn->ServerSetSitting(true, SitPoint->GetComponentLocation(), SitPoint->GetComponentRotation(),
+			static_cast<float>(Seat->GetSitOffset()), Seat);
 	}
-
-	const FVector SeatLocation = SitPoint ? SitPoint->GetComponentLocation() : NearSeatActor->GetActorLocation();
-	const FRotator SeatRotation = SitPoint ? SitPoint->GetComponentRotation() : NearSeatActor->GetActorRotation();
-
-	// 家具蓝图里的浮点变量 SitOffset（BP float 在 UE5 里是 double）
-	float SitOffset = 0.0f;
-	AActor* SeatActorPtr = NearSeatActor.Get();
-	if (SeatActorPtr)
-	{
-		if (const FDoubleProperty* DoubleProperty = CastField<FDoubleProperty>(SeatActorPtr->GetClass()->FindPropertyByName(TEXT("SitOffset"))))
-		{
-			SitOffset = static_cast<float>(DoubleProperty->GetPropertyValue_InContainer(SeatActorPtr));
-		}
-		else if (const FFloatProperty* FloatProperty = CastField<FFloatProperty>(SeatActorPtr->GetClass()->FindPropertyByName(TEXT("SitOffset"))))
-		{
-			SitOffset = FloatProperty->GetPropertyValue_InContainer(SeatActorPtr);
-		}
-	}
-
-	UE_LOG(LogMyBondageLife, Log, TEXT("Seat: SitOffset=%.1f (class=%s)"), SitOffset, *SeatActorPtr->GetClass()->GetName());
-
-	SittingPawn->ServerSetSitting(true, SeatLocation, SeatRotation, SitOffset, NearSeatActor.Get());
 }
 
 void AMyBondageLifePlayerController::UpdateSeatProximity()
@@ -3478,57 +3450,22 @@ void AMyBondageLifePlayerController::UpdateSeatProximity()
 		return;
 	}
 
-	AActor* Best = nullptr;
+	AMyBondageLifeSeatBase* Best = nullptr;
 	float BestDistance = 100.0f;
 
 	if (!SittingPawn->IsSitting())
 	{
-		// 只扫描一次世界，缓存所有带 SitPoint 的椅子（避免每 0.25 秒 TActorIterator 全场景）。
-		if (!bSeatCandidatesBuilt)
+		// Iterate seat actors only and read their current positions after level streaming.
+		for (TActorIterator<AMyBondageLifeSeatBase> It(GetWorld()); It; ++It)
 		{
-			bSeatCandidatesBuilt = true;
-			SeatCandidates.Reset();
-			SeatCandidateLocations.Reset();
-			for (TActorIterator<AActor> It(GetWorld()); It; ++It)
-			{
-				AActor* Candidate = *It;
-				if (!Candidate)
-				{
-					continue;
-				}
-
-				FVector SitLocation = Candidate->GetActorLocation();
-				bool bHasSitPoint = false;
-				TArray<USceneComponent*> Components;
-				Candidate->GetComponents<USceneComponent>(Components);
-				for (USceneComponent* Component : Components)
-				{
-					if (Component && Component->GetFName() == TEXT("SitPoint"))
-					{
-						bHasSitPoint = true;
-						SitLocation = Component->GetComponentLocation();
-						break;
-					}
-				}
-
-				if (bHasSitPoint)
-				{
-					SeatCandidates.Add(Candidate);
-					SeatCandidateLocations.Add(SitLocation);
-				}
-			}
-		}
-
-		// 进入/退出范围只做距离比较；占用判断只对范围内最近的椅子做。
-		for (int32 Index = 0; Index < SeatCandidates.Num(); ++Index)
-		{
-			AActor* Candidate = SeatCandidates[Index].Get();
-			if (!Candidate)
+			AMyBondageLifeSeatBase* Candidate = *It;
+			const USceneComponent* SitPoint = Candidate->GetSitPoint();
+			if (!SitPoint)
 			{
 				continue;
 			}
 
-			const float Distance = FVector::Dist(SittingPawn->GetActorLocation(), SeatCandidateLocations[Index]);
+			const float Distance = FVector::Dist(SittingPawn->GetActorLocation(), SitPoint->GetComponentLocation());
 			if (Distance >= BestDistance)
 			{
 				continue;

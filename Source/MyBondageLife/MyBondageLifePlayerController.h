@@ -21,6 +21,7 @@ class UMyBondageLifeFriendListWidget;
 class UMyBondageLifeWardrobeWidget;
 class UMyBondageLifeSettingsWidget;
 class AMyBondageLifeCharacter;
+class AMyBondageLifeSeatBase;
 
 /**
  *  Player controller for the third person game.
@@ -801,17 +802,13 @@ public:
 	UFUNCTION()
 	void UpdateSeatProximity();
 
-	TWeakObjectPtr<AActor> NearSeatActor;
+	TWeakObjectPtr<AMyBondageLifeSeatBase> NearSeatActor;
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UMyBondageLifeSitHintWidget> SeatHintWidget;
 
 	FTimerHandle SeatProximityTimer;
 
-	/** 椅子候选缓存：只扫描一次世界，之后仅做距离/占用判断。 */
-	TArray<TWeakObjectPtr<AActor>> SeatCandidates;
-	TArray<FVector> SeatCandidateLocations;
-	bool bSeatCandidatesBuilt = false;
 	TWeakObjectPtr<AActor> LastShownSeat;
 
 	void HandleSitKeyPressed();
