@@ -36,7 +36,7 @@ public class MyBondageLife : ModuleRules
 			"CableComponent"
 		});
 
-		PrivateDependencyModuleNames.AddRange(new string[] { });
+		PrivateDependencyModuleNames.Add("AnimGraphRuntime");
 
 		PublicIncludePaths.AddRange(new string[] {
 			"MyBondageLife",

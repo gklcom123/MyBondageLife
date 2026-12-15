@@ -15,6 +15,10 @@
 #include "Core/MyBondageLifeSkinCatalog.h"
 #include "Core/Garbler/MyBondageLifeGagTypeMap.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimClassInterface.h"
+#include "BoneControllers/AnimNode_SpringBone.h"
+#include "Core/MyBondageLifeFurnitureBase.h"
+#include "EngineUtils.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequence.h"
@@ -207,6 +211,8 @@ void AMyBondageLifeCharacter::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	DOREPLIFETIME(AMyBondageLifeCharacter, IdlePoseType);
 	DOREPLIFETIME(AMyBondageLifeCharacter, WalkPoseType);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bEmoteIgnoreHeel);
+	DOREPLIFETIME(AMyBondageLifeCharacter, bFurnitureIgnoreHeel);
+	DOREPLIFETIME(AMyBondageLifeCharacter, ReplicatedTractionLeaderAccount);
 	DOREPLIFETIME(AMyBondageLifeCharacter, SkinColorIndex);
 	DOREPLIFETIME(AMyBondageLifeCharacter, LegBoundType);
 	DOREPLIFETIME(AMyBondageLifeCharacter, IgnoredRestraintSlots);
@@ -350,23 +356,15 @@ void AMyBondageLifeCharacter::BeginPlay()
 	// Reference values must be taken before anything is scaled.
 	CaptureBasePose();
 
-	// Reference sizes for the body height multiplier: everything is scaled relative
-	// to this designed size.
-	if (const UCapsuleComponent* Capsule = GetCapsuleComponent())
-	{
-		BaseCapsuleHalfHeight = Capsule->GetUnscaledCapsuleHalfHeight();
-		BaseCapsuleRadius = Capsule->GetUnscaledCapsuleRadius();
-	}
-	if (const USkeletalMeshComponent* MeshComponent = GetMesh())
-	{
-		BaseMeshRelativeLocation = MeshComponent->GetRelativeLocation();
-		BaseMeshScale = MeshComponent->GetRelativeScale3D();
-	}
 	ApplyHeightScale();
 	ApplyHairStyle();
 
 	// Use the copied AnimBP from now on, then restore the replicated pose state.
 	ApplyAnimBlueprintOverride();
+	if (bSitting)
+	{
+		ApplySitting();
+	}
 	ApplySkin();
 	RestraintMontagePath.TryLoad();   // warm the asset so the first toggle does not hitch
 	RefreshRestraintPose();
@@ -436,31 +434,7 @@ void AMyBondageLifeCharacter::Tick(float DeltaSeconds)
 		RefreshRestraintPose();
 	}
 
-	if (bOutfitBaseCaptured && !bSitting)
-	{
-		ApplyOutfitCapsule();
-	}
-
-	// 坐着时保持坐下偏移（本地与远端客户端都生效，换鞋也不会重置）
-	if (bSitting)
-	{
-		if (USkeletalMeshComponent* SittingMesh = GetMesh())
-		{
-			// SitOffset 按标准身高标定：局部空间要除以 Actor 缩放，
-			// 让世界空间的位移保持不变（身高越高，需要下沉的相对量越小）。
-			const float ScaleZ = (GetCapsuleComponent() && BaseCapsuleHalfHeight > 1.0f)
-				? GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() / BaseCapsuleHalfHeight
-				: 1.0f;
-			const float TargetZ = OutfitBaseMeshZ + SittingOffset * FMath::Max(BaseCapsuleHalfHeight, 1.0f)
-				/ FMath::Max(GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight(), 1.0f);
-			FVector Location = SittingMesh->GetRelativeLocation();
-			if (!FMath::IsNearlyEqual(Location.Z, TargetZ, 0.1f))
-			{
-				Location.Z = TargetZ;
-				SittingMesh->SetRelativeLocation(Location);
-			}
-		}
-	}
+	UpdateRemoteBreastSprings();
 
 	// 移动时停止表情动作。
 	if (CurrentEmote)
@@ -549,6 +523,10 @@ void AMyBondageLifeCharacter::ApplyHeightScale()
 	if (bSitting)
 	{
 		ApplySitting();
+	}
+	else
+	{
+		RefreshMeshPlacement();
 	}
 }
 
@@ -992,7 +970,7 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 
 	if (bWasInPetMode != bInPetMode)
 	{
-		ApplyOutfitCapsule();
+		RefreshMeshPlacement();
 		ApplyPetCameraOffset();
 		ApplyMoveSpeed();
 		OnPetModeChanged(bInPetMode);
@@ -1135,7 +1113,7 @@ void AMyBondageLifeCharacter::OnRep_MeshPlacement()
 	}
 
 	MeshComponent->SetRelativeScale3D(ReplicatedMeshScale);
-	MeshComponent->SetRelativeLocation(ReplicatedMeshRelativeLocation);
+	RefreshMeshPlacement();
 }
 void AMyBondageLifeCharacter::CaptureBasePose()
 {
@@ -1489,6 +1467,11 @@ void AMyBondageLifeCharacter::ApplyBodyPartHiding()
 
 void AMyBondageLifeCharacter::SetOutfits(const TArray<int32>& InSlots, const TArray<FName>& InItems)
 {
+	if (OutfitSlots == InSlots && OutfitItemIds == InItems)
+	{
+		return;
+	}
+
 	OutfitSlots = InSlots;
 	OutfitItemIds = InItems;
 	ApplyOutfits();
@@ -1607,7 +1590,8 @@ void AMyBondageLifeCharacter::ApplyOutfits()
 		}
 
 		// 同骨骼：跟随身体动画；否则挂到同名 socket。
-		const bool bSameSkeleton = MeshAsset->GetSkeleton() == BodyMesh->GetSkeletalMeshAsset()->GetSkeleton();
+		const USkeletalMesh* BodyAsset = BodyMesh->GetSkeletalMeshAsset();
+		const bool bSameSkeleton = BodyAsset && MeshAsset->GetSkeleton() == BodyAsset->GetSkeleton();
 		if (bSameSkeleton)
 		{
 			Component->SetMasterPoseComponent(BodyMesh);
@@ -1620,7 +1604,7 @@ void AMyBondageLifeCharacter::ApplyOutfits()
 	}
 
 	OutfitFeetOffset = FeetOffset;
-	ApplyOutfitCapsule();
+	RefreshMeshPlacement();
 	ApplySkin();
 	ApplyOutfitColors();
 	// 鞋子的 sock1/sock2：袜子有 sock1/sock2（覆盖鞋面的袜子）时用袜子 sock0 的材质；否则保留/还原鞋子原材质。
@@ -1683,29 +1667,99 @@ void AMyBondageLifeCharacter::ServerSetAccountName_Implementation(const FString&
 {
 	AccountName = InAccount;
 }
-void AMyBondageLifeCharacter::ApplyOutfitCapsule()
+void AMyBondageLifeCharacter::RefreshMeshPlacement()
 {
-	UCapsuleComponent* Capsule = GetCapsuleComponent();
 	USkeletalMeshComponent* BodyMesh = GetMesh();
-	if (!Capsule || !BodyMesh)
+	if (!BodyMesh || !bBasePoseCaptured)
 	{
 		return;
 	}
 
-	if (!bOutfitBaseCaptured)
+	FVector Target = ReplicatedMeshRelativeLocation.IsZero() ? BaseMeshRelativeLocation : ReplicatedMeshRelativeLocation;
+	if (bSitting)
 	{
-		OutfitBaseHalfHeight = Capsule->GetUnscaledCapsuleHalfHeight();
-		OutfitBaseMeshZ = BodyMesh->GetRelativeLocation().Z;
-		bOutfitBaseCaptured = true;
+		Target.Z += SittingOffset / FMath::Max(GetActorScale3D().Z, 0.01);
+	}
+	else if (!bEmoteIgnoreHeel && !bInPetMode && !bFurnitureIgnoreHeel)
+	{
+		Target.Z += OutfitFeetOffset;
 	}
 
-	const float EffectiveFeetOffset = (bEmoteIgnoreHeel || bInPetMode || bFurnitureIgnoreHeel) ? 0.0f : OutfitFeetOffset;
-	const float NewHalfHeight = OutfitBaseHalfHeight + EffectiveFeetOffset;
-	Capsule->SetCapsuleSize(Capsule->GetUnscaledCapsuleRadius(), NewHalfHeight, true);
-	BodyMesh->SetRelativeLocation(FVector(
-		BodyMesh->GetRelativeLocation().X,
-		BodyMesh->GetRelativeLocation().Y,
-		OutfitBaseMeshZ));
+	const FVector PreviousBase = GetBaseTranslationOffset();
+	if (!PreviousBase.Equals(Target, 0.01))
+	{
+		// Keep the visual smoothing delta and give CharacterMovement the new rest offset.
+		const FVector SmoothingDelta = GetLocalRole() == ROLE_SimulatedProxy
+			? BodyMesh->GetRelativeLocation() - PreviousBase : FVector::ZeroVector;
+		CacheInitialMeshOffset(Target, GetBaseRotationOffset().Rotator());
+		BodyMesh->SetRelativeLocation(Target + SmoothingDelta);
+	}
+}
+
+void AMyBondageLifeCharacter::UpdateRemoteBreastSprings()
+{
+	if (GetLocalRole() != ROLE_SimulatedProxy)
+	{
+		return;
+	}
+
+	USkeletalMeshComponent* BodyMesh = GetMesh();
+	UAnimInstance* Anim = BodyMesh ? BodyMesh->GetAnimInstance() : nullptr;
+	const bool bFixed = bSitting || !HangingCableFurnitureKey.IsEmpty();
+	if (!Anim)
+	{
+		ConfiguredBreastSpringInstance.Reset();
+		return;
+	}
+	if (ConfiguredBreastSpringInstance.Get() == Anim && bBreastSpringsFixed == bFixed)
+	{
+		return;
+	}
+
+	const IAnimClassInterface* AnimClass = IAnimClassInterface::GetFromClass(Anim->GetClass());
+	if (!AnimClass)
+	{
+		return;
+	}
+
+	BodyMesh->HandleExistingParallelEvaluationTask(true, true);
+	ConfiguredBreastSpringInstance = Anim;
+	bBreastSpringsFixed = bFixed;
+	for (const FStructProperty* Property : AnimClass->GetAnimNodeProperties())
+	{
+		if (Property->Struct != FAnimNode_SpringBone::StaticStruct())
+		{
+			continue;
+		}
+
+		FAnimNode_SpringBone* Spring = Property->ContainerPtrToValuePtr<FAnimNode_SpringBone>(Anim);
+		static const FName LeftBreast(TEXT("breast_l"));
+		static const FName RightBreast(TEXT("breast_r"));
+		if (Spring->SpringBone.BoneName == LeftBreast || Spring->SpringBone.BoneName == RightBreast)
+		{
+			// Fixed poses follow the authored loop. Limit spring travel during network corrections in motion.
+			const auto* Defaults = Property->ContainerPtrToValuePtr<FAnimNode_SpringBone>(Anim->GetClass()->GetDefaultObject());
+			Spring->MaxDisplacement = bFixed ? 0.0 : Defaults->bLimitDisplacement
+				? FMath::Min(1.0, Defaults->MaxDisplacement) : 1.0;
+			Spring->bLimitDisplacement = true;
+			Spring->RemainingTime = 0.f;
+			Spring->BoneVelocity = FVector::ZeroVector;
+		}
+	}
+}
+
+void AMyBondageLifeCharacter::SetFurnitureIgnoreHeel(bool bIgnore)
+{
+	if (bFurnitureIgnoreHeel != bIgnore)
+	{
+		bFurnitureIgnoreHeel = bIgnore;
+		OnRep_FurnitureIgnoreHeel();
+	}
+}
+
+void AMyBondageLifeCharacter::OnRep_FurnitureIgnoreHeel()
+{
+	RefreshMeshPlacement();
 }
 
 void AMyBondageLifeCharacter::OnRep_Skin()
@@ -2057,89 +2111,41 @@ void AMyBondageLifeCharacter::ApplySitting()
 		}
 	}
 
-	if (bSitting)
+	RefreshMeshPlacement();
+
+	if (bSitting && GetLocalRole() != ROLE_SimulatedProxy)
 	{
-		// 坐姿拉近镜头，同时保留弹簧臂遇墙回缩。
-		if (USpringArmComponent* SittingBoom = GetCameraBoom())
-		{
-			SittingBoom->bDoCollisionTest = true;
-			SittingBoom->TargetArmLength = 220.0f;
-		}
+		const float CapsuleHalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		SetActorLocationAndRotation(SittingLocation + FVector(0.0f, 0.0f, CapsuleHalfHeight),
+			SittingRotation, false, nullptr, ETeleportType::TeleportPhysics);
+	}
 
-		// 坐着时忽略高跟鞋 FeetOffset：先把胶囊恢复成基础半高，
-		// 否则鞋子抬高会把坐姿整体顶起来。
-		if (UCapsuleComponent* SitCapsule = GetCapsuleComponent())
-		{
-			SitCapsule->SetCapsuleSize(SitCapsule->GetUnscaledCapsuleRadius(),
-				OutfitBaseHalfHeight, true);
-		}
-
-		// 1) 站到坐点上：胶囊底部贴合 SitPoint（身高缩放要一起算进去）
-		const float ActorScaleZ = GetActorScale3D().Z;
-		const float CapsuleHalfHeight = OutfitBaseHalfHeight * ActorScaleZ;
-		SetActorLocation(SittingLocation + FVector(0.0f, 0.0f, CapsuleHalfHeight), false, nullptr, ETeleportType::TeleportPhysics);
-		SetActorRotation(SittingRotation, ETeleportType::TeleportPhysics);
-
-		// 2) 动画（InSit 已在上面设置）
-		// 3) 偏移：SitOffset 正数上抬、负数下沉
-		SittingMeshDrop = -SittingOffset;
-
+	if (GetLocalRole() != ROLE_SimulatedProxy)
+	{
 		if (UCharacterMovementComponent* Movement = GetCharacterMovement())
 		{
-			Movement->StopMovementImmediately();
-			Movement->DisableMovement();
-		}
-
-		// 坐下时把骨骼往下压到坐垫上（胶囊不动机器人就不会悬空）。
-		if (USkeletalMeshComponent* BodyMesh = GetMesh())
-		{
-			if (!bOutfitBaseCaptured)
+			if (bSitting)
 			{
-				OutfitBaseMeshZ = BodyMesh->GetRelativeLocation().Z;
-				bOutfitBaseCaptured = true;
+				Movement->StopMovementImmediately();
+				Movement->DisableMovement();
 			}
-
-			SittingMeshDrop = -SittingOffset * FMath::Max(BaseCapsuleHalfHeight, 1.0f)
-				/ FMath::Max(GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight(), 1.0f);
-
-			BodyMesh->SetRelativeLocation(FVector(
-				BodyMesh->GetRelativeLocation().X,
-				BodyMesh->GetRelativeLocation().Y,
-				OutfitBaseMeshZ - SittingMeshDrop));
-		}
-
-		// 坐姿相机：跟随机身一起下沉 SitOffset。
-		if (USpringArmComponent* SitBoom = GetCameraBoom())
-		{
-			SitBoom->TargetOffset = FVector(0.0f, 0.0f, -SittingMeshDrop);
+			else if (HangingCableFurnitureKey.IsEmpty())
+			{
+				Movement->SetMovementMode(MOVE_Walking);
+			}
 		}
 	}
-	else
+
+	if (IsLocallyControlled())
 	{
-		if (USkeletalMeshComponent* BodyMesh = GetMesh())
+		if (USpringArmComponent* Boom = GetCameraBoom())
 		{
-			BodyMesh->SetRelativeLocation(FVector(
-				BodyMesh->GetRelativeLocation().X,
-				BodyMesh->GetRelativeLocation().Y,
-				OutfitBaseMeshZ));
-		}
-		SittingMeshDrop = 0.0f;
-
-		if (USpringArmComponent* ResetBoom = GetCameraBoom())
-		{
-			ResetBoom->TargetOffset = FVector::ZeroVector;
-		}
-
-		ApplyOutfitCapsule();
-
-		if (USpringArmComponent* StandingBoom = GetCameraBoom())
-		{
-			StandingBoom->bDoCollisionTest = true;
-		}
-
-		if (UCharacterMovementComponent* Movement = GetCharacterMovement())
-		{
-			Movement->SetMovementMode(MOVE_Walking);
+			Boom->bDoCollisionTest = true;
+			Boom->TargetOffset = FVector(0.0f, 0.0f, bSitting ? SittingOffset : 0.0f);
+			if (bSitting)
+			{
+				Boom->TargetArmLength = 220.0f;
+			}
 		}
 	}
 }
@@ -2281,7 +2287,7 @@ void AMyBondageLifeCharacter::ApplyEmoteAnimFlag()
 	AnimInstance->Montage_Play(Montage, 1.0f, EMontagePlayReturnType::MontageLength, 0.0f, false);
 	CurrentEmote = Montage;
 	bEmoteIgnoreHeel = bIgnoreHeel;
-	ApplyOutfitCapsule();
+	RefreshMeshPlacement();
 	SetEmoteAnimFlag(true);
 	StartEmoteSound(SoundPath);
 }
@@ -2307,7 +2313,7 @@ void AMyBondageLifeCharacter::StopEmote()
 	if (bEmoteIgnoreHeel)
 	{
 		bEmoteIgnoreHeel = false;
-		ApplyOutfitCapsule();
+		RefreshMeshPlacement();
 	}
 }
 void AMyBondageLifeCharacter::ServerPlayEmote_Implementation(const FString& MontagePath, bool bIgnoreHeel, const FString& SoundPath)
@@ -2751,13 +2757,16 @@ FString AMyBondageLifeCharacter::GetAccountName() const
 
 void AMyBondageLifeCharacter::MulticastPlayFurnitureMontage_Implementation(UAnimMontage* Montage)
 {
-	if (!Montage || !GetMesh())
+	UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!Montage || !Anim)
 	{
 		return;
 	}
 
-	ActiveFurnitureMontage = Montage;
-	PlayAnimMontage(Montage);
+	if (Anim->Montage_IsPlaying(Montage) || PlayAnimMontage(Montage) > 0.0f)
+	{
+		ActiveFurnitureMontage = Montage;
+	}
 }
 
 void AMyBondageLifeCharacter::MulticastStopFurnitureMontage_Implementation()
@@ -2807,51 +2816,91 @@ void AMyBondageLifeCharacter::MulticastSetFullAnmi_Implementation(bool bEnabled)
 	ApplyFullAnmi(bEnabled);
 }
 
-void AMyBondageLifeCharacter::ServerTeleportToFurniture_Implementation(FVector Location, FRotator Rotation, const FString& FurnitureKey)
+void AMyBondageLifeCharacter::ServerTeleportToFurniture_Implementation(const FString& FurnitureKey)
 {
-	// 服务器也要关碰撞与移动，否则胶囊与笼子碰撞会把角色挤出去（水平偏移）。
-	if (UCapsuleComponent* Capsule = GetCapsuleComponent())
+	const auto* Furniture = AMyBondageLifeFurnitureBase::FindByKey(GetWorld(), FurnitureKey);
+	if (!Furniture)
 	{
-		Capsule->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	}
-	if (USkeletalMeshComponent* CharMesh = GetMesh())
-	{
-		CharMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	}
-	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
-	{
-		MoveComp->DisableMovement();
+		return;
 	}
 
-	SetActorLocationAndRotation(Location, Rotation, false, nullptr, ETeleportType::TeleportPhysics);
+	UCapsuleComponent* Capsule = GetCapsuleComponent();
+	Capsule->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	SetFurnitureIgnoreHeel(Furniture->GetIgnoreHeelOffset());
+
+	const FTransform Point = Furniture->GetInteractionTransform();
+	const FRotator Rotation(0.0, Point.Rotator().Yaw, 0.0);
+	SetActorLocationAndRotation(Point.GetLocation() + FVector(0.0, 0.0, Capsule->GetScaledCapsuleHalfHeight()),
+		Rotation, false, nullptr, ETeleportType::TeleportPhysics);
 	if (HangingCableFurnitureKey != FurnitureKey)
 	{
 		HangingCableFurnitureKey = FurnitureKey;
 		OnRep_HangingCableFurnitureKey();
-		ForceNetUpdate();
+	}
+	ForceNetUpdate();
+}
+
+void AMyBondageLifeCharacter::ServerLeaveFurniture_Implementation(bool bMoveForwardIfNoExitPoint)
+{
+	if (HangingCableFurnitureKey.IsEmpty())
+	{
+		return;
+	}
+
+	const auto* Furniture = AMyBondageLifeFurnitureBase::FindByKey(GetWorld(), HangingCableFurnitureKey);
+	const USceneComponent* ExitPoint = Furniture ? Furniture->FindExitPoint() : nullptr;
+	FVector Location = GetActorLocation();
+	FRotator Rotation = GetActorRotation();
+	if (ExitPoint)
+	{
+		Location = ExitPoint->GetComponentLocation() + FVector(0.0, 0.0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		Rotation = FRotator(0.0, ExitPoint->GetComponentRotation().Yaw, 0.0);
+	}
+	else if (bMoveForwardIfNoExitPoint)
+	{
+		Location += GetActorForwardVector() * 150.0;
+	}
+
+	HangingCableFurnitureKey.Reset();
+	OnRep_HangingCableFurnitureKey();
+	FinishFurnitureExit(Location, Rotation);
+	if (!IsLocallyControlled())
+	{
+		ClientLeaveFurnitureAt(Location, Rotation);
+	}
+	ForceNetUpdate();
+}
+
+void AMyBondageLifeCharacter::ClientLeaveFurnitureAt_Implementation(FVector Location, FRotator Rotation)
+{
+	FinishFurnitureExit(Location, Rotation);
+}
+
+void AMyBondageLifeCharacter::FinishFurnitureExit(const FVector& Location, const FRotator& Rotation)
+{
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	Movement->StopMovementImmediately();
+	SetActorLocationAndRotation(Location, Rotation, false, nullptr, ETeleportType::TeleportPhysics);
+	GetCapsuleComponent()->SetCollisionProfileName(TEXT("Pawn"));
+	GetMesh()->SetCollisionProfileName(TEXT("CharacterMesh"));
+	SetFurnitureIgnoreHeel(false);
+	Movement->SetMovementMode(MOVE_Walking);
+	if (IsLocallyControlled() && GetController())
+	{
+		GetController()->SetControlRotation(Rotation);
 	}
 }
 
-void AMyBondageLifeCharacter::ServerLeaveFurniture_Implementation()
+void AMyBondageLifeCharacter::ServerSetTractionLeaderAccount_Implementation(const FString& LeaderAccount)
 {
-	if (!HangingCableFurnitureKey.IsEmpty())
+	if (LeaderAccount.Len() <= 64 && (LeaderAccount.IsEmpty() || !LeaderAccount.Equals(GetAccountName(), ESearchCase::IgnoreCase))
+		&& ReplicatedTractionLeaderAccount != LeaderAccount)
 	{
-		HangingCableFurnitureKey.Reset();
-		OnRep_HangingCableFurnitureKey();
+		ReplicatedTractionLeaderAccount = LeaderAccount;
 		ForceNetUpdate();
-	}
-
-	if (UCapsuleComponent* Capsule = GetCapsuleComponent())
-	{
-		Capsule->SetCollisionProfileName(TEXT("Pawn"));
-	}
-	if (USkeletalMeshComponent* CharMesh = GetMesh())
-	{
-		CharMesh->SetCollisionProfileName(TEXT("CharacterMesh"));
-	}
-	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
-	{
-		MoveComp->SetMovementMode(MOVE_Walking);
 	}
 }
 
@@ -3401,7 +3450,7 @@ void AMyBondageLifeCharacter::MulticastPlayGagSound_Implementation(FVector Locat
 }
 void AMyBondageLifeCharacter::OnRep_EmoteIgnoreHeel()
 {
-	ApplyOutfitCapsule();
+	RefreshMeshPlacement();
 }
 void AMyBondageLifeCharacter::StartEmoteSound(const FString& SoundPath)
 {
@@ -3467,7 +3516,7 @@ bool AMyBondageLifeCharacter::IsRestraintItemWorn(FName ItemId) const
 
 void AMyBondageLifeCharacter::OnRep_InPetMode()
 {
-	ApplyOutfitCapsule();
+	RefreshMeshPlacement();
 	ApplyPetCameraOffset();
 	ApplyMoveSpeed();
 	OnPetModeChanged(bInPetMode);

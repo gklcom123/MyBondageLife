@@ -2,6 +2,7 @@
 
 #include "Core/MyBondageLifeFurnitureBase.h"
 #include "Camera/CameraComponent.h"
+#include "EngineUtils.h"
 
 #include "Components/SceneComponent.h"
 
@@ -73,6 +74,35 @@ FTransform AMyBondageLifeFurnitureBase::GetInteractionTransform() const
 FString AMyBondageLifeFurnitureBase::GetFurnitureKey() const
 {
 	return FurnitureId.IsNone() ? GetName() : FurnitureId.ToString();
+}
+
+AMyBondageLifeFurnitureBase* AMyBondageLifeFurnitureBase::FindByKey(UWorld* World, const FString& Key)
+{
+	if (World && !Key.IsEmpty())
+	{
+		for (TActorIterator<AMyBondageLifeFurnitureBase> It(World); It; ++It)
+		{
+			if (IsValid(*It) && It->GetFurnitureKey().Equals(Key, ESearchCase::IgnoreCase))
+			{
+				return *It;
+			}
+		}
+	}
+	return nullptr;
+}
+
+const USceneComponent* AMyBondageLifeFurnitureBase::FindExitPoint() const
+{
+	TInlineComponentArray<USceneComponent*> Components(this);
+	for (const USceneComponent* Component : Components)
+	{
+		if (IsValid(Component) && (Component->GetFName() == TEXT("ExitPoint")
+			|| Component->GetName().Equals(TEXT("ExitPoint_GEN_VARIABLE"), ESearchCase::IgnoreCase)))
+		{
+			return Component;
+		}
+	}
+	return nullptr;
 }
 
 FVector AMyBondageLifeFurnitureBase::GetInteractionLocation() const

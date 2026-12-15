@@ -108,7 +108,16 @@ void AMyBondageLifeCharacter::OnRep_HangingCableFurnitureKey()
 	RestoreHangingCables();
 	HangingCableFurniture.Reset();
 
-	if (HangingCableFurnitureKey.IsEmpty() || GetNetMode() == NM_DedicatedServer)
+	if (HangingCableFurnitureKey.IsEmpty())
+	{
+		if (GetLocalRole() == ROLE_SimulatedProxy)
+		{
+			ApplyFullAnmi(false);
+			MulticastStopFurnitureMontage_Implementation();
+		}
+		return;
+	}
+	if (GetNetMode() == NM_DedicatedServer)
 	{
 		return;
 	}
@@ -144,6 +153,16 @@ void AMyBondageLifeCharacter::RefreshHangingCables()
 	if (!Furniture)
 	{
 		return;
+	}
+
+	// A client that receives the pawn after the entry multicast can restore the pose from the key.
+	if (GetLocalRole() == ROLE_SimulatedProxy && CharacterMesh->GetAnimInstance())
+	{
+		if (UAnimMontage* Montage = Furniture->GetInteractionMontage(); Montage && Montage != ActiveFurnitureMontage)
+		{
+			ApplyFullAnmi(true);
+			MulticastPlayFurnitureMontage_Implementation(Montage);
+		}
 	}
 
 	HangingCableBindings.RemoveAll([](const FHangingCableBinding& Binding) { return !Binding.Cable.IsValid(); });

@@ -1861,6 +1861,7 @@ void AMyBondageLifePlayerController::AcknowledgePossession(APawn* InPawn)
 
 void AMyBondageLifePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ClearTractionChains();
 	// 房主关闭游戏时，尽量先通知所有客机，避免它们进入重连等待。
 	if (IsLocalPlayerController() && HasAuthority())
 	{
@@ -1983,7 +1984,7 @@ void AMyBondageLifePlayerController::BeginPlay()
 			OutfitAccount->OnSkinChanged.AddUniqueDynamic(this, &AMyBondageLifePlayerController::HandleSkinChanged);
 			PushSkinToPawn();
 
-			if (UWorld* OutfitWorld = GetWorld())
+			if (UWorld* OutfitWorld = HasAuthority() ? GetWorld() : nullptr)
 			{
 				OutfitWorld->GetTimerManager().SetTimer(OutfitPollTimer, this,
 					&AMyBondageLifePlayerController::PollOtherOutfits, 5.0f, true);
@@ -2185,7 +2186,7 @@ void AMyBondageLifePlayerController::PlayerTick(float DeltaTime)
 
 	ApplyKneelState();
 	UpdateTractionFollow(DeltaTime);
-	UpdateTractionChain();
+	UpdateTractionChains(DeltaTime);
 
 	UpdateNearbyCharacter();
 	TickRoomHeartbeat();
@@ -3256,6 +3257,10 @@ void AMyBondageLifePlayerController::PollOtherOutfits()
 
 void AMyBondageLifePlayerController::HandleAccountOutfitsChanged(const FString& Account)
 {
+	if (!HasAuthority())
+	{
+		return;
+	}
 	UMyBondageLifeAccountSubsystem* Subsystem = GetGameInstance()
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>()
 		: nullptr;
@@ -4659,73 +4664,115 @@ void AMyBondageLifePlayerController::UpdateTractionFollow(float DeltaTime)
 
 }
 
-void AMyBondageLifePlayerController::UpdateTractionChain()
+void AMyBondageLifePlayerController::UpdateTractionChains(float DeltaTime)
 {
-	UWorld* World = GetWorld();
-	const UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
-		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
-	if (!World || !Account || !IsLocalPlayerController())
+	if (!IsLocalPlayerController() || !GetWorld())
 	{
 		return;
 	}
 
 	AMyBondageLifeCharacter* Local = Cast<AMyBondageLifeCharacter>(GetPawn());
-	AMyBondageLifeCharacter* LeaderChar = nullptr;
-	AMyBondageLifeCharacter* FollowerChar = nullptr;
-
-	if (bTractionFollower)
+	const UGameInstance* GameInstance = GetGameInstance();
+	const auto* Account = GameInstance ? GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	const FString LeaderAccount = Account && Account->IsLoggedIn() ? Account->GetTractionLeader() : FString();
+	if (Local && (ReportedTractionPawn.Get() != Local || ReportedTractionLeader != LeaderAccount))
 	{
-		FollowerChar = Local;
-		LeaderChar = TractionLeaderActor.Get();
-	}
-	else if (Account->GetTractionFollowers().Num() > 0)
-	{
-		LeaderChar = Local;
-		for (TActorIterator<AMyBondageLifeCharacter> It(World); It; ++It)
-		{
-			if (IsValid(*It) && (*It)->GetAccountName().Equals(Account->GetTractionFollowers()[0], ESearchCase::IgnoreCase))
-			{
-				FollowerChar = *It;
-				break;
-			}
-		}
+		Local->ServerSetTractionLeaderAccount(LeaderAccount);
+		ReportedTractionPawn = Local;
+		ReportedTractionLeader = LeaderAccount;
 	}
 
-	if (!IsValid(LeaderChar) || !IsValid(FollowerChar))
+	TractionVisualRefreshSeconds -= DeltaTime;
+	if (TractionVisualRefreshSeconds > 0.0f)
 	{
-		if (IsValid(ChainCableActor))
-		{
-			ChainCableActor->Destroy();
-			ChainCableActor = nullptr;
-		}
 		return;
 	}
+	TractionVisualRefreshSeconds = 0.1f;
 
-	// 蓝图 ChainCable：创建一次并调用 CreateLink(Master, Slave)。
-	if (!IsValid(ChainCableActor) && ChainCableClass)
+	TMap<FName, AMyBondageLifeCharacter*> Characters;
+	for (TActorIterator<AMyBondageLifeCharacter> It(GetWorld()); It; ++It)
 	{
-		FActorSpawnParameters SpawnParams;
-		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		ChainCableActor = World->SpawnActor<AActor>(ChainCableClass, LeaderChar->GetActorLocation(), FRotator::ZeroRotator, SpawnParams);
+		if (IsValid(*It) && !It->GetAccountName().IsEmpty())
+		{
+			Characters.Add(FName(*It->GetAccountName()), *It);
+		}
+	}
 
-		if (UFunction* CreateLink = ChainCableActor ? ChainCableActor->FindFunction(TEXT("CreateLink")) : nullptr)
+	TMap<TWeakObjectPtr<AMyBondageLifeCharacter>, AMyBondageLifeCharacter*> Desired;
+	for (const auto& Entry : Characters)
+	{
+		AMyBondageLifeCharacter* Follower = Entry.Value;
+		const FString& LeaderName = Follower == Local ? LeaderAccount : Follower->GetTractionLeaderAccount();
+		AMyBondageLifeCharacter* Leader = Characters.FindRef(FName(*LeaderName));
+		if (Leader && Leader != Follower)
+		{
+			Desired.Add(Follower, Leader);
+		}
+	}
+	for (auto It = TractionCables.CreateIterator(); It; ++It)
+	{
+		const FTractionCable& Cable = It.Value();
+		if (!Cable.Actor.IsValid() || !Cable.Leader.IsValid() || Desired.FindRef(It.Key()) != Cable.Leader.Get())
+		{
+			if (AActor* Actor = Cable.Actor.Get())
+			{
+				Actor->Destroy();
+			}
+			It.RemoveCurrent();
+		}
+	}
+
+	if (!ChainCableClass)
+	{
+		return;
+	}
+	for (const auto& Entry : Desired)
+	{
+		AMyBondageLifeCharacter* Follower = Entry.Key.Get();
+		AMyBondageLifeCharacter* Leader = Entry.Value;
+		if (!Follower || TractionCables.Contains(Entry.Key))
+		{
+			continue;
+		}
+
+		const FTransform SpawnTransform(Leader->GetActorLocation());
+		AActor* Actor = GetWorld()->SpawnActorDeferred<AActor>(ChainCableClass, SpawnTransform, nullptr, nullptr,
+			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!Actor)
+		{
+			continue;
+		}
+		Actor->SetReplicates(false);
+		Actor->FinishSpawning(SpawnTransform);
+		if (UFunction* CreateLink = Actor->FindFunction(TEXT("CreateLink")))
 		{
 			struct FCreateLinkParams
 			{
-				AActor* Master = nullptr;
-				AActor* Slave = nullptr;
+				AActor* Master;
+				AActor* Slave;
 			};
-
-			FCreateLinkParams Params;
-			Params.Master = LeaderChar;
-			Params.Slave = FollowerChar;
-			ChainCableActor->ProcessEvent(CreateLink, &Params);
+			FCreateLinkParams Params{Leader, Follower};
+			Actor->ProcessEvent(CreateLink, &Params);
+			TractionCables.Add(Entry.Key, {Leader, Actor});
 		}
 		else
 		{
+			Actor->Destroy();
 			UE_LOG(LogMyBondageLife, Warning, TEXT("Traction: ChainCable has no CreateLink"));
 		}
 	}
+}
+
+void AMyBondageLifePlayerController::ClearTractionChains()
+{
+	for (const auto& Entry : TractionCables)
+	{
+		if (AActor* Actor = Entry.Value.Actor.Get())
+		{
+			Actor->Destroy();
+		}
+	}
+	TractionCables.Reset();
 }
 
 void AMyBondageLifePlayerController::HandleFriendInteractKeyPressed()
@@ -5741,9 +5788,11 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 	}
 	// 家具组件可能带缩放：只取位置/朝向，避免角色被家具缩放放大。
 	SocketTransform.SetScale3D(OwnPawn->GetActorScale3D());
-	OwnPawn->SetActorTransform(SocketTransform, false, nullptr, ETeleportType::TeleportPhysics);
-	// 服务器也要传送，否则客机会被服务器位置纠正回原地。
-	OwnPawn->ServerTeleportToFurniture(SocketTransform.GetLocation(), SocketTransform.Rotator(), Furniture->GetFurnitureKey());
+	OwnPawn->GetCharacterMovement()->StopMovementImmediately();
+	OwnPawn->GetCharacterMovement()->DisableMovement();
+	OwnPawn->SetActorLocationAndRotation(SocketTransform.GetLocation(),
+		FRotator(0.0, SocketTransform.Rotator().Yaw, 0.0), false, nullptr, ETeleportType::TeleportPhysics);
+	OwnPawn->ServerTeleportToFurniture(Furniture->GetFurnitureKey());
 
 	if (UAnimMontage* Montage = Furniture->GetInteractionMontage())
 	{
@@ -5759,33 +5808,14 @@ void AMyBondageLifePlayerController::DetachFromFurniture(bool bMoveForward)
 	{
 		ServerSetFurnitureSound(ActiveFurniture->GetSound(), ActiveFurniture->GetActorLocation(), false);
 	}
-	if (AMyBondageLifeCharacter* DetachPawn = Cast<AMyBondageLifeCharacter>(GetPawn()))
-	{
-		DetachPawn->SetFurnitureIgnoreHeelPublic(false);
-	}
 	AMyBondageLifeCharacter* OwnPawn = Cast<AMyBondageLifeCharacter>(GetPawn());
 	if (OwnPawn)
 	{
 		OwnPawn->bBlockMoveInput = false;
-		// 恢复碰撞。
-		if (UCapsuleComponent* Capsule = OwnPawn->GetCapsuleComponent())
-		{
-			Capsule->SetCollisionProfileName(TEXT("Pawn"));
-		}
-		if (USkeletalMeshComponent* CharMesh = OwnPawn->GetMesh())
-		{
-			CharMesh->SetCollisionProfileName(TEXT("CharacterMesh"));
-		}
-
-		OwnPawn->ServerLeaveFurniture();
-
+		OwnPawn->ServerLeaveFurniture(bMoveForward);
 		OwnPawn->ApplyFullAnmi(false);
 		OwnPawn->ServerSetFullAnmi(false);
 		OwnPawn->ServerStopFurnitureMontage();
-		if (bMoveForward)
-		{
-			OwnPawn->SetActorLocation(OwnPawn->GetActorLocation() + OwnPawn->GetActorForwardVector() * 150.0f, false);
-		}
 	}
 	if (FurnitureCameraActor)
 	{

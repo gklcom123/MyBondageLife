@@ -8,6 +8,7 @@
 
 class USceneComponent;
 class USoundBase;
+class UWorld;
 
 
 class UAnimMontage;
@@ -36,6 +37,11 @@ public:
 	/** 服务端持久化用的 ID：优先 FurnitureId，否则 Actor 名称。 */
 	UFUNCTION(BlueprintPure, Category = "Furniture")
 	FString GetFurnitureKey() const;
+
+	static AMyBondageLifeFurnitureBase* FindByKey(UWorld* World, const FString& Key);
+
+	/** World-space marker at the feet of the exiting character. */
+	const USceneComponent* FindExitPoint() const;
 
 	UFUNCTION(BlueprintPure, Category = "Furniture")
 	FString GetFurnitureDisplayName() const { return Name.IsEmpty() ? GetName() : Name; }

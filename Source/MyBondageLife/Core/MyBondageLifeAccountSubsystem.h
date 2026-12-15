@@ -716,6 +716,8 @@ public:
 
 	TArray<FString> TractionFollowers;
 	FString TractionLeader;
+	uint64 TractionRequestSequence = 0;
+	uint64 AppliedTractionRequestSequence = 0;
 
 	UFUNCTION(BlueprintPure, Category = "Romance")
 	TArray<FMyBondageLifeRomanceEntry> GetOwnRomances() const { return OwnRomances; }

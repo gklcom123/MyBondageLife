@@ -668,7 +668,12 @@ public:
 	UFUNCTION()
 	void HandleTractionChanged();
 	void UpdateTractionFollow(float DeltaTime);
-	void UpdateTractionChain();
+	void UpdateTractionChains(float DeltaTime);
+	void ClearTractionChains();
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+	friend class FMyBondageLifeFurnitureCableTest;
+#endif
 
 	bool bTractionFollower = false;
 	/** 被主人强制下跪中：禁止移动/快捷键，仅保留聊天。 */
@@ -679,11 +684,16 @@ public:
 	TWeakObjectPtr<AMyBondageLifeCharacter> TractionLeaderActor;
 	float TractionLeaderRetrySeconds = 0.0f;
 	float TractionReconcileSeconds = 0.0f;
-	UPROPERTY(Transient)
-	TArray<TObjectPtr<UStaticMeshComponent>> ChainLinks;
+	TWeakObjectPtr<AMyBondageLifeCharacter> ReportedTractionPawn;
+	FString ReportedTractionLeader;
+	float TractionVisualRefreshSeconds = 0.0f;
 
-	UPROPERTY(Transient)
-	TObjectPtr<AActor> ChainCableActor;
+	struct FTractionCable
+	{
+		TWeakObjectPtr<AMyBondageLifeCharacter> Leader;
+		TWeakObjectPtr<AActor> Actor;
+	};
+	TMap<TWeakObjectPtr<AMyBondageLifeCharacter>, FTractionCable> TractionCables;
 
 	UPROPERTY()
 	TSubclassOf<AActor> ChainCableClass;

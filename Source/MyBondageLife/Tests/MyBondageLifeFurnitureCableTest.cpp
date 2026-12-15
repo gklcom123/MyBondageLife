@@ -4,8 +4,12 @@
 
 #include "CableComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Core/MyBondageLifeSeatBase.h"
 #include "Core/MyBondageLifeFurnitureBase.h"
 #include "Engine/Engine.h"
+#include "Engine/SkeletalMesh.h"
+#include "MyBondageLifePlayerController.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -28,6 +32,7 @@ bool FMyBondageLifeFurnitureCableTest::RunTest(const FString& Parameters)
 
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+	World->InitializeActorsForPlay(FURL());
 	ON_SCOPE_EXIT
 	{
 		World->DestroyWorld(false);
@@ -69,13 +74,23 @@ bool FMyBondageLifeFurnitureCableTest::RunTest(const FString& Parameters)
 	const FName RestSocket = Cable->AttachEndToSocketName;
 	const FString FurnitureKey = Furniture->GetFurnitureKey();
 
-	Pawn->ServerTeleportToFurniture_Implementation(FVector::ZeroVector, FRotator::ZeroRotator, FurnitureKey);
+	USceneComponent* ExitPoint = NewObject<USceneComponent>(Furniture, TEXT("ExitPoint"));
+	Furniture->AddInstanceComponent(ExitPoint);
+	ExitPoint->RegisterComponent();
+	ExitPoint->SetWorldLocation(FVector(325.0, -90.0, 20.0));
+	ExitPoint->SetWorldRotation(FRotator(0.0, 75.0, 0.0));
+
+	Pawn->ServerTeleportToFurniture_Implementation(FurnitureKey);
 	TestEqual(TEXT("Authority connects the cable to the character"), Cable->GetAttachedComponent(),
 		static_cast<USceneComponent*>(Pawn->GetMesh()));
 	TestTrue(TEXT("The endpoint stays fixed while interacting"), Cable->bAttachEnd);
 	TestNotEqual(TEXT("Nearby cable belonging to another piece of furniture is left alone"),
 		NeighborCable->GetAttachedComponent(), static_cast<USceneComponent*>(Pawn->GetMesh()));
-	Pawn->ServerLeaveFurniture_Implementation();
+	Pawn->ServerLeaveFurniture_Implementation(false);
+	const FVector ExpectedExit = ExitPoint->GetComponentLocation()
+		+ FVector(0.0, 0.0, Pawn->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	TestTrue(TEXT("Authority moves the pawn to the named exit even on a forced release"),
+		Pawn->GetActorLocation().Equals(ExpectedExit) && Pawn->GetActorRotation().Equals(ExitPoint->GetComponentRotation()));
 	TestTrue(TEXT("Leaving restores the original endpoint settings"),
 		Cable->EndLocation == RestOffset && !Cable->bAttachEnd
 		&& Cable->GetAttachedComponent() == RestTarget && Cable->AttachEndToSocketName == RestSocket);
@@ -103,6 +118,89 @@ bool FMyBondageLifeFurnitureCableTest::RunTest(const FString& Parameters)
 	KeyProperty->SetPropertyValue_InContainer(Pawn, FString());
 	Pawn->ProcessEvent(OnRep, nullptr);
 	TestTrue(TEXT("An observer also restores the cable"), Cable->EndLocation == RestOffset && !Cable->bAttachEnd);
+	// The shipped red-sole heel has a 9 cm offset. A footwear change must not move the pawn or resize its capsule.
+	const FVector BeforeShoes = Pawn->GetActorLocation();
+	const double BaseMeshZ = Pawn->GetBaseTranslationOffset().Z;
+	const float BaseCapsuleHeight = Pawn->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight();
+	USkeletalMesh* BodyAsset = LoadObject<USkeletalMesh>(nullptr,
+		TEXT("/Game/Characters/MainCharc/FinalYab/MainCharcF.MainCharcF"));
+	if (!TestNotNull(TEXT("Character body mesh"), BodyAsset))
+	{
+		return false;
+	}
+	Pawn->GetMesh()->SetSkeletalMeshAsset(BodyAsset);
+	Pawn->SetOutfits({0}, {FName(TEXT("1"))});
+	TestEqual(TEXT("Heels raise the network smoothing base"), Pawn->GetBaseTranslationOffset().Z, BaseMeshZ + 9.0);
+	TestTrue(TEXT("Heels preserve root position and collision height"), Pawn->GetActorLocation().Equals(BeforeShoes)
+		&& FMath::IsNearlyEqual(Pawn->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight(), BaseCapsuleHeight));
+
+	UClass* SeatClass = LoadClass<AMyBondageLifeSeatBase>(nullptr,
+		TEXT("/Game/FunctionActor_BP/Actor_InteractiveFurniture.Actor_InteractiveFurniture_C"));
+	if (!TestNotNull(TEXT("Seat Blueprint"), SeatClass))
+	{
+		return false;
+	}
+	AMyBondageLifeSeatBase* Seat = World->SpawnActor<AMyBondageLifeSeatBase>(SeatClass,
+		FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	if (!TestNotNull(TEXT("Seat"), Seat))
+	{
+		return false;
+	}
+	USceneComponent* SitPoint = NewObject<USceneComponent>(Seat, TEXT("SitPoint_77"));
+	Seat->AddInstanceComponent(SitPoint);
+	SitPoint->RegisterComponent();
+	SitPoint->SetWorldLocation(BeforeShoes);
+	Pawn->ServerSitOnSeat_Implementation(Seat);
+	TestTrue(TEXT("Sitting overrides footwear lift"), Pawn->IsSitting()
+		&& FMath::IsNearlyEqual(Pawn->GetBaseTranslationOffset().Z, BaseMeshZ + Seat->GetSitOffset()));
+	Pawn->ServerStandUp_Implementation();
+	TestEqual(TEXT("Standing restores footwear lift"), Pawn->GetBaseTranslationOffset().Z, BaseMeshZ + 9.0);
+
+	// A sitting snapshot should update the mesh but leave remote capsule placement to movement replication.
+	const FVector ReplicaLocation = Pawn->GetActorLocation();
+	Pawn->SetRole(ROLE_SimulatedProxy);
+	if (FBoolProperty* Sitting = FindFProperty<FBoolProperty>(Pawn->GetClass(), TEXT("bSitting")))
+	{
+		Sitting->SetPropertyValue_InContainer(Pawn, true);
+		Pawn->ProcessEvent(Pawn->FindFunction(TEXT("OnRep_Sitting")), nullptr);
+		TestTrue(TEXT("Replica sit notification does not teleport the capsule"), Pawn->GetActorLocation().Equals(ReplicaLocation));
+	}
+	Pawn->SetRole(ROLE_Authority);
+
+	AMyBondageLifeCharacter* Leader = World->SpawnActor<AMyBondageLifeCharacter>(CharacterClass, FVector(500, 0, 150), FRotator::ZeroRotator, Params);
+	AMyBondageLifeCharacter* SecondFollower = World->SpawnActor<AMyBondageLifeCharacter>(CharacterClass, FVector(500, 180, 150), FRotator::ZeroRotator, Params);
+	UClass* ControllerClass = LoadClass<AMyBondageLifePlayerController>(nullptr,
+		TEXT("/Game/ThirdPerson/Blueprints/BP_ThirdPersonPlayerController.BP_ThirdPersonPlayerController_C"));
+	if (!TestNotNull(TEXT("Room controller Blueprint"), ControllerClass))
+	{
+		return false;
+	}
+	AMyBondageLifePlayerController* Observer = World->SpawnActor<AMyBondageLifePlayerController>(ControllerClass);
+	if (!TestNotNull(TEXT("Traction leader"), Leader) || !TestNotNull(TEXT("Second follower"), SecondFollower)
+		|| !TestNotNull(TEXT("Traction observer"), Observer))
+	{
+		return false;
+	}
+
+	Observer->SetAsLocalPlayerController();
+	Leader->SetAccountNameFree(TEXT("leader"));
+	Pawn->SetAccountNameFree(TEXT("follower_one"));
+	SecondFollower->SetAccountNameFree(TEXT("follower_two"));
+	Pawn->ServerSetTractionLeaderAccount_Implementation(TEXT("leader"));
+	SecondFollower->ServerSetTractionLeaderAccount_Implementation(TEXT("leader"));
+	Observer->UpdateTractionChains(1.0f);
+	TestEqual(TEXT("Observer builds one cable for each follower"), Observer->TractionCables.Num(), 2);
+	for (const auto& Entry : Observer->TractionCables)
+	{
+		const AActor* CableActor = Entry.Value.Actor.Get();
+		TestTrue(TEXT("Each visual uses the same leader without spawning an extra replicated actor"),
+			Entry.Value.Leader.Get() == Leader && CableActor && !CableActor->GetIsReplicated());
+	}
+	SecondFollower->ServerSetTractionLeaderAccount_Implementation(FString());
+	Observer->UpdateTractionChains(1.0f);
+	TestEqual(TEXT("Releasing one follower preserves the other cable"), Observer->TractionCables.Num(), 1);
+	TestTrue(TEXT("The remaining link belongs to the first follower"), Observer->TractionCables.Contains(Pawn));
+	Observer->ClearTractionChains();
 	return true;
 }
 

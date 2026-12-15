@@ -328,7 +328,7 @@ public:
 
 	TMap<int32, TMap<int32, FString>> RestraintColorHex;
 
-	UPROPERTY(Replicated)
+	UPROPERTY(ReplicatedUsing = OnRep_Sitting)
 	float SittingOffset = 0.0f;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Sitting, BlueprintReadOnly, Category="Sitting")
@@ -337,13 +337,12 @@ public:
 	UPROPERTY(ReplicatedUsing = OnRep_Sitting)
 	FVector SittingLocation = FVector::ZeroVector;
 
-	UPROPERTY(Replicated)
+	UPROPERTY(ReplicatedUsing = OnRep_Sitting)
 	FRotator SittingRotation = FRotator::ZeroRotator;
 
 	UFUNCTION()
 	void OnRep_Sitting();
 
-	float SittingMeshDrop = 0.0f;
 
 	/** 当前坐着的椅子（用于占座判定）。 */
 	UPROPERTY(Replicated, BlueprintReadOnly, Category="Sitting")
@@ -608,8 +607,10 @@ protected:
 	bool bInPetMode = false;
 
 	/** 家具交互期间忽略衣物高跟鞋偏移。 */
+	UPROPERTY(ReplicatedUsing = OnRep_FurnitureIgnoreHeel)
 	bool bFurnitureIgnoreHeel = false;
-	void SetFurnitureIgnoreHeel(bool bIgnore) { bFurnitureIgnoreHeel = bIgnore; ApplyOutfitCapsule(); }
+	void SetFurnitureIgnoreHeel(bool bIgnore);
+	UFUNCTION() void OnRep_FurnitureIgnoreHeel();
 
 	UFUNCTION()
 	void OnRep_InPetMode();
@@ -773,12 +774,25 @@ public:
 	void ServerSetFullAnmi(bool bEnabled);
 
 	UFUNCTION(Server, Reliable)
-	void ServerTeleportToFurniture(FVector Location, FRotator Rotation, const FString& FurnitureKey);
+	void ServerTeleportToFurniture(const FString& FurnitureKey);
 
 	UFUNCTION(Server, Reliable)
-	void ServerLeaveFurniture();
+	void ServerLeaveFurniture(bool bMoveForwardIfNoExitPoint);
+
+	UFUNCTION(Server, Reliable)
+	void ServerSetTractionLeaderAccount(const FString& LeaderAccount);
+
+	const FString& GetTractionLeaderAccount() const { return ReplicatedTractionLeaderAccount; }
 
 private:
+	UFUNCTION(Client, Reliable)
+	void ClientLeaveFurnitureAt(FVector Location, FRotator Rotation);
+
+	void FinishFurnitureExit(const FVector& Location, const FRotator& Rotation);
+
+	UPROPERTY(Replicated)
+	FString ReplicatedTractionLeaderAccount;
+
 	UPROPERTY(ReplicatedUsing = OnRep_HangingCableFurnitureKey)
 	FString HangingCableFurnitureKey;
 
@@ -851,7 +865,10 @@ protected:
 
 	float HideReassertAccumulator = 0.0f;
 
-	void ApplyOutfitCapsule();
+	void RefreshMeshPlacement();
+	void UpdateRemoteBreastSprings();
+	TWeakObjectPtr<UAnimInstance> ConfiguredBreastSpringInstance;
+	bool bBreastSpringsFixed = false;
 
 	/** 皮肤：把 upbody/leg/hand/feet 换成 Skin_BodyMat，yatoe 换成 Skin_YatoeMat。 */
 	void ApplySkin();
@@ -891,9 +908,6 @@ public:
 
 	float BlindVisualLevel = 0.0f;
 
-	bool bOutfitBaseCaptured = false;
-	float OutfitBaseHalfHeight = 96.0f;
-	float OutfitBaseMeshZ = 0.0f;
 
 	UFUNCTION(Server, Reliable)
 	void ServerSetRunning(bool bNewRunning);

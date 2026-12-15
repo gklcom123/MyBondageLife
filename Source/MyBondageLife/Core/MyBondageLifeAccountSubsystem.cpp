@@ -3300,11 +3300,16 @@ void UMyBondageLifeAccountSubsystem::StopTraction(const FString& TargetAccount)
 void UMyBondageLifeAccountSubsystem::RefreshTractionState()
 {
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	const uint64 Sequence = ++TractionRequestSequence;
 	SendFriendApiRequest(TEXT("GET"), TEXT("/traction/state"), nullptr,
-		[WeakThis](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, Sequence](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
-			if (!Self || !bOk || !Json.IsValid()) return;
+			if (!Self || !bOk || !Json.IsValid() || Sequence <= Self->AppliedTractionRequestSequence)
+			{
+				return;
+			}
+			Self->AppliedTractionRequestSequence = Sequence;
 
 			Self->TractionFollowers.Reset();
 			Self->TractionLeader.Reset();
