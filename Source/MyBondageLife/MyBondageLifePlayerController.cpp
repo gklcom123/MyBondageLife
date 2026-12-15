@@ -3041,23 +3041,17 @@ void AMyBondageLifePlayerController::ShowMainHud()
 	MainHudWidget = CreateWidget<UMyBondageLifeMainHudWidget>(this, MainHudWidgetClass);
 	if (MainHudWidget)
 	{
+		bQuestOverlayManuallyToggled = false;
+		SetQuestOverlayVisibility(false);
 		MainHudWidget->AddToViewport(11);
-	if (UWidget* Overlay = MainHudWidget->WidgetTree->FindWidget(TEXT("W_QuestOverlay")))
-	{
-		Overlay->SetVisibility(bQuestOverlayVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-		}
-		if (UWidget* Small = MainHudWidget->WidgetTree->FindWidget(TEXT("W_QuestOverlaySmall")))
-		{
-			Small->SetVisibility(bQuestOverlayVisible ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
-	}
 
-	// 任务：登录后拉取一次，并每秒刷新刷新倒计时。
-	if (UMyBondageLifeAccountSubsystem* QuestAccount = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
-	{
-		QuestAccount->RefreshQuests();
-		RefreshQuestHud();
-	}
-	GetWorldTimerManager().SetTimer(QuestRemainTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { UpdateQuestRemainTime(); }), 1.0f, true);
+		if (UMyBondageLifeAccountSubsystem* QuestAccount = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
+		{
+			QuestAccount->OnQuestsChanged.AddUniqueDynamic(this, &AMyBondageLifePlayerController::RefreshQuestHud);
+			RefreshQuestHud();
+			QuestAccount->RefreshQuests();
+		}
+		GetWorldTimerManager().SetTimer(QuestRemainTimer, this, &AMyBondageLifePlayerController::UpdateQuestRemainTime, 1.0f, true);
 	}
 }
 
@@ -3107,7 +3101,6 @@ void AMyBondageLifePlayerController::ShowHudEntries()
 		HudRuleAccount->OnTractionChanged.AddUniqueDynamic(this, &AMyBondageLifePlayerController::HandleTractionChanged);
 	HudRuleAccount->OnFurnitureChanged.AddUniqueDynamic(this, &AMyBondageLifePlayerController::ApplyFurnitureState);
 	HudRuleAccount->OnShopChanged.AddUniqueDynamic(this, &AMyBondageLifePlayerController::HandleShopChanged);
-	HudRuleAccount->OnQuestsChanged.AddUniqueDynamic(this, &AMyBondageLifePlayerController::RefreshQuestHud);
 	HudRuleAccount->OnQuestsChanged.AddUniqueDynamic(this, &AMyBondageLifePlayerController::RefreshQuestPanel);
 	HudRuleAccount->OnContractsChanged.AddUniqueDynamic(this, &AMyBondageLifePlayerController::RefreshQuestSlaveList);
 	HudRuleAccount->OnSlaveQuestsChanged.AddUniqueDynamic(this, &AMyBondageLifePlayerController::RefreshSlaveQuestDetails);
@@ -6647,6 +6640,16 @@ void AMyBondageLifePlayerController::RefreshQuestHud()
 	UMyBondageLifeAccountSubsystem* Account = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
 	if (!Account) { return; }
 
+	if (!bQuestOverlayManuallyToggled)
+	{
+		const auto IsActiveQuest = [](const FMyBondageLifeQuestEntry& Quest)
+		{
+			return Quest.IsValid() && !Quest.bCompleted;
+		};
+		SetQuestOverlayVisibility(IsActiveQuest(Account->WeeklyQuest) ||
+			Account->DailyQuests.ContainsByPredicate(IsActiveQuest));
+	}
+
 	const bool bHasMaster = Account->bHasQuestMaster;
 	if (UWidget* Tip = MainHudWidget->WidgetTree->FindWidget(TEXT("W_NoneQuestTip")))
 	{
@@ -7116,7 +7119,14 @@ void AMyBondageLifePlayerController::HandleAddQuestCloseClicked()
 }
 void AMyBondageLifePlayerController::ToggleQuestOverlay()
 {
-	bQuestOverlayVisible = !bQuestOverlayVisible;
+	bQuestOverlayManuallyToggled = true;
+	SetQuestOverlayVisibility(!bQuestOverlayVisible);
+	UE_LOG(LogMyBondageLife, Log, TEXT("Quest: overlay %s"), bQuestOverlayVisible ? TEXT("on") : TEXT("off"));
+}
+
+void AMyBondageLifePlayerController::SetQuestOverlayVisibility(bool bVisible)
+{
+	bQuestOverlayVisible = bVisible;
 	if (MainHudWidget && MainHudWidget->WidgetTree)
 	{
 		if (UWidget* Overlay = MainHudWidget->WidgetTree->FindWidget(TEXT("W_QuestOverlay")))
@@ -7128,7 +7138,6 @@ void AMyBondageLifePlayerController::ToggleQuestOverlay()
 			Small->SetVisibility(bQuestOverlayVisible ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 		}
 	}
-	UE_LOG(LogMyBondageLife, Log, TEXT("Quest: overlay %s"), bQuestOverlayVisible ? TEXT("on") : TEXT("off"));
 }
 
 static FAutoConsoleCommandWithWorldAndArgs GReloadHair(

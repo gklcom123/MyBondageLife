@@ -870,7 +870,9 @@ public:
 	float BoundMoveAccum = 0.0f;
 
 	/** 主界面任务覆层（TAB 开关）。 */
-	bool bQuestOverlayVisible = true;
+	bool bQuestOverlayVisible = false;
+	bool bQuestOverlayManuallyToggled = false;
+	void SetQuestOverlayVisibility(bool bVisible);
 	UFUNCTION() void ToggleQuestOverlay();
 	FTimerHandle QuestRemainTimer;
 	UPROPERTY(Transient) TObjectPtr<class UUserWidget> QuestPanelWidget;
