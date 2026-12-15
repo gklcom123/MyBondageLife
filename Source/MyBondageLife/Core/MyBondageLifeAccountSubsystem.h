@@ -533,8 +533,8 @@ public:
 
 	static constexpr int32 BodyPresetSlotCount = 3;
 	static constexpr int32 BodyPresetNameLimit = 8;
-	void ListBodyPresets(TFunction<void(const TArray<FString>& Names, const FText& Error)> OnDone);
-	void ChangeBodyPreset(EMyBondageLifeBodyPresetAction Action, int32 Slot, const FString& Name,
+	void ListPresets(bool bOutfit, TFunction<void(const TArray<FString>& Names, const FText& Error)> OnDone);
+	void ChangePreset(bool bOutfit, EMyBondageLifeBodyPresetAction Action, int32 Slot, const FString& Name,
 		TFunction<void(const FString& SavedName, const FText& Error)> OnDone);
 	FMyBondageLifeBodyProfile GetBodyProfile() const;
 	DECLARE_MULTICAST_DELEGATE(FOnBodyPresetApplied);
@@ -1049,6 +1049,9 @@ private:
 	void QueueBodyRequest(const FString& Verb, const FString& Path, const TSharedPtr<FJsonObject>& Payload,
 		FBodyRequestCallback OnDone);
 	void SendNextBodyRequest();
+	uint64 OwnOutfitSnapshotRevision = 0;
+	bool bHasOwnOutfitSnapshot = false;
+	bool ApplyOutfitPresetResponse(const FJsonObject& Outfit);
 	void ApplyBodyPresetProfile(const FMyBondageLifeBodyProfile& Profile);
 	TArray<FQueuedBodyRequest> BodyRequests;
 	TSet<FString> UnsavedBodyFields;
@@ -1152,6 +1155,7 @@ public:
 	TMap<int32, FString> GetOutfitsForAccount(const FString& InAccount) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Outfit")
+	bool HasOwnOutfitSnapshot() const { return bHasOwnOutfitSnapshot; }
 	void EquipOutfit(int32 Slot, const FString& ItemId);
 
 	UFUNCTION(BlueprintCallable, Category = "Outfit")

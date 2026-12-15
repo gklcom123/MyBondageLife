@@ -3,13 +3,17 @@
 #include "Core/MyBondageLifeAccountSubsystem.h"
 
 #include "Containers/StringConv.h"
+#include "Core/MyBondageLifeOutfitCatalog.h"
 #include "Dom/JsonObject.h"
 #include "MyBondageLifeCharacter.h"
 #include "GameFramework/PlayerController.h"
 
 namespace
 {
-	constexpr const TCHAR* PresetsPath = TEXT("/users/me/body-presets");
+	const TCHAR* PresetsPath(bool bOutfit)
+	{
+		return bOutfit ? TEXT("/users/me/outfit-presets") : TEXT("/users/me/body-presets");
+	}
 
 	bool ReadInteger(const FJsonObject& Json, const TCHAR* Field, int32& Out)
 	{
@@ -43,7 +47,7 @@ namespace
 			&& Out.IsValid();
 	}
 
-	FText GetPresetError(int32 Status, const TSharedPtr<FJsonObject>& Json)
+	FText GetPresetError(bool bOutfit, int32 Status, const TSharedPtr<FJsonObject>& Json)
 	{
 		const TSharedPtr<FJsonObject>* Error = nullptr;
 		FString Code;
@@ -63,16 +67,25 @@ namespace
 		{
 			return FText::FromString(TEXT("这套身体数据已失效，请重新保存。"));
 		}
+		if (Code == TEXT("OUTFIT_PRESET_NOT_FOUND"))
+		{
+			return FText::FromString(TEXT("该槽位的衣物预设已不存在。"));
+		}
+		if (Code == TEXT("OUTFIT_PRESET_INVALID"))
+		{
+			return FText::FromString(TEXT("这套衣物预设已失效，请重新保存。"));
+		}
 		if (Status == 401)
 		{
 			return FText::FromString(TEXT("登录已失效，请重新登录。"));
 		}
-		return FText::FromString(TEXT("身体预设操作失败，请重试。"));
+		return FText::FromString(bOutfit ? TEXT("衣物预设操作失败，请重试。") : TEXT("身体预设操作失败，请重试。"));
 	}
 
-	FText InvalidPresetResponse()
+	FText InvalidPresetResponse(bool bOutfit)
 	{
-		return FText::FromString(TEXT("无法读取服务端返回的身体预设数据。"));
+		return FText::FromString(bOutfit ? TEXT("无法读取服务端返回的衣物预设数据。")
+			: TEXT("无法读取服务端返回的身体预设数据。"));
 	}
 }
 
@@ -155,16 +168,15 @@ void UMyBondageLifeAccountSubsystem::SendNextBodyRequest()
 	SendFriendApiRequest(Request.Verb, Request.Path, Request.Payload, MoveTemp(Finish));
 }
 
-void UMyBondageLifeAccountSubsystem::ListBodyPresets(
+void UMyBondageLifeAccountSubsystem::ListPresets(bool bOutfit,
 	TFunction<void(const TArray<FString>&, const FText&)> OnDone)
 {
-	QueueBodyRequest(TEXT("GET"), PresetsPath, nullptr,
-		[OnDone = MoveTemp(OnDone)](bool bOk, int32 Status, const TSharedPtr<FJsonObject>& Json)
+	auto OnResponse = [bOutfit, OnDone = MoveTemp(OnDone)](bool bOk, int32 Status, const TSharedPtr<FJsonObject>& Json)
 		{
 			const TArray<TSharedPtr<FJsonValue>>* Slots = nullptr;
 			if (!bOk || !Json || !Json->TryGetArrayField(TEXT("slots"), Slots) || Slots->Num() != BodyPresetSlotCount)
 			{
-				OnDone({}, bOk ? InvalidPresetResponse() : GetPresetError(Status, Json));
+				OnDone({}, bOk ? InvalidPresetResponse(bOutfit) : GetPresetError(bOutfit, Status, Json));
 				return;
 			}
 
@@ -178,31 +190,39 @@ void UMyBondageLifeAccountSubsystem::ListBodyPresets(
 				if (!Entry || !Entry->TryGetObject(Row) || !Row || !Row->IsValid()
 					|| !ReadInteger(**Row, TEXT("slot"), Slot) || !Names.IsValidIndex(Slot) || SeenSlots.Contains(Slot))
 				{
-					OnDone({}, InvalidPresetResponse());
+					OnDone({}, InvalidPresetResponse(bOutfit));
 					return;
 				}
 				if (!(*Row)->HasTypedField<EJson::Null>(TEXT("name")) && !(*Row)->TryGetStringField(TEXT("name"), Names[Slot]))
 				{
-					OnDone({}, InvalidPresetResponse());
+					OnDone({}, InvalidPresetResponse(bOutfit));
 					return;
 				}
 				SeenSlots.Add(Slot);
 			}
 			OnDone(Names, FText::GetEmpty());
-		});
+		};
+	if (bOutfit)
+	{
+		SendFriendApiRequest(TEXT("GET"), PresetsPath(true), nullptr, MoveTemp(OnResponse));
+	}
+	else
+	{
+		QueueBodyRequest(TEXT("GET"), PresetsPath(false), nullptr, MoveTemp(OnResponse));
+	}
 }
 
-void UMyBondageLifeAccountSubsystem::ChangeBodyPreset(EMyBondageLifeBodyPresetAction Action, int32 Slot,
+void UMyBondageLifeAccountSubsystem::ChangePreset(bool bOutfit, EMyBondageLifeBodyPresetAction Action, int32 Slot,
 	const FString& Name, TFunction<void(const FString&, const FText&)> OnDone)
 {
 	if (Slot < 0 || Slot >= BodyPresetSlotCount)
 	{
-		OnDone({}, InvalidPresetResponse());
+		OnDone({}, InvalidPresetResponse(bOutfit));
 		return;
 	}
 
 	FString Verb;
-	FString Path = FString::Printf(TEXT("%s/%d"), PresetsPath, Slot);
+	FString Path = FString::Printf(TEXT("%s/%d"), PresetsPath(bOutfit), Slot);
 	TSharedPtr<FJsonObject> Body;
 	switch (Action)
 	{
@@ -228,12 +248,11 @@ void UMyBondageLifeAccountSubsystem::ChangeBodyPreset(EMyBondageLifeBodyPresetAc
 		break;
 	}
 
-	QueueBodyRequest(Verb, Path, Body,
-		[this, Action, Slot, OnDone = MoveTemp(OnDone)](bool bOk, int32 Status, const TSharedPtr<FJsonObject>& Json)
+	auto OnResponse = [this, bOutfit, Action, Slot, OnDone = MoveTemp(OnDone)](bool bOk, int32 Status, const TSharedPtr<FJsonObject>& Json)
 		{
 			if (!bOk)
 			{
-				OnDone({}, GetPresetError(Status, Json));
+				OnDone({}, GetPresetError(bOutfit, Status, Json));
 				return;
 			}
 
@@ -244,24 +263,104 @@ void UMyBondageLifeAccountSubsystem::ChangeBodyPreset(EMyBondageLifeBodyPresetAc
 				|| !(bClear ? Json->HasTypedField<EJson::Null>(TEXT("name"))
 					: Json->TryGetStringField(TEXT("name"), SavedName) && !SavedName.IsEmpty()))
 			{
-				OnDone({}, InvalidPresetResponse());
+				OnDone({}, InvalidPresetResponse(bOutfit));
 				return;
 			}
 
-			if (Action == EMyBondageLifeBodyPresetAction::Apply)
+			if (Action == EMyBondageLifeBodyPresetAction::Apply && bOutfit)
+			{
+				const TSharedPtr<FJsonObject>* Outfit = nullptr;
+				if (!Json->TryGetObjectField(TEXT("outfit"), Outfit) || !Outfit || !Outfit->IsValid()
+					|| !ApplyOutfitPresetResponse(**Outfit))
+				{
+					RefreshOutfits(FString());
+					OnDone({}, InvalidPresetResponse(true));
+					return;
+				}
+			}
+			else if (Action == EMyBondageLifeBodyPresetAction::Apply)
 			{
 				const TSharedPtr<FJsonObject>* BodyObject = nullptr;
 				FMyBondageLifeBodyProfile Profile;
 				if (!Json->TryGetObjectField(TEXT("body"), BodyObject) || !BodyObject || !BodyObject->IsValid()
 					|| !ReadBodyProfile(**BodyObject, Profile))
 				{
-					OnDone({}, InvalidPresetResponse());
+					OnDone({}, InvalidPresetResponse(bOutfit));
 					return;
 				}
 				ApplyBodyPresetProfile(Profile);
 			}
 			OnDone(SavedName, FText::GetEmpty());
-		});
+		};
+
+	if (bOutfit)
+	{
+		SendFriendApiRequest(Verb, Path, Body, MoveTemp(OnResponse));
+	}
+	else
+	{
+		QueueBodyRequest(Verb, Path, Body, MoveTemp(OnResponse));
+	}
+}
+
+bool UMyBondageLifeAccountSubsystem::ApplyOutfitPresetResponse(const FJsonObject& Outfit)
+{
+	int32 SlotCount = 0;
+	FString Owner;
+	const TArray<TSharedPtr<FJsonValue>>* Equipped = nullptr;
+	if (!Outfit.TryGetStringField(TEXT("account"), Owner) || !Owner.Equals(AccountName, ESearchCase::IgnoreCase)
+		|| !ReadInteger(Outfit, TEXT("slotCount"), SlotCount) || SlotCount != FMyBondageLifeOutfitCatalog::SlotCount
+		|| !Outfit.TryGetArrayField(TEXT("equipped"), Equipped) || !Equipped)
+	{
+		return false;
+	}
+
+	TMap<int32, FString> Items;
+	TMap<int32, TMap<int32, FString>> Colors;
+	for (const auto& Entry : *Equipped)
+	{
+		const TSharedPtr<FJsonObject>* Row = nullptr;
+		const TSharedPtr<FJsonObject>* Channels = nullptr;
+		int32 Slot = INDEX_NONE;
+		FString ItemId;
+		if (!Entry || !Entry->TryGetObject(Row) || !Row || !Row->IsValid()
+			|| !ReadInteger(**Row, TEXT("slot"), Slot) || Slot < 0 || Slot >= SlotCount || Items.Contains(Slot)
+			|| !(*Row)->TryGetStringField(TEXT("itemId"), ItemId) || ItemId.IsEmpty()
+			|| !(*Row)->TryGetObjectField(TEXT("colors"), Channels) || !Channels || !Channels->IsValid())
+		{
+			return false;
+		}
+		auto& SlotColors = Colors.Add(Slot);
+		for (int32 Channel = 1; Channel <= 3; ++Channel)
+		{
+			const FString Key = FString::FromInt(Channel);
+			if ((*Channels)->HasTypedField<EJson::Null>(Key))
+			{
+				continue;
+			}
+			FString Hex;
+			if (!(*Channels)->TryGetStringField(Key, Hex) || Hex.Len() != 7 || Hex[0] != TCHAR('#'))
+			{
+				return false;
+			}
+			for (int32 Index = 1; Index < Hex.Len(); ++Index)
+			{
+				if (!FChar::IsHexDigit(Hex[Index]))
+				{
+					return false;
+				}
+			}
+			SlotColors.Add(Channel, MoveTemp(Hex));
+		}
+		Items.Add(Slot, MoveTemp(ItemId));
+	}
+
+	++OwnOutfitSnapshotRevision;
+	bHasOwnOutfitSnapshot = true;
+	EquippedOutfits = MoveTemp(Items);
+	OwnOutfitColors = MoveTemp(Colors);
+	OnOutfitsChanged.Broadcast();
+	return true;
 }
 
 FMyBondageLifeBodyProfile UMyBondageLifeAccountSubsystem::GetBodyProfile() const

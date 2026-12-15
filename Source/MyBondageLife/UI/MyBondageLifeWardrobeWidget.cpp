@@ -708,11 +708,30 @@ void UMyBondageLifeWardrobeWidget::RefreshBodyFromAccount()
 
 void UMyBondageLifeWardrobeWidget::OpenBodyPresets()
 {
+	OpenPresets(false);
+}
+
+void UMyBondageLifeWardrobeWidget::OpenOutfitPresets()
+{
+	OpenPresets(true);
+}
+
+void UMyBondageLifeWardrobeWidget::OpenPresets(bool bOutfit)
+{
 	if (bFriendMode || !IsPanelOpen() || BodyPresetMenu)
 	{
 		return;
 	}
 
+	TFunction<bool()> AreHandsRestrained;
+	if (bOutfit)
+	{
+		AreHandsRestrained = [WeakThis = TWeakObjectPtr<UMyBondageLifeWardrobeWidget>(this)]()
+		{
+			const UMyBondageLifeWardrobeWidget* Self = WeakThis.Get();
+			return !Self || Self->IsLocalHandsRestrained();
+		};
+	}
 	BodyPresetMenu = NewObject<UMyBondageLifeBodyPresetMenu>(this);
 	if (!BodyPresetMenu->Open(GetOwningPlayer(), [WeakThis = TWeakObjectPtr<UMyBondageLifeWardrobeWidget>(this)]()
 	{
@@ -724,7 +743,7 @@ void UMyBondageLifeWardrobeWidget::OpenBodyPresets()
 				Self->PanelBorder->SetIsEnabled(true);
 			}
 		}
-	}))
+	}, MoveTemp(AreHandsRestrained)))
 	{
 		BodyPresetMenu = nullptr;
 		return;
@@ -2542,6 +2561,10 @@ bool UMyBondageLifeWardrobeWidget::TryAdoptBlueprintLayout()
 
 void UMyBondageLifeWardrobeWidget::WireAdoptedLayout()
 {
+	if (UButton* SaveOutfitButton = FindNamedButton(WidgetTree, TEXT("W_SaveOutfitConfig"), TEXT("W_SaveOutfitConfig")))
+	{
+		SaveOutfitButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::OpenOutfitPresets);
+	}
 	if (UButton* SaveConfigButton = FindNamedButton(WidgetTree, TEXT("W_SaveConfig"), TEXT("W_SaveConfig")))
 	{
 		SaveConfigButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::OpenBodyPresets);
@@ -2854,17 +2877,16 @@ void UMyBondageLifeWardrobeWidget::RefreshOutfitSlots()
 			? Account->GetOutfitsForAccount(FriendAccount)
 			: Account->GetEquippedOutfits();
 
-		// 空数据不要清空面板：好友数据可能还没拉回来，自己的数据也可能是一次空回包。
-		if (Equipped.Num() == 0)
+		// Keep the initial appearance until an own-outfit snapshot arrives. An empty snapshot is valid.
+		if (!bFriendMode && Equipped.IsEmpty() && !Account->HasOwnOutfitSnapshot())
 		{
 			const AMyBondageLifeCharacter* WearingCharacter = Cast<AMyBondageLifeCharacter>(
 				GetOwningPlayer() ? GetOwningPlayer()->GetPawn() : nullptr);
-			if (!bFriendMode && WearingCharacter && WearingCharacter->GetWornOutfitCount() > 0)
+			if (WearingCharacter && WearingCharacter->GetWornOutfitCount() > 0)
 			{
 				UE_LOG(LogMyBondageLife, Warning, TEXT("Wardrobe: skip empty outfit refresh (still dressed)."));
 				return;
 			}
-			// 好友模式一定按好友数据刷新：空就显示空，绝不保留上一次（可能是自己的）显示。
 		}
 
 		OutfitSlots->RefreshSlots(Equipped);

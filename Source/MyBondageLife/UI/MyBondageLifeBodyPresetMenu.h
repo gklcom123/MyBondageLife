@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
+#include "TimerManager.h"
 #include "MyBondageLifeBodyPresetMenu.generated.h"
 
 class UEditableTextBox;
@@ -34,7 +35,7 @@ class UMyBondageLifeBodyPresetMenu : public UObject
 	GENERATED_BODY()
 
 public:
-	bool Open(APlayerController* Player, TFunction<void()> OnClose);
+	bool Open(APlayerController* Player, TFunction<void()> OnClose, TFunction<bool()> AreHandsRestrained = {});
 	bool CloseTopPopup();
 	void Close();
 	void OpenAction(int32 Slot, EMyBondageLifeBodyPresetAction Action);
@@ -42,6 +43,7 @@ public:
 private:
 	void RefreshRows(const FText& ListError = FText::GetEmpty());
 	void LoadSlots();
+	void RefreshHandsRestriction();
 	void CloseDialog();
 
 	UFUNCTION() void ConfirmAction();
@@ -55,6 +57,10 @@ private:
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> Account;
 
 	TFunction<void()> OnClosed;
+	TFunction<bool()> AreHandsRestrained;
+	FTimerHandle HandsRestrictionTimer;
+	FText SlotListError;
+	bool bHandsRestrained = false;
 	TArray<FString> Names;
 	int32 ActiveSlot = INDEX_NONE;
 	EMyBondageLifeBodyPresetAction ActiveAction;

@@ -120,6 +120,11 @@ protected:
 	UFUNCTION()
 	void OpenBodyPresets();
 
+	UFUNCTION()
+	void OpenOutfitPresets();
+
+	void OpenPresets(bool bOutfit);
+
 	UPROPERTY(Transient)
 	TObjectPtr<UMyBondageLifeBodyPresetMenu> BodyPresetMenu;
 

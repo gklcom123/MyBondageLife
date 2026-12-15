@@ -55,7 +55,8 @@ void UMyBondageLifeBodyPresetRowClick::Click()
 	}
 }
 
-bool UMyBondageLifeBodyPresetMenu::Open(APlayerController* Player, TFunction<void()> OnClose)
+bool UMyBondageLifeBodyPresetMenu::Open(APlayerController* Player, TFunction<void()> OnClose,
+	TFunction<bool()> InAreHandsRestrained)
 {
 	UGameInstance* GameInstance = Player ? Player->GetGameInstance() : nullptr;
 	Account = GameInstance ? GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
@@ -102,6 +103,13 @@ bool UMyBondageLifeBodyPresetMenu::Open(APlayerController* Player, TFunction<voi
 	}
 
 	OnClosed = MoveTemp(OnClose);
+	AreHandsRestrained = MoveTemp(InAreHandsRestrained);
+	if (AreHandsRestrained)
+	{
+		bHandsRestrained = AreHandsRestrained();
+		Player->GetWorldTimerManager().SetTimer(HandsRestrictionTimer, this,
+			&UMyBondageLifeBodyPresetMenu::RefreshHandsRestriction, 0.1f, true);
+	}
 	MenuWidget->AddToViewport(280);
 	LoadSlots();
 	return true;
@@ -111,13 +119,14 @@ void UMyBondageLifeBodyPresetMenu::LoadSlots()
 {
 	Names.Reset();
 	RefreshRows();
-	Account->ListBodyPresets([WeakThis = TWeakObjectPtr<UMyBondageLifeBodyPresetMenu>(this)](
+	Account->ListPresets(static_cast<bool>(AreHandsRestrained), [WeakThis = TWeakObjectPtr<UMyBondageLifeBodyPresetMenu>(this)](
 		const TArray<FString>& LoadedNames, const FText& Error)
 	{
 		UMyBondageLifeBodyPresetMenu* Self = WeakThis.Get();
 		if (Self && Self->MenuWidget)
 		{
 			Self->Names = LoadedNames;
+			Self->SlotListError = Error;
 			Self->RefreshRows(Error);
 		}
 	});
@@ -145,16 +154,32 @@ void UMyBondageLifeBodyPresetMenu::RefreshRows(const FText& ListError)
 		{
 			if (UButton* Button = Find<UButton>(MenuWidget, *RowWidgetName(Row.WidgetPrefix, Slot)))
 			{
-				Button->SetIsEnabled(bLoaded && !bRequestPending && (bOccupied || Row.Action == EAction::Save));
+				Button->SetIsEnabled(bLoaded && !bRequestPending && (bOccupied || Row.Action == EAction::Save)
+					&& (Row.Action != EAction::Apply || !bHandsRestrained));
 			}
 		}
+	}
+}
+
+void UMyBondageLifeBodyPresetMenu::RefreshHandsRestriction()
+{
+	if (!MenuWidget || !AreHandsRestrained)
+	{
+		return;
+	}
+	const bool bRestrained = AreHandsRestrained();
+	if (bHandsRestrained != bRestrained)
+	{
+		bHandsRestrained = bRestrained;
+		RefreshRows(SlotListError);
 	}
 }
 
 void UMyBondageLifeBodyPresetMenu::OpenAction(int32 Slot, EAction Action)
 {
 	if (!MenuWidget || Dialog || bRequestPending || !Names.IsValidIndex(Slot)
-		|| (Action != EAction::Save && Names[Slot].IsEmpty()))
+		|| (Action != EAction::Save && Names[Slot].IsEmpty())
+		|| (Action == EAction::Apply && AreHandsRestrained && AreHandsRestrained()))
 	{
 		return;
 	}
@@ -188,8 +213,9 @@ void UMyBondageLifeBodyPresetMenu::OpenAction(int32 Slot, EAction Action)
 	}
 	else
 	{
-		ConfirmationText = FText::FromString(Action == EAction::Apply
-			? TEXT("确认要读取这套身体数据吗？") : TEXT("确认要删除这套身体数据吗"));
+		ConfirmationText = FText::FromString(AreHandsRestrained
+			? (Action == EAction::Apply ? TEXT("\u786E\u8BA4\u8981\u8BFB\u53D6\u8FD9\u5957\u8863\u7269\u914D\u7F6E\u5417\uFF1F") : TEXT("\u786E\u8BA4\u8981\u5220\u9664\u8FD9\u5957\u8863\u7269\u914D\u7F6E\u5417\uFF1F"))
+			: Action == EAction::Apply ? TEXT("确认要读取这套身体数据吗？") : TEXT("确认要删除这套身体数据吗"));
 		Prompt->SetText(ConfirmationText);
 	}
 	Confirm->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeBodyPresetMenu::ConfirmAction);
@@ -212,9 +238,15 @@ void UMyBondageLifeBodyPresetMenu::ConfirmAction()
 	const FString Name = NameInput ? NameInput->GetText().ToString() : FString();
 	const int32 Slot = ActiveSlot;
 	const EAction Action = ActiveAction;
+	if (Action == EAction::Apply && AreHandsRestrained && AreHandsRestrained())
+	{
+		CloseDialog();
+		RefreshHandsRestriction();
+		return;
+	}
 	Dialog->SetIsEnabled(false);
 	bRequestPending = true;
-	Account->ChangeBodyPreset(Action, Slot, Name,
+	Account->ChangePreset(static_cast<bool>(AreHandsRestrained), Action, Slot, Name,
 		[WeakThis = TWeakObjectPtr<UMyBondageLifeBodyPresetMenu>(this), Slot, Action](
 			const FString& SavedName, const FText& Error)
 		{
@@ -305,6 +337,10 @@ void UMyBondageLifeBodyPresetMenu::Close()
 	CloseDialog();
 	if (MenuWidget)
 	{
+		if (APlayerController* Player = MenuWidget->GetOwningPlayer())
+		{
+			Player->GetWorldTimerManager().ClearTimer(HandsRestrictionTimer);
+		}
 		MenuWidget->RemoveFromParent();
 		MenuWidget = nullptr;
 	}
