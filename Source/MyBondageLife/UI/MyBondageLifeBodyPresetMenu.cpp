@@ -106,6 +106,10 @@ bool UMyBondageLifeBodyPresetMenu::Open(APlayerController* Player, TFunction<voi
 	AreHandsRestrained = MoveTemp(InAreHandsRestrained);
 	if (AreHandsRestrained)
 	{
+		if (UTextBlock* Title = Find<UTextBlock>(MenuWidget, TEXT("W_Menu_Title")))
+		{
+			Title->SetText(FText::FromString(TEXT("存储衣物配置")));
+		}
 		bHandsRestrained = AreHandsRestrained();
 		Player->GetWorldTimerManager().SetTimer(HandsRestrictionTimer, this,
 			&UMyBondageLifeBodyPresetMenu::RefreshHandsRestriction, 0.1f, true);
@@ -210,6 +214,14 @@ void UMyBondageLifeBodyPresetMenu::OpenAction(int32 Slot, EAction Action)
 	if (NameInput)
 	{
 		NameInput->SetText(FText::GetEmpty());
+		if (AreHandsRestrained)
+		{
+			if (UTextBlock* Title = Find<UTextBlock>(Dialog, TEXT("W_Confirm_Title")))
+			{
+				Title->SetText(FText::FromString(TEXT("保存衣物配置")));
+			}
+			NameInput->SetHintText(FText::FromString(TEXT("例如：日常搭配1")));
+		}
 	}
 	else
 	{
