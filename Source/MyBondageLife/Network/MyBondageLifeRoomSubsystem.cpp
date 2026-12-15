@@ -28,6 +28,36 @@ namespace
 {
 	constexpr float RoomRequestTimeoutSeconds = 8.0f;
 	constexpr float HeartbeatIntervalSeconds = 10.0f;
+
+	void WriteRoomSettings(FJsonObject& Payload, const FMyBondageLifeRoomSettings& Settings, bool bWritePassword)
+	{
+		Payload.SetStringField(TEXT("description"), Settings.Description);
+		Payload.SetStringField(TEXT("language"), Settings.Language.IsEmpty() ? TEXT("zh") : Settings.Language);
+		if (bWritePassword)
+		{
+			Payload.SetStringField(TEXT("password"), Settings.Password);
+		}
+		const auto WriteList = [&Payload](const TCHAR* Field, const FString& Csv)
+		{
+			TArray<FString> Parts;
+			Csv.ParseIntoArray(Parts, TEXT(","), true);
+			TArray<TSharedPtr<FJsonValue>> Values;
+			for (FString& Part : Parts)
+			{
+				Part.TrimStartAndEndInline();
+				if (!Part.IsEmpty())
+				{
+					Values.Add(MakeShared<FJsonValueString>(MoveTemp(Part)));
+				}
+			}
+			Payload.SetArrayField(Field, Values);
+		};
+		WriteList(TEXT("admins"), Settings.Admins);
+		WriteList(TEXT("whitelist"), Settings.Whitelist);
+		WriteList(TEXT("blacklist"), Settings.Blacklist);
+		Payload.SetStringField(TEXT("visitMode"), Settings.VisitMode == 2 ? TEXT("admin_whitelist")
+			: Settings.VisitMode == 1 ? TEXT("admin") : TEXT("all"));
+	}
 }
 
 void UMyBondageLifeRoomSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -99,27 +129,9 @@ void UMyBondageLifeRoomSubsystem::CreateRoom(const FString& InRoomName, const FS
 	Payload->SetStringField(TEXT("hostPuid"), InHostPuid);
 	Payload->SetStringField(TEXT("socketName"), TEXT("GameSocket"));
 	Payload->SetStringField(TEXT("mapName"), InMapName);
-	Payload->SetNumberField(TEXT("maxPlayers"), InMaxPlayers);
 	Payload->SetNumberField(TEXT("playerCount"), 1);
-	Payload->SetStringField(TEXT("description"), InSettings.Description);
-	Payload->SetStringField(TEXT("language"), InSettings.Language.IsEmpty() ? TEXT("zh") : InSettings.Language);
 	Payload->SetNumberField(TEXT("maxPlayers"), InSettings.MaxPlayers > 0 ? InSettings.MaxPlayers : InMaxPlayers);
-	if (!InSettings.Password.IsEmpty()) { Payload->SetStringField(TEXT("password"), InSettings.Password); }
-	{
-		TArray<TSharedPtr<FJsonValue>> Array;
-		auto Split = [&Array](const FString& Csv)
-		{
-			TArray<FString> Parts; Csv.ParseIntoArray(Parts, TEXT(","), true);
-			for (FString& P : Parts) { P.TrimStartAndEndInline(); if (!P.IsEmpty()) { Array.Add(MakeShared<FJsonValueString>(P)); } }
-		};
-		Split(InSettings.Admins);
-		Payload->SetArrayField(TEXT("admins"), Array); Array.Reset();
-		Split(InSettings.Whitelist);
-		Payload->SetArrayField(TEXT("whitelist"), Array); Array.Reset();
-		Split(InSettings.Blacklist);
-		Payload->SetArrayField(TEXT("blacklist"), Array);
-	}
-	Payload->SetStringField(TEXT("visitMode"), InSettings.VisitMode == 2 ? TEXT("admin_whitelist") : (InSettings.VisitMode == 1 ? TEXT("admin") : TEXT("all")));
+	WriteRoomSettings(*Payload, InSettings, !InSettings.Password.IsEmpty());
 
 	bRequestInFlight = true;
 	SendRequest(TEXT("/rooms"), TEXT("POST"), Payload,
@@ -132,6 +144,74 @@ void UMyBondageLifeRoomSubsystem::CreateRoom(const FString& InRoomName, const FS
 				return;
 			}
 			HandleCreateResponse(StatusCode, Body);
+		});
+}
+
+void UMyBondageLifeRoomSubsystem::UpdateHostedRoom(const FMyBondageLifeRoomSettings& Settings, bool bChangePassword,
+	TFunction<void(const FText&, const FMyBondageLifeRoomSettings&)> OnDone)
+{
+	const FString Id = HostedRoomId;
+	if (Id.IsEmpty() || bRequestInFlight)
+	{
+		OnDone(FText::FromString(TEXT("房间正在登记，请稍后再试")), {});
+		return;
+	}
+
+	TSharedRef<FJsonObject> Payload = MakeShared<FJsonObject>();
+	Payload->SetStringField(TEXT("name"), Settings.Name);
+	Payload->SetNumberField(TEXT("maxPlayers"), Settings.MaxPlayers);
+	WriteRoomSettings(*Payload, Settings, bChangePassword);
+
+	SendRequest(FString::Printf(TEXT("/rooms/%s"), *Id), TEXT("PATCH"), Payload,
+		[WeakThis = TWeakObjectPtr<UMyBondageLifeRoomSubsystem>(this), Id, Settings, OnDone = MoveTemp(OnDone)]
+		(bool bSuccess, int32 Status, const FString& Body)
+		{
+			auto* Self = WeakThis.Get();
+			if (!Self || Self->HostedRoomId != Id)
+			{
+				OnDone(FText::FromString(TEXT("房间已变更，请重新打开房间信息")), {});
+				return;
+			}
+			if (!bSuccess)
+			{
+				OnDone(MakeErrorText(Status, Body), {});
+				return;
+			}
+
+			TSharedPtr<FJsonObject> Root;
+			const TSharedPtr<FJsonObject>* RoomObject = nullptr;
+			FMyBondageLifeServerRoom Room;
+			if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Body), Root) || !Root
+				|| !Root->TryGetObjectField(TEXT("room"), RoomObject) || !RoomObject
+				|| !ParseRoom(*RoomObject, Room) || Room.RoomId != Id)
+			{
+				OnDone(FText::FromString(TEXT("无法读取房间更新结果")), {});
+				return;
+			}
+
+			FMyBondageLifeRoomSettings Saved = Settings;
+			Saved.Name = Room.RoomName;
+			Saved.Description = Room.Description;
+			Saved.MaxPlayers = Room.MaxPlayers;
+			Saved.Language = Room.Language;
+			Saved.VisitMode = Room.VisitMode == TEXT("admin_whitelist") ? 2 : Room.VisitMode == TEXT("admin") ? 1 : 0;
+			Saved.Admins = FString::Join(Room.Admins, TEXT(","));
+			Saved.Whitelist = FString::Join(Room.Whitelist, TEXT(","));
+			Saved.Blacklist = FString::Join(Room.Blacklist, TEXT(","));
+			Self->HostedRoomSettings = Saved;
+			Self->HostedRoomName = Saved.Name;
+			Self->HostedRoomMaxPlayers = Saved.MaxPlayers;
+			if (auto* Entry = Self->CachedRooms.FindByPredicate([&Id](const auto& Item) { return Item.RoomId == Id; }))
+			{
+				*Entry = Room;
+			}
+			else
+			{
+				Self->CachedRooms.Add(Room);
+			}
+			OnDone(FText::GetEmpty(), Saved);
+			Self->OnRoomsUpdated.Broadcast(Self->CachedRooms);
+			Self->RefreshRooms();
 		});
 }
 

@@ -212,6 +212,9 @@ void AMyBondageLifeCharacter::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	DOREPLIFETIME(AMyBondageLifeCharacter, WalkPoseType);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bEmoteIgnoreHeel);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bFurnitureIgnoreHeel);
+	DOREPLIFETIME_CONDITION(AMyBondageLifeCharacter, PlacementSnapshotLocation, COND_SimulatedOnly);
+	DOREPLIFETIME_CONDITION(AMyBondageLifeCharacter, PlacementSnapshotSerial, COND_SimulatedOnly);
+	DOREPLIFETIME_CONDITION(AMyBondageLifeCharacter, PlacementSnapshotMode, COND_SimulatedOnly);
 	DOREPLIFETIME(AMyBondageLifeCharacter, ReplicatedTractionLeaderAccount);
 	DOREPLIFETIME(AMyBondageLifeCharacter, SkinColorIndex);
 	DOREPLIFETIME(AMyBondageLifeCharacter, LegBoundType);
@@ -434,6 +437,10 @@ void AMyBondageLifeCharacter::Tick(float DeltaSeconds)
 		RefreshRestraintPose();
 	}
 
+	if (HasAuthority())
+	{
+		PublishPlacementSnapshot(DeltaSeconds);
+	}
 	UpdateRemoteBreastSprings();
 
 	// 移动时停止表情动作。
@@ -1696,6 +1703,84 @@ void AMyBondageLifeCharacter::RefreshMeshPlacement()
 	}
 }
 
+void AMyBondageLifeCharacter::PublishPlacementSnapshot(float DeltaSeconds)
+{
+	const UCharacterMovementComponent* Movement = GetCharacterMovement();
+	const bool bFixed = bSitting || !HangingCableFurnitureKey.IsEmpty();
+	const bool bStandingStill = Movement && Movement->IsMovingOnGround() && GetVelocity().IsNearlyZero(5.0);
+	if (!bFixed && !bStandingStill)
+	{
+		PlacementSnapshotMode = 0;
+		PlacementSnapshotCountdown = 0.0f;
+		return;
+	}
+
+	PlacementSnapshotCountdown -= DeltaSeconds;
+	const uint8 Mode = bFixed ? 2 : 1;
+	if (PlacementSnapshotMode == Mode && PlacementSnapshotCountdown > 0.0f)
+	{
+		return;
+	}
+
+	FVector Anchor = GetActorLocation();
+	FRotator Rotation = GetActorRotation();
+	const FVector FootToCapsule(0.0, 0.0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	if (bSitting)
+	{
+		Anchor = SittingLocation + FootToCapsule;
+		Rotation = SittingRotation;
+	}
+	else if (const auto* Furniture = AMyBondageLifeFurnitureBase::FindByKey(GetWorld(), HangingCableFurnitureKey))
+	{
+		const FTransform Point = Furniture->GetInteractionTransform();
+		Anchor = Point.GetLocation() + FootToCapsule;
+		Rotation = FRotator(0.0, Point.Rotator().Yaw, 0.0);
+	}
+	if (bFixed && (!GetActorLocation().Equals(Anchor, 1.0) || !GetActorRotation().Equals(Rotation, 1.0)))
+	{
+		SetActorLocationAndRotation(Anchor, Rotation, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+
+	PlacementSnapshotMode = Mode;
+	PlacementSnapshotLocation = FRepMovement::RebaseOntoZeroOrigin(Anchor, this);
+	++PlacementSnapshotSerial;
+	PlacementSnapshotCountdown = 2.0f;
+	ForceNetUpdate();
+}
+
+void AMyBondageLifeCharacter::OnRep_PlacementSnapshot()
+{
+	if (GetLocalRole() != ROLE_SimulatedProxy || PlacementSnapshotSerial == LastCheckedPlacementSnapshot)
+	{
+		return;
+	}
+	LastCheckedPlacementSnapshot = PlacementSnapshotSerial;
+	const bool bFixed = bSitting || !HangingCableFurnitureKey.IsEmpty();
+	if (PlacementSnapshotMode == 0 || (PlacementSnapshotMode == 2) != bFixed
+		|| (!bFixed && !GetReplicatedMovement().LinearVelocity.IsNearlyZero(5.0)))
+	{
+		return;
+	}
+
+	RefreshMeshPlacement();
+	const FVector Anchor = FRepMovement::RebaseOntoLocalOrigin(PlacementSnapshotLocation, this);
+	const bool bRootDrift = FMath::Abs(Anchor.Z - GetActorLocation().Z) > 8.0
+		|| (PlacementSnapshotMode == 2 && !Anchor.Equals(GetActorLocation(), 8.0));
+	const bool bMeshDrift = FMath::Abs(GetMesh()->GetRelativeLocation().Z - GetBaseTranslationOffset().Z) > 10.0;
+	if (bRootDrift || bMeshDrift)
+	{
+		if (bRootDrift)
+		{
+			FVector CorrectedLocation = GetActorLocation();
+			CorrectedLocation.Z = Anchor.Z;
+			SetActorLocation(bFixed ? Anchor : CorrectedLocation, false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		GetCharacterMovement()->ResetPredictionData_Client();
+		GetMesh()->SetRelativeLocation(GetBaseTranslationOffset());
+		bResetRemoteBreastSprings = true;
+	}
+}
+
 void AMyBondageLifeCharacter::UpdateRemoteBreastSprings()
 {
 	if (GetLocalRole() != ROLE_SimulatedProxy)
@@ -1711,7 +1796,7 @@ void AMyBondageLifeCharacter::UpdateRemoteBreastSprings()
 		ConfiguredBreastSpringInstance.Reset();
 		return;
 	}
-	if (ConfiguredBreastSpringInstance.Get() == Anim && bBreastSpringsFixed == bFixed)
+	if (!bResetRemoteBreastSprings && ConfiguredBreastSpringInstance.Get() == Anim && bBreastSpringsFixed == bFixed)
 	{
 		return;
 	}
@@ -1725,6 +1810,7 @@ void AMyBondageLifeCharacter::UpdateRemoteBreastSprings()
 	BodyMesh->HandleExistingParallelEvaluationTask(true, true);
 	ConfiguredBreastSpringInstance = Anim;
 	bBreastSpringsFixed = bFixed;
+	bResetRemoteBreastSprings = false;
 	for (const FStructProperty* Property : AnimClass->GetAnimNodeProperties())
 	{
 		if (Property->Struct != FAnimNode_SpringBone::StaticStruct())
@@ -1739,8 +1825,11 @@ void AMyBondageLifeCharacter::UpdateRemoteBreastSprings()
 		{
 			// Fixed poses follow the authored loop. Limit spring travel during network corrections in motion.
 			const auto* Defaults = Property->ContainerPtrToValuePtr<FAnimNode_SpringBone>(Anim->GetClass()->GetDefaultObject());
+			constexpr double MaxRemoteTravel = 0.6;
 			Spring->MaxDisplacement = bFixed ? 0.0 : Defaults->bLimitDisplacement
-				? FMath::Min(1.0, Defaults->MaxDisplacement) : 1.0;
+				? FMath::Min(MaxRemoteTravel, Defaults->MaxDisplacement) : MaxRemoteTravel;
+			Spring->ErrorResetThresh = FMath::Clamp(Defaults->ErrorResetThresh, 0.5, 3.0);
+			Spring->SpringDamping = FMath::Max(Defaults->SpringDamping, 12.0);
 			Spring->bLimitDisplacement = true;
 			Spring->RemainingTime = 0.f;
 			Spring->BoneVelocity = FVector::ZeroVector;

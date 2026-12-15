@@ -57,6 +57,11 @@ public:
 	/** 创建前设置房间信息（LAN/EOS 共用）。 */
 	void SetRoomSettings(const FMyBondageLifeRoomSettings& InSettings) { RoomSettings = InSettings; }
 	const FMyBondageLifeRoomSettings& GetRoomSettings() const { return RoomSettings; }
+	void UpdateHostedRoomSettings(const FMyBondageLifeRoomSettings& Settings, bool bChangePassword,
+		TFunction<void(const FText& Error)> OnDone);
+	uint32 GetRoomInfoRevision() const { return RoomInfoRevision; }
+	const FString& GetRoomDescription() const { return RoomDescription; }
+	void SetRoomDescription(const FString& InDescription) { RoomDescription = InDescription; }
 
 	/** Travels to a discovered room. */
 	UFUNCTION(BlueprintCallable, Category = "LAN|Session")
@@ -118,6 +123,8 @@ private:
 
 	/** Runs after the listen-server travel to publish the room to the backend. */
 	void CreatePendingRoom();
+	void AnnounceLanRoom();
+	void ApplyHostedRoomSettings(const FMyBondageLifeRoomSettings& Settings);
 
 	/**
 	 *  Client-side watchdog: when the host disappears without telling us (process
@@ -167,6 +174,9 @@ private:
 
 	bool bInSession = false;
 	bool bHosting = false;
+	bool bHostingEOS = false;
+	uint32 RoomInfoRevision = 1;
+	FString RoomDescription;
 
 	FString RoomId;
 	FString RoomName;

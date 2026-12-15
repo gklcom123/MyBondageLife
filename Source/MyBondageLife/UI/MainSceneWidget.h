@@ -67,6 +67,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MainScene")
 	void JoinRoomByIndex(int32 RoomIndex);
 
+	bool OpenHostedRoomInfo(TFunction<void()> OnClosed);
+	bool CloseHostedRoomInfo();
+	void RemoveHostedRoomInfo();
+
 protected:
 
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -113,6 +117,10 @@ protected:
 
 	/** 打开房间信息面板；bLocal=true 表示本地房间。 */
 	void OpenRoomInfoPanel(bool bLocal);
+	bool EnsureRoomInfoPanel(int32 ZOrder);
+	bool bEditingHostedRoom = false;
+	bool bRoomInfoUpdatePending = false;
+	TFunction<void()> OnHostedRoomInfoClosed;
 
 	UFUNCTION() void HandleRoomInfoCloseClicked();
 	UFUNCTION() void HandleRoomInfoConfirmClicked();

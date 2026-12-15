@@ -697,12 +697,6 @@ void UMyBondageLifeOutfitSlotsWidget::SetViewAccount(const FString& InAccount)
 			? Account->GetEquippedOutfits()
 			: Account->GetOutfitsForAccount(ViewAccount);
 
-		// 数据为空时不要刷新（好友数据可能还没回来），保留上次显示。
-		if (Equipped.Num() == 0 && !ViewAccount.IsEmpty())
-		{
-			return;
-		}
-
 		RefreshSlots(Equipped);
 	}
 }

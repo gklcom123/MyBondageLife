@@ -394,6 +394,7 @@ protected:
 	void BuildRestraintSlots();
 
 	void BuildOutfitSlots();
+	void RefreshOwnOutfitPage();
 	void RefreshOutfitSlots();
 	void OpenOutfitPicker(int32 SlotIndex);
 

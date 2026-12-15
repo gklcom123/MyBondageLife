@@ -1052,7 +1052,6 @@ private:
 		FBodyRequestCallback OnDone);
 	void SendNextBodyRequest();
 	uint64 OwnOutfitSnapshotRevision = 0;
-	bool bHasOwnOutfitSnapshot = false;
 	bool ApplyOutfitPresetResponse(const FJsonObject& Outfit);
 	void ApplyBodyPresetProfile(const FMyBondageLifeBodyProfile& Profile);
 	TArray<FQueuedBodyRequest> BodyRequests;
@@ -1157,7 +1156,6 @@ public:
 	TMap<int32, FString> GetOutfitsForAccount(const FString& InAccount) const;
 
 	UFUNCTION(BlueprintCallable, Category = "Outfit")
-	bool HasOwnOutfitSnapshot() const { return bHasOwnOutfitSnapshot; }
 	void EquipOutfit(int32 Slot, const FString& ItemId);
 
 	UFUNCTION(BlueprintCallable, Category = "Outfit")

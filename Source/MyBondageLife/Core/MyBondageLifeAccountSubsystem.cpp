@@ -488,7 +488,6 @@ void UMyBondageLifeAccountSubsystem::LogOut()
 	ViewedLocks.Reset();
 	OwnRestraintColors.Reset();
 	EquippedOutfits.Reset();
-	bHasOwnOutfitSnapshot = false;
 	++OwnOutfitSnapshotRevision;
 	ViewedOutfits.Reset();
 	OwnOutfitColors.Reset();
@@ -2099,7 +2098,7 @@ void UMyBondageLifeAccountSubsystem::RefreshOutfits(const FString& InAccount)
 	const FString Path = FString::Printf(TEXT("/users/%s/outfits"), *Target);
 
 	SendFriendApiRequest(TEXT("GET"), Path, nullptr,
-		[WeakThis, bOwn, Revision = OwnOutfitSnapshotRevision](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, bOwn, Revision = bOwn ? ++OwnOutfitSnapshotRevision : 0](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
 			if (!Self || !bOk || !Json.IsValid() || (bOwn && Revision != Self->OwnOutfitSnapshotRevision))
@@ -2140,7 +2139,6 @@ void UMyBondageLifeAccountSubsystem::RefreshOutfits(const FString& InAccount)
 
 			if (bOwn)
 			{
-				Self->bHasOwnOutfitSnapshot = Equipped != nullptr;
 				Self->EquippedOutfits = Parsed;
 				Self->OwnOutfitColors = ColorResult;
 				{

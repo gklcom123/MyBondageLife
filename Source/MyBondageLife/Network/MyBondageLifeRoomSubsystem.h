@@ -73,6 +73,8 @@ public:
 
 	/** GET /rooms/mine：按账号取最近保存的房间配置。 */
 	void FetchMyRoomSettings();
+	void UpdateHostedRoom(const FMyBondageLifeRoomSettings& Settings, bool bChangePassword,
+		TFunction<void(const FText& Error, const FMyBondageLifeRoomSettings& Saved)> OnDone);
 
 	UPROPERTY(BlueprintAssignable) FMyBondageLifeRoomJoined OnMyRoomSettings;
 

@@ -2,6 +2,7 @@
 
 #include "MyBondageLifeGameMenuWidget.h"
 #include "MyBondageLifeUIStyle.h"
+#include "MainSceneWidget.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "MyBondageLifePlayerController.h"
@@ -89,6 +90,11 @@ void UMyBondageLifeGameMenuWidget::BuildLayout()
 	UButton* SettingsButton = CreateMenuButton(CenterBox, TEXT("\u6E38\u620F\u8BBE\u7F6E"), MenuButtonHeight, true);
 	SettingsButton->SetToolTipText(FText::FromString(TEXT("\u5C1A\u672A\u5B9E\u73B0")));
 	SettingsButton->OnClicked.AddDynamic(this, &UMyBondageLifeGameMenuWidget::HandleSettingsClicked);
+
+	const auto* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr;
+	const bool bCanEditRoom = Session && Session->IsInSession() && Session->IsHosting();
+	UButton* RoomInfoButton = CreateMenuButton(CenterBox, TEXT("房间信息"), MenuButtonHeight, bCanEditRoom);
+	RoomInfoButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeGameMenuWidget::HandleRoomInfoClicked);
 
 	// 返回菜单
 	UButton* ReturnButton = CreateMenuButton(CenterBox, TEXT("\u8FD4\u56DE\u83DC\u5355"), MenuButtonHeight, true);
@@ -178,6 +184,45 @@ void UMyBondageLifeGameMenuWidget::HandleSettingsClicked()
 	{
 		PC->ToggleSettings();
 	}
+}
+
+void UMyBondageLifeGameMenuWidget::HandleRoomInfoClicked()
+{
+	const auto* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr;
+	if (!Session || !Session->IsInSession() || !Session->IsHosting())
+	{
+		return;
+	}
+	if (!RoomInfoEditor)
+	{
+		RoomInfoEditor = CreateWidget<UMainSceneWidget>(GetOwningPlayer(), UMainSceneWidget::StaticClass());
+	}
+
+	if (RoomInfoEditor && RoomInfoEditor->OpenHostedRoomInfo([WeakThis = TWeakObjectPtr<UMyBondageLifeGameMenuWidget>(this)]()
+		{
+			if (auto* Self = WeakThis.Get())
+			{
+				Self->SetVisibility(ESlateVisibility::Visible);
+			}
+		}))
+	{
+		SetVisibility(ESlateVisibility::Collapsed);
+	}
+}
+
+bool UMyBondageLifeGameMenuWidget::CloseRoomInfo()
+{
+	return RoomInfoEditor && RoomInfoEditor->CloseHostedRoomInfo();
+}
+
+void UMyBondageLifeGameMenuWidget::NativeDestruct()
+{
+	if (RoomInfoEditor)
+	{
+		RoomInfoEditor->RemoveHostedRoomInfo();
+		RoomInfoEditor = nullptr;
+	}
+	Super::NativeDestruct();
 }
 
 void UMyBondageLifeGameMenuWidget::HandleReturnClicked()

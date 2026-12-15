@@ -867,6 +867,27 @@ protected:
 
 	void RefreshMeshPlacement();
 	void UpdateRemoteBreastSprings();
+	void PublishPlacementSnapshot(float DeltaSeconds);
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+	friend class FMyBondageLifeFurnitureCableTest;
+#endif
+
+	UPROPERTY(ReplicatedUsing = OnRep_PlacementSnapshot)
+	FVector_NetQuantize10 PlacementSnapshotLocation = FVector::ZeroVector;
+
+	UPROPERTY(ReplicatedUsing = OnRep_PlacementSnapshot)
+	uint32 PlacementSnapshotSerial = 0;
+
+	// 0 = moving, 1 = stationary on the floor, 2 = fixed seat/furniture pose.
+	UPROPERTY(ReplicatedUsing = OnRep_PlacementSnapshot)
+	uint8 PlacementSnapshotMode = 0;
+
+	UFUNCTION()
+	void OnRep_PlacementSnapshot();
+
+	uint32 LastCheckedPlacementSnapshot = 0;
+	float PlacementSnapshotCountdown = 0.0f;
+	bool bResetRemoteBreastSprings = false;
 	TWeakObjectPtr<UAnimInstance> ConfiguredBreastSpringInstance;
 	bool bBreastSpringsFixed = false;
 

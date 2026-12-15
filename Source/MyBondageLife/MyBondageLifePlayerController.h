@@ -369,10 +369,16 @@ protected:
 
 	/** Client -> host keepalive; the host answers with ClientRoomHeartbeatAck. */
 	UFUNCTION(Server, Unreliable)
-	void ServerRoomHeartbeat();
+	void ServerRoomHeartbeat(uint32 KnownRoomInfoRevision);
 
 	UFUNCTION(Client, Unreliable)
 	void ClientRoomHeartbeatAck();
+
+	UFUNCTION(Client, Unreliable)
+	void ClientSyncRoomInfo(uint32 Revision, const FString& Name, const FString& Description, int32 MaxPlayers,
+		const FString& Language, int32 VisitMode, const FString& Admins);
+
+	uint32 LastRoomInfoRevision = 0;
 
 	/** Client-side keepalive bookkeeping (see TickRoomHeartbeat). */
 	void TickRoomHeartbeat();

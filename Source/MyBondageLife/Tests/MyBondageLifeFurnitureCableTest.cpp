@@ -165,6 +165,19 @@ bool FMyBondageLifeFurnitureCableTest::RunTest(const FString& Parameters)
 		Pawn->ProcessEvent(Pawn->FindFunction(TEXT("OnRep_Sitting")), nullptr);
 		TestTrue(TEXT("Replica sit notification does not teleport the capsule"), Pawn->GetActorLocation().Equals(ReplicaLocation));
 	}
+	Pawn->SetActorLocation(ReplicaLocation + FVector(0.0, 0.0, 90.0));
+	Pawn->PlacementSnapshotLocation = FRepMovement::RebaseOntoZeroOrigin(ReplicaLocation, Pawn);
+	Pawn->PlacementSnapshotMode = 2;
+	Pawn->PlacementSnapshotSerial = 1;
+	Pawn->OnRep_PlacementSnapshot();
+	TestTrue(TEXT("An authoritative fixed-pose snapshot repairs a floating replica"),
+		Pawn->GetActorLocation().Equals(ReplicaLocation));
+	Pawn->SetActorLocation(ReplicaLocation + FVector(0.0, 0.0, 90.0));
+	Pawn->PlacementSnapshotMode = 0;
+	Pawn->PlacementSnapshotSerial = 2;
+	Pawn->OnRep_PlacementSnapshot();
+	TestTrue(TEXT("A moving replica is not snapped by a placement snapshot"),
+		Pawn->GetActorLocation().Equals(ReplicaLocation + FVector(0.0, 0.0, 90.0)));
 	Pawn->SetRole(ROLE_Authority);
 
 	AMyBondageLifeCharacter* Leader = World->SpawnActor<AMyBondageLifeCharacter>(CharacterClass, FVector(500, 0, 150), FRotator::ZeroRotator, Params);

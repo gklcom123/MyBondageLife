@@ -213,7 +213,7 @@ void UMyBondageLifeBodyPresetMenu::OpenAction(int32 Slot, EAction Action)
 	ActiveAction = Action;
 	if (NameInput)
 	{
-		NameInput->SetText(FText::GetEmpty());
+		NameInput->SetText(FText::FromString(Names[Slot]));
 		if (AreHandsRestrained)
 		{
 			if (UTextBlock* Title = Find<UTextBlock>(Dialog, TEXT("W_Confirm_Title")))

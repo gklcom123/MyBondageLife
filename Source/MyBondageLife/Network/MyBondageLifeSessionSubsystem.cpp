@@ -21,6 +21,8 @@
 #include "Engine/NetConnection.h"
 #include "Engine/PendingNetGame.h"
 #include "GameFramework/GameStateBase.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/GameSession.h"
 #include "GameFramework/PlayerController.h"
 #include "IPAddress.h"
 #include "Kismet/GameplayStatics.h"
@@ -93,6 +95,9 @@ bool UMyBondageLifeSessionSubsystem::HostRoom(const FString& InRoomName)
 	}
 	bInSession = true;
 	bHosting = true;
+	bHostingEOS = false;
+	RoomDescription = RoomSettings.Description;
+	++RoomInfoRevision;
 
 	if (UMyBondageLifeRoomSubsystem* Rooms = GameInstance->GetSubsystem<UMyBondageLifeRoomSubsystem>())
 	{
@@ -102,32 +107,7 @@ bool UMyBondageLifeSessionSubsystem::HostRoom(const FString& InRoomName)
 		}
 	}
 
-	// Start beaconing before the travel: the discovery subsystem survives ServerTravel.
-	if (UMyBondageLifeLanDiscoverySubsystem* Discovery = GameInstance->GetSubsystem<UMyBondageLifeLanDiscoverySubsystem>())
-	{
-		FMyBondageLifeRoomInfo Room;
-		Room.RoomId = RoomId;
-		Room.RoomName = RoomName;
-		Room.HostAddress = HostIp;
-		Room.Port = GamePort;
-		Room.CurrentPlayers = 1;
-		Room.MaxPlayers = DefaultMaxPlayers;
-		Room.MaxPlayers = RoomSettings.MaxPlayers > 0 ? RoomSettings.MaxPlayers : DefaultMaxPlayers;
-		Room.MaxPlayersSetting = Room.MaxPlayers;
-		Room.Description = RoomSettings.Description;
-		Room.Language = RoomSettings.Language;
-		Room.VisitMode = RoomSettings.VisitMode;
-		Room.bHasPassword = !RoomSettings.Password.IsEmpty();
-		Room.Admins = RoomSettings.Admins;
-		Room.Whitelist = RoomSettings.Whitelist;
-		Room.Blacklist = RoomSettings.Blacklist;
-		if (const UMyBondageLifeAccountSubsystem* Acc = GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>())
-		{
-			Room.HostAccount = Acc->GetAccountName();
-	}
-		UE_LOG(LogMyBondageLife, Log, TEXT("HostRoom: announce hostAccount=[%s]"), *Room.HostAccount);
-		Discovery->StartAnnouncing(Room);
-	}
+	AnnounceLanRoom();
 
 	const FString LevelName = UGameplayStatics::GetCurrentLevelName(World, true);
 	UE_LOG(LogMyBondageLife, Log, TEXT("HostRoom: hosting '%s' at %s:%d on level '%s'"),
@@ -137,6 +117,88 @@ bool UMyBondageLifeSessionSubsystem::HostRoom(const FString& InRoomName)
 	ForceGameNetDriverClass(IpNetDriverClass);
 	UGameplayStatics::OpenLevel(World, FName(*LevelName), true, TEXT("listen"));
 	return true;
+}
+
+void UMyBondageLifeSessionSubsystem::AnnounceLanRoom()
+{
+	auto* Discovery = GetGameInstance()->GetSubsystem<UMyBondageLifeLanDiscoverySubsystem>();
+	if (!Discovery)
+	{
+		return;
+	}
+	FMyBondageLifeRoomInfo Room;
+	Room.RoomId = RoomId;
+	Room.RoomName = RoomName;
+	Room.HostAddress = HostIp;
+	Room.Port = GamePort;
+	Room.CurrentPlayers = FMath::Max(1, GetPlayerCount());
+	Room.MaxPlayers = MaxPlayers;
+	Room.MaxPlayersSetting = MaxPlayers;
+	Room.Description = RoomSettings.Description;
+	Room.Language = RoomSettings.Language;
+	Room.VisitMode = RoomSettings.VisitMode;
+	Room.bHasPassword = !RoomSettings.Password.IsEmpty();
+	Room.Admins = RoomSettings.Admins;
+	Room.Whitelist = RoomSettings.Whitelist;
+	Room.Blacklist = RoomSettings.Blacklist;
+	Room.HostAccount = RoomHostAccount;
+	Discovery->StartAnnouncing(Room);
+}
+
+void UMyBondageLifeSessionSubsystem::UpdateHostedRoomSettings(const FMyBondageLifeRoomSettings& Settings,
+	bool bChangePassword, TFunction<void(const FText&)> OnDone)
+{
+	if (!IsHosting() || !IsInSession() || !GetWorld() || GetWorld()->GetNetMode() == NM_Client)
+	{
+		OnDone(FText::FromString(TEXT("只有房主可以修改房间信息")));
+		return;
+	}
+	if (Settings.MaxPlayers < GetPlayerCount())
+	{
+		OnDone(FText::FromString(TEXT("人数上限不能低于当前房间人数")));
+		return;
+	}
+	if (!bHostingEOS)
+	{
+		ApplyHostedRoomSettings(Settings);
+		AnnounceLanRoom();
+		OnDone(FText::GetEmpty());
+		return;
+	}
+
+	auto* Rooms = GetGameInstance()->GetSubsystem<UMyBondageLifeRoomSubsystem>();
+	if (!Rooms)
+	{
+		OnDone(FText::FromString(TEXT("房间服务不可用")));
+		return;
+	}
+	Rooms->UpdateHostedRoom(Settings, bChangePassword,
+		[WeakThis = TWeakObjectPtr<UMyBondageLifeSessionSubsystem>(this), OnDone = MoveTemp(OnDone)]
+		(const FText& Error, const FMyBondageLifeRoomSettings& Saved)
+		{
+			if (auto* Self = WeakThis.Get(); Self && Self->IsInSession() && Self->IsHosting())
+			{
+				if (Error.IsEmpty())
+				{
+					Self->ApplyHostedRoomSettings(Saved);
+				}
+				OnDone(Error);
+			}
+		});
+}
+
+void UMyBondageLifeSessionSubsystem::ApplyHostedRoomSettings(const FMyBondageLifeRoomSettings& Settings)
+{
+	RoomSettings = Settings;
+	SetJoinedRoomInfo(Settings.Name, Settings.MaxPlayers);
+	SetRoomDisplayMeta(Settings.Language, Settings.VisitMode);
+	RoomDescription = Settings.Description;
+	RoomAdminsCsv = Settings.Admins;
+	if (const AGameModeBase* Mode = GetWorld()->GetAuthGameMode(); Mode && Mode->GameSession)
+	{
+		Mode->GameSession->MaxPlayers = Settings.MaxPlayers;
+	}
+	++RoomInfoRevision;
 }
 
 bool UMyBondageLifeSessionSubsystem::JoinRoom(const FMyBondageLifeRoomInfo& Room)
@@ -235,6 +297,9 @@ bool UMyBondageLifeSessionSubsystem::HostRoomWithEOS(const FString& InRoomName, 
 	}
 	bInSession = true;
 	bHosting = true;
+	bHostingEOS = true;
+	RoomDescription = RoomSettings.Description;
+	++RoomInfoRevision;
 
 	if (UMyBondageLifeLanDiscoverySubsystem* Discovery = GameInstance->GetSubsystem<UMyBondageLifeLanDiscoverySubsystem>())
 	{

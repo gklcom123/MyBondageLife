@@ -9,6 +9,7 @@
 class UButton;
 class UCanvasPanel;
 class UVerticalBox;
+class UMainSceneWidget;
 
 /**
  *  In-game menu, opened with Escape.
@@ -33,10 +34,12 @@ public:
 	/** Closes the game process. */
 	UFUNCTION(BlueprintCallable, Category = "GameMenu")
 	void QuitGameProcess();
+	bool CloseRoomInfo();
 
 protected:
 
 	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual void NativeDestruct() override;
 
 	void BuildLayout();
 
@@ -44,6 +47,11 @@ protected:
 
 	UFUNCTION()
 	void HandleSettingsClicked();
+
+	UFUNCTION()
+	void HandleRoomInfoClicked();
+
+	UPROPERTY(Transient) TObjectPtr<UMainSceneWidget> RoomInfoEditor;
 
 	UFUNCTION()
 	void HandleReturnClicked();

@@ -847,13 +847,17 @@ void UMyBondageLifeWardrobeWidget::SetPanelOpen(bool bOpen)
 	{
 		// Opening the panel normally means "my wardrobe"; OpenFriendWardrobe sets the
 		// pending flag right before opening (EnterFriendMode already ran).
-		if (bFriendMode && !bPendingFriendOpen)
+		if (!bPendingFriendOpen)
 		{
 			ResetToOwnMode();
 		}
 		bPendingFriendOpen = false;
 
 		SelectTab(bFriendMode ? 2 : 0);
+		if (!bFriendMode)
+		{
+			RefreshOwnOutfitPage();
+		}
 		RefreshHeightLabel();
 		RefreshRestraintSlots();
 		CloseRestraintPicker();
@@ -889,6 +893,10 @@ void UMyBondageLifeWardrobeWidget::HandleBodyTabClicked()
 
 void UMyBondageLifeWardrobeWidget::HandleAppearanceTabClicked()
 {
+	if (!bFriendMode)
+	{
+		RefreshOwnOutfitPage();
+	}
 	SelectTab(1);
 }
 
@@ -1607,7 +1615,12 @@ void UMyBondageLifeWardrobeWidget::ResetToOwnMode()
 	}
 
 	bFriendMode = false;
+	bPendingFriendOpen = false;
 	FriendAccount.Reset();
+	if (OutfitSlots)
+	{
+		OutfitSlots->SetViewAccount(FString());
+	}
 	RefreshRestraintSlots();
 	RefreshLockBadges();
 	RefreshLockActionButton();
@@ -2862,6 +2875,19 @@ void UMyBondageLifeWardrobeWidget::BuildOutfitSlots()
 	}
 }
 
+void UMyBondageLifeWardrobeWidget::RefreshOwnOutfitPage()
+{
+	if (OutfitSlots)
+	{
+		OutfitSlots->SetViewAccount(FString());
+	}
+	if (UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
+	{
+		Account->RefreshOutfits(FString());
+	}
+}
+
 void UMyBondageLifeWardrobeWidget::RefreshOutfitSlots()
 {
 	if (!OutfitSlots)
@@ -2876,18 +2902,6 @@ void UMyBondageLifeWardrobeWidget::RefreshOutfitSlots()
 		const TMap<int32, FString> Equipped = bFriendMode
 			? Account->GetOutfitsForAccount(FriendAccount)
 			: Account->GetEquippedOutfits();
-
-		// Keep the initial appearance until an own-outfit snapshot arrives. An empty snapshot is valid.
-		if (!bFriendMode && Equipped.IsEmpty() && !Account->HasOwnOutfitSnapshot())
-		{
-			const AMyBondageLifeCharacter* WearingCharacter = Cast<AMyBondageLifeCharacter>(
-				GetOwningPlayer() ? GetOwningPlayer()->GetPawn() : nullptr);
-			if (WearingCharacter && WearingCharacter->GetWornOutfitCount() > 0)
-			{
-				UE_LOG(LogMyBondageLife, Warning, TEXT("Wardrobe: skip empty outfit refresh (still dressed)."));
-				return;
-			}
-		}
 
 		OutfitSlots->RefreshSlots(Equipped);
 	}

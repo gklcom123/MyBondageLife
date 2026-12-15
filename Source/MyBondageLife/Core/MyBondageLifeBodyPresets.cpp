@@ -356,7 +356,6 @@ bool UMyBondageLifeAccountSubsystem::ApplyOutfitPresetResponse(const FJsonObject
 	}
 
 	++OwnOutfitSnapshotRevision;
-	bHasOwnOutfitSnapshot = true;
 	EquippedOutfits = MoveTemp(Items);
 	OwnOutfitColors = MoveTemp(Colors);
 	OnOutfitsChanged.Broadcast();

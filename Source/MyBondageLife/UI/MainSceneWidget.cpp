@@ -1333,6 +1333,13 @@ namespace
 void UMainSceneWidget::ShowRoomInfoError(const FString& Message)
 {
 	UE_LOG(LogMyBondageLife, Warning, TEXT("RoomInfo: %s"), *Message);
+	if (bEditingHostedRoom && RoomInfoWidget)
+	{
+		if (auto* Box = Cast<UEditableTextBox>(FindWidgetDeep(RoomInfoWidget->WidgetTree, TEXT("W_Room_Input_RoomName"))))
+		{
+			Box->SetError(FText::FromString(Message));
+		}
+	}
 	if (GEngine)
 	{
 		GEngine->AddOnScreenDebugMessage(-1, 4.0f, FColor::Red, FString::Printf(TEXT("[房间信息] %s"), *Message));
@@ -1595,6 +1602,10 @@ bool UMainSceneWidget::ReadRoomInfoSettings(FMyBondageLifeRoomSettings& OutSetti
 	if (OutSettings.Description.Len() > 40) { OutError = TEXT("房间描述不能超过 40 个字符"); return false; }
 
 	OutSettings.Password = GetText(TEXT("W_Room_Input_RoomSecretWord"));
+	if (bEditingHostedRoom && OutSettings.Password == TEXT("清除"))
+	{
+		OutSettings.Password.Reset();
+	}
 	if (!OutSettings.Password.IsEmpty())
 	{
 		if (!IsDigitsOnly(OutSettings.Password) || OutSettings.Password.Len() > 8)
@@ -1658,21 +1669,19 @@ bool UMainSceneWidget::ReadRoomInfoSettings(FMyBondageLifeRoomSettings& OutSetti
 
 	return true;
 }
-void UMainSceneWidget::OpenRoomInfoPanel(bool bLocal)
+bool UMainSceneWidget::EnsureRoomInfoPanel(int32 ZOrder)
 {
-	bPendingLocalRoom = bLocal;
-
 	if (!RoomInfoWidget)
 	{
 		UClass* PanelClass = LoadClass<UUserWidget>(nullptr, TEXT("/Game/UI/WBP_RoomInfo.WBP_RoomInfo_C"));
 		if (!PanelClass)
 		{
 			UE_LOG(LogMyBondageLife, Warning, TEXT("RoomInfo: WBP_RoomInfo not found"));
-			return;
+			return false;
 		}
 		RoomInfoWidget = CreateWidget<UUserWidget>(this, PanelClass);
-		if (!RoomInfoWidget) { return; }
-		RoomInfoWidget->AddToViewport(60);
+		if (!RoomInfoWidget) { return false; }
+		RoomInfoWidget->AddToViewport(ZOrder);
 
 		if (UButton* CloseBtn = Cast<UButton>(RoomInfoWidget->WidgetTree->FindWidget(TEXT("W_Close"))))
 		{
@@ -1687,6 +1696,84 @@ void UMainSceneWidget::OpenRoomInfoPanel(bool bLocal)
 	RoomInfoWidget->SetVisibility(ESlateVisibility::Visible);
 	BindVisitModeCheckboxes();
 	BindUidInputFilters();
+	return true;
+}
+
+bool UMainSceneWidget::OpenHostedRoomInfo(TFunction<void()> OnClosed)
+{
+	const auto* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr;
+	if (!Session || !Session->IsHosting() || !Session->IsInSession() || !EnsureRoomInfoPanel(160))
+	{
+		return false;
+	}
+
+	bEditingHostedRoom = true;
+	OnHostedRoomInfoClosed = MoveTemp(OnClosed);
+	const FMyBondageLifeRoomSettings& Settings = Session->GetRoomSettings();
+	FMyBondageLifeServerRoom Room;
+	Room.RoomName = Session->GetRoomName();
+	Room.Description = Settings.Description;
+	Room.MaxPlayers = Session->GetMaxPlayers();
+	Room.Language = Settings.Language;
+	Room.VisitMode = Settings.VisitMode == 2 ? TEXT("admin_whitelist") : Settings.VisitMode == 1 ? TEXT("admin") : TEXT("all");
+	Settings.Admins.ParseIntoArray(Room.Admins, TEXT(","), true);
+	Settings.Whitelist.ParseIntoArray(Room.Whitelist, TEXT(","), true);
+	Settings.Blacklist.ParseIntoArray(Room.Blacklist, TEXT(","), true);
+	FillRoomInfoFromRoom(Room);
+	if (auto* Box = Cast<UEditableTextBox>(FindWidgetDeep(RoomInfoWidget->WidgetTree, TEXT("W_Room_Input_RoomName"))))
+	{
+		Box->SetError(FText::GetEmpty());
+	}
+	UWidget* PasswordInput = FindWidgetDeep(RoomInfoWidget->WidgetTree, TEXT("W_Room_Input_RoomSecretWord"));
+	SetInputText(PasswordInput, FString());
+	const FText Hint = FText::FromString(TEXT("留空保留，输入“清除”取消密码"));
+	if (auto* Box = Cast<UEditableTextBox>(PasswordInput))
+	{
+		Box->SetHintText(Hint);
+	}
+	else if (auto* MultiLine = Cast<UMultiLineEditableTextBox>(PasswordInput))
+	{
+		MultiLine->SetHintText(Hint);
+	}
+	return true;
+}
+
+bool UMainSceneWidget::CloseHostedRoomInfo()
+{
+	if (!bEditingHostedRoom || !RoomInfoWidget || !RoomInfoWidget->IsVisible())
+	{
+		return false;
+	}
+	if (!bRoomInfoUpdatePending)
+	{
+		RoomInfoWidget->SetVisibility(ESlateVisibility::Collapsed);
+		if (OnHostedRoomInfoClosed)
+		{
+			auto Callback = MoveTemp(OnHostedRoomInfoClosed);
+			Callback();
+		}
+	}
+	return true;
+}
+
+void UMainSceneWidget::RemoveHostedRoomInfo()
+{
+	if (RoomInfoWidget && bEditingHostedRoom)
+	{
+		RoomInfoWidget->RemoveFromParent();
+		RoomInfoWidget = nullptr;
+		OnHostedRoomInfoClosed = {};
+	}
+}
+
+void UMainSceneWidget::OpenRoomInfoPanel(bool bLocal)
+{
+	bEditingHostedRoom = false;
+	bPendingLocalRoom = bLocal;
+	if (!EnsureRoomInfoPanel(60))
+	{
+		return;
+	}
 	FillRoomInfoDefaults();
 
 	if (UMyBondageLifeRoomSubsystem* RoomsSub = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeRoomSubsystem>() : nullptr)
@@ -1702,16 +1789,64 @@ void UMainSceneWidget::OpenRoomInfoPanel(bool bLocal)
 
 void UMainSceneWidget::HandleRoomInfoCloseClicked()
 {
-	if (RoomInfoWidget) { RoomInfoWidget->SetVisibility(ESlateVisibility::Collapsed); }
+	if (!CloseHostedRoomInfo() && RoomInfoWidget)
+	{
+		RoomInfoWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
 }
 
 void UMainSceneWidget::HandleRoomInfoConfirmClicked()
 {
+	if (bRoomInfoUpdatePending)
+	{
+		return;
+	}
 	FMyBondageLifeRoomSettings Settings;
 	FString Error;
 	if (!ReadRoomInfoSettings(Settings, Error))
 	{
 		ShowRoomInfoError(Error);
+		return;
+	}
+
+	if (bEditingHostedRoom)
+	{
+		auto* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr;
+		if (!Session || !Session->IsHosting() || !Session->IsInSession())
+		{
+			ShowRoomInfoError(TEXT("只有房主可以修改房间信息"));
+			return;
+		}
+		const bool bChangePassword = !TrimField(ReadInputText(
+			FindWidgetDeep(RoomInfoWidget->WidgetTree, TEXT("W_Room_Input_RoomSecretWord")))).IsEmpty();
+		if (!bChangePassword)
+		{
+			Settings.Password = Session->GetRoomSettings().Password;
+		}
+		bRoomInfoUpdatePending = true;
+		RoomInfoWidget->SetIsEnabled(false);
+		Session->UpdateHostedRoomSettings(Settings, bChangePassword,
+			[WeakThis = TWeakObjectPtr<UMainSceneWidget>(this)](const FText& SaveError)
+			{
+				auto* Self = WeakThis.Get();
+				if (!Self)
+				{
+					return;
+				}
+				Self->bRoomInfoUpdatePending = false;
+				if (Self->RoomInfoWidget)
+				{
+					Self->RoomInfoWidget->SetIsEnabled(true);
+				}
+				if (SaveError.IsEmpty())
+				{
+					Self->CloseHostedRoomInfo();
+				}
+				else
+				{
+					Self->ShowRoomInfoError(SaveError.ToString());
+				}
+			});
 		return;
 	}
 

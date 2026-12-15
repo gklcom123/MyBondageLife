@@ -308,7 +308,7 @@ void AMyBondageLifePlayerController::ToggleGameMenu()
 	}
 
 	// 面板/弹层优先（规则、衣柜弹层、表情、消息通知）。
-	if (HandleEscapePanels())
+	if ((GameMenuWidget && GameMenuWidget->CloseRoomInfo()) || HandleEscapePanels())
 	{
 		return;
 	}
@@ -2220,7 +2220,7 @@ void AMyBondageLifePlayerController::TickRoomHeartbeat()
 	if (Now - LastHeartbeatSentSeconds >= 1.0)
 	{
 		LastHeartbeatSentSeconds = Now;
-		ServerRoomHeartbeat();
+		ServerRoomHeartbeat(LastRoomInfoRevision);
 	}
 
 	if (Now - LastHostAckSeconds > 4.0)
@@ -2231,10 +2231,30 @@ void AMyBondageLifePlayerController::TickRoomHeartbeat()
 	}
 }
 
-void AMyBondageLifePlayerController::ServerRoomHeartbeat_Implementation()
+void AMyBondageLifePlayerController::ServerRoomHeartbeat_Implementation(uint32 KnownRoomInfoRevision)
 {
-	// Answering proves the host is alive, which is all the client needs to know.
 	ClientRoomHeartbeatAck();
+	const auto* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr;
+	if (Session && Session->IsHosting() && Session->IsInSession()
+		&& Session->GetRoomInfoRevision() != KnownRoomInfoRevision)
+	{
+		ClientSyncRoomInfo(Session->GetRoomInfoRevision(), Session->GetRoomName(), Session->GetRoomDescription(),
+			Session->GetMaxPlayers(), Session->GetRoomLanguage(), Session->GetRoomVisitMode(), Session->GetRoomAdminsCsv());
+	}
+}
+
+void AMyBondageLifePlayerController::ClientSyncRoomInfo_Implementation(uint32 Revision, const FString& Name,
+	const FString& Description, int32 MaxPlayers, const FString& Language, int32 VisitMode, const FString& Admins)
+{
+	auto* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr;
+	if (Session && Session->IsInSession() && !Session->IsHosting() && Revision >= LastRoomInfoRevision)
+	{
+		LastRoomInfoRevision = Revision;
+		Session->SetJoinedRoomInfo(Name, MaxPlayers);
+		Session->SetRoomDescription(Description);
+		Session->SetRoomDisplayMeta(Language, VisitMode);
+		Session->SetRoomOwnerInfo(Session->GetRoomHostAccount(), Admins);
+	}
 }
 
 void AMyBondageLifePlayerController::ClientRoomHeartbeatAck_Implementation()
