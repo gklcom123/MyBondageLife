@@ -875,6 +875,10 @@ public:
 	/** Account whose wardrobe is currently cached (empty = own). */
 	UFUNCTION(BlueprintPure, Category = "Restraint")
 	FString GetViewedAccount() const { return ViewedAccount; }
+	bool HasViewedRestraintsFor(const FString& Target) const
+	{
+		return bHasViewedRestraints && ViewedAccount.Equals(Target, ESearchCase::IgnoreCase);
+	}
 
 	/** Item worn by that account in a slot, from the cached response. */
 	UFUNCTION(BlueprintPure, Category = "Restraint")
@@ -1114,6 +1118,9 @@ private:
 	TMap<int32, FMyBondageLifeRestraintLock> RestraintLocks;
 
 	FString ViewedAccount;
+	uint64 ViewedRestraintsRequest = 0;
+	uint64 ViewedRestraintsAppliedRequest = 0;
+	bool bHasViewedRestraints = false;
 	TMap<int32, FString> ViewedRestraints;
 	TMap<int32, FMyBondageLifeRestraintLock> ViewedLocks;
 

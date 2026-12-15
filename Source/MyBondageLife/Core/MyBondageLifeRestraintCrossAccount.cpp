@@ -55,28 +55,39 @@ bool UMyBondageLifeAccountSubsystem::CanEditRestraintsOf(const FString& InAccoun
 void UMyBondageLifeAccountSubsystem::RefreshRestraintsFor(const FString& InAccountName)
 {
 	const FString Target = InAccountName.IsEmpty() ? AccountName : InAccountName;
-	ViewedAccount = Target;
+	if (!ViewedAccount.Equals(Target, ESearchCase::IgnoreCase))
+	{
+		ViewedAccount = Target;
+		ViewedRestraints.Reset();
+		ViewedLocks.Reset();
+		bHasViewedRestraints = false;
+		ViewedRestraintsAppliedRequest = ViewedRestraintsRequest;
+	}
+	const uint64 Request = ++ViewedRestraintsRequest;
 
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 
 	SendFriendApiRequest(TEXT("GET"), FString::Printf(TEXT("/users/%s/restraints"), *Target), nullptr,
-		[WeakThis, Target](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, Target, Request](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
-			if (!Self || !bOk || !Json.IsValid())
+			if (!Self || !bOk || !Json.IsValid()
+				|| !Self->ViewedAccount.Equals(Target, ESearchCase::IgnoreCase)
+				|| Request <= Self->ViewedRestraintsAppliedRequest)
 			{
 				return;
 			}
-
-			Self->ViewedRestraints.Reset();
-			Self->ViewedLocks.Reset();
 
 			const TArray<TSharedPtr<FJsonValue>>* Equipped = nullptr;
 			if (!Json->TryGetArrayField(TEXT("equipped"), Equipped) || !Equipped)
 			{
-				Self->OnRestraintsChanged.Broadcast();
 				return;
 			}
+
+			Self->ViewedRestraintsAppliedRequest = Request;
+			Self->bHasViewedRestraints = true;
+			Self->ViewedRestraints.Reset();
+			Self->ViewedLocks.Reset();
 
 			for (const TSharedPtr<FJsonValue>& Value : *Equipped)
 			{
@@ -174,7 +185,10 @@ void UMyBondageLifeAccountSubsystem::EquipRestraintFor(const FString& InAccountN
 			}
 			UE_LOG(LogMyBondageLife, Log, TEXT("Restraint: equip on %s %s (%d)."),
 				*Target, bOk ? TEXT("ok") : TEXT("failed"), StatusCode);
-			Self->RefreshRestraintsFor(Target);
+			if (Self->ViewedAccount.Equals(Target, ESearchCase::IgnoreCase))
+			{
+				Self->RefreshRestraintsFor(Target);
+			}
 		});
 }
 
@@ -210,7 +224,10 @@ void UMyBondageLifeAccountSubsystem::UnequipRestraintFor(const FString& InAccoun
 			}
 			UE_LOG(LogMyBondageLife, Log, TEXT("Restraint: unequip on %s %s (%d)."),
 				*Target, bOk ? TEXT("ok") : TEXT("failed"), StatusCode);
-			Self->RefreshRestraintsFor(Target);
+			if (Self->ViewedAccount.Equals(Target, ESearchCase::IgnoreCase))
+			{
+				Self->RefreshRestraintsFor(Target);
+			}
 		});
 }
 
@@ -246,7 +263,10 @@ void UMyBondageLifeAccountSubsystem::LockRestraintFor(const FString& InAccountNa
 			}
 			UE_LOG(LogMyBondageLife, Log, TEXT("Restraint: lock on %s %s (%d)."),
 				*Target, bOk ? TEXT("ok") : TEXT("failed"), StatusCode);
-			Self->RefreshRestraintsFor(Target);
+			if (Self->ViewedAccount.Equals(Target, ESearchCase::IgnoreCase))
+			{
+				Self->RefreshRestraintsFor(Target);
+			}
 		});
 }
 
@@ -277,7 +297,10 @@ void UMyBondageLifeAccountSubsystem::UnlockRestraintFor(const FString& InAccount
 			}
 			UE_LOG(LogMyBondageLife, Log, TEXT("Restraint: unlock on %s %s (%d)."),
 				*Target, bOk ? TEXT("ok") : TEXT("failed"), StatusCode);
-			Self->RefreshRestraintsFor(Target);
+			if (Self->ViewedAccount.Equals(Target, ESearchCase::IgnoreCase))
+			{
+				Self->RefreshRestraintsFor(Target);
+			}
 		});
 }
 

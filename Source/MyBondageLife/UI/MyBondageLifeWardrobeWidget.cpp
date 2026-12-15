@@ -641,6 +641,8 @@ void UMyBondageLifeWardrobeWidget::NativeConstruct()
 
 void UMyBondageLifeWardrobeWidget::NativeDestruct()
 {
+	CloseLockUnlock();
+	PendingViewedSlot = INDEX_NONE;
 	if (BodyPresetMenu)
 	{
 		BodyPresetMenu->Close();
@@ -760,6 +762,12 @@ void UMyBondageLifeWardrobeWidget::SelectTab(int32 TabIndex)
 	{
 		// Somebody else's wardrobe has no body page: ignore the click entirely.
 		return;
+	}
+
+	if (TabIndex != 2)
+	{
+		CloseLockUnlock();
+		PendingViewedSlot = INDEX_NONE;
 	}
 
 	// 0 body, 1 appearance, 2 restraint.
@@ -1400,11 +1408,36 @@ void UMyBondageLifeWardrobeWidget::RefreshRestraintSlots()
 
 void UMyBondageLifeWardrobeWidget::OpenRestraintPicker(int32 SlotIndex)
 {
+	UMyBondageLifeAccountSubsystem* WardrobeAccount = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	if (!WardrobeAccount)
+	{
+		return;
+	}
+
+	if (bFriendMode && !WardrobeAccount->HasViewedRestraintsFor(FriendAccount))
+	{
+		PendingViewedSlot = SlotIndex;
+		SyncViewedAccount();
+		return;
+	}
+
+	if (GetLockForCurrentWardrobe(SlotIndex).LockType > 0)
+	{
+		OpenLockUnlock(SlotIndex);
+		return;
+	}
+
+	CloseLockUnlock();
 	if (bFriendMode)
 	{
-		const UMyBondageLifeAccountSubsystem* Guard = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
 		const AMyBondageLifeCharacter* OwnPawn = Cast<AMyBondageLifeCharacter>(GetOwningPlayerPawn());
-		if (!Guard || !Guard->CanEditRestraintsOf(FriendAccount) || (OwnPawn && OwnPawn->IsArmsRestrained()))
+		if (IsLocalHandsRestrained())
+		{
+			NotifyBlockedByRestraint(TEXT("\uFF08\u62D8\u675F\u72B6\u6001\u4E0B\u65E0\u6CD5\u66F4\u6539\u4ED6\u4EBA\u62D8\u675F\uFF09"));
+			return;
+		}
+		if (!WardrobeAccount->CanEditRestraintsOf(FriendAccount) || (OwnPawn && OwnPawn->IsArmsRestrained()))
 		{
 			return;
 		}
@@ -1415,16 +1448,6 @@ void UMyBondageLifeWardrobeWidget::OpenRestraintPicker(int32 SlotIndex)
 		RestraintPicker->OpenForSlot(SlotIndex, bFriendMode ? FriendAccount : FString());
 		RefreshLockActionButton();
 		return;
-	}
-
-	if (bFriendMode)
-	{
-		const UMyBondageLifeAccountSubsystem* Guard = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
-		const AMyBondageLifeCharacter* OwnPawn = Cast<AMyBondageLifeCharacter>(GetOwningPlayerPawn());
-		if (!Guard || !Guard->CanEditRestraintsOf(FriendAccount) || (OwnPawn && OwnPawn->IsArmsRestrained()))
-		{
-			return;
-		}
 	}
 
 	if (!PickerBackdrop || !PickerGrid || !PickerTitle)
@@ -1609,6 +1632,8 @@ void UMyBondageLifeWardrobeWidget::OpenRestraintPicker(int32 SlotIndex)
 
 void UMyBondageLifeWardrobeWidget::ResetToOwnMode()
 {
+	CloseLockUnlock();
+	PendingViewedSlot = INDEX_NONE;
 	if (UWorld* StopWorld = GetWorld())
 	{
 		StopWorld->GetTimerManager().ClearTimer(ViewedSyncTimer);
@@ -1826,6 +1851,155 @@ namespace
 	}
 }
 
+FMyBondageLifeRestraintLock UMyBondageLifeWardrobeWidget::GetLockForCurrentWardrobe(int32 SlotIndex) const
+{
+	const UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	if (!Account)
+	{
+		return {};
+	}
+	if (!bFriendMode)
+	{
+		return Account->GetRestraintLock(SlotIndex);
+	}
+	return Account->HasViewedRestraintsFor(FriendAccount) ? Account->GetViewedLock(SlotIndex) : FMyBondageLifeRestraintLock();
+}
+
+bool UMyBondageLifeWardrobeWidget::CanUnlockFromWardrobe(const FMyBondageLifeRestraintLock& Lock) const
+{
+	const AMyBondageLifeCharacter* OwnPawn = Cast<AMyBondageLifeCharacter>(GetOwningPlayerPawn());
+	return Lock.bCanUnlock && (!bFriendMode || (!IsLocalHandsRestrained() && (!OwnPawn || !OwnPawn->IsArmsRestrained())));
+}
+
+void UMyBondageLifeWardrobeWidget::OpenLockUnlock(int32 SlotIndex)
+{
+	CloseLockUnlock();
+	CloseRestraintPicker();
+	CloseLockInput();
+	CloseLockMenu();
+
+	UClass* MenuClass = LoadClass<UUserWidget>(nullptr, TEXT("/Game/UI/WBP_LockUnlock.WBP_LockUnlock_C"));
+	APlayerController* Owner = GetOwningPlayer();
+	if (!MenuClass || !Owner)
+	{
+		return;
+	}
+
+	UUserWidget* Menu = CreateWidget<UUserWidget>(Owner, MenuClass);
+	UButton* Unlock = Menu ? Cast<UButton>(Menu->GetWidgetFromName(TEXT("W_LockMenu_Unlock"))) : nullptr;
+	UButton* Cancel = Menu ? Cast<UButton>(Menu->GetWidgetFromName(TEXT("W_LockMenu_Cancel"))) : nullptr;
+	if (!Unlock || !Cancel)
+	{
+		UE_LOG(LogMyBondageLife, Warning, TEXT("WBP_LockUnlock needs the Unlock and Cancel buttons."));
+		return;
+	}
+
+	LockUnlockWidget = Menu;
+	LockUnlockSlot = SlotIndex;
+	Unlock->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::UnlockFromMenu);
+	Cancel->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::CloseLockUnlock);
+	if (!Menu->AddToPlayerScreen(280))
+	{
+		CloseLockUnlock();
+		return;
+	}
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(LockUnlockTimer, this, &UMyBondageLifeWardrobeWidget::UpdateLockUnlock, 0.25f, true);
+	}
+	UpdateLockUnlock();
+}
+
+void UMyBondageLifeWardrobeWidget::UpdateLockUnlock()
+{
+	if (!LockUnlockWidget)
+	{
+		return;
+	}
+
+	const FMyBondageLifeRestraintLock Lock = GetLockForCurrentWardrobe(LockUnlockSlot);
+	if (Lock.LockType == 0)
+	{
+		CloseLockUnlock();
+		return;
+	}
+
+	if (Lock.LockType != LockUnlockDisplayedType)
+	{
+		LockUnlockDisplayedType = Lock.LockType;
+		if (UImage* Image = Cast<UImage>(LockUnlockWidget->GetWidgetFromName(TEXT("M_LockImage"))))
+		{
+			const TCHAR* Path = LockIconPath(Lock.LockType);
+			Image->SetBrushFromTexture(Path ? LoadObject<UTexture2D>(nullptr, Path) : nullptr);
+		}
+		if (UTextBlock* Name = Cast<UTextBlock>(LockUnlockWidget->GetWidgetFromName(TEXT("M_LockName"))))
+		{
+			Name->SetText(LockTitle(Lock.LockType));
+		}
+	}
+
+	LockUnlockWidget->GetWidgetFromName(TEXT("W_LockMenu_Unlock"))->SetIsEnabled(CanUnlockFromWardrobe(Lock));
+
+	const bool bTimed = Lock.LockType == 2 || Lock.LockType == 5;
+	const int64 Seconds = Lock.bHasExpiry
+		? FMath::Max<int64>(0, FMath::CeilToInt64((Lock.ExpiresAt - FDateTime::UtcNow()).GetTotalSeconds())) : 0;
+	if (UTextBlock* Remaining = Cast<UTextBlock>(LockUnlockWidget->GetWidgetFromName(TEXT("W_Lock_TimeRemain"))))
+	{
+		Remaining->SetVisibility(bTimed ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (bTimed)
+		{
+			Remaining->SetText(FText::FromString(Lock.bHasExpiry
+				? FString::Printf(TEXT("\u5269\u4F59\u65F6\u95F4 %02lld\u65F6%02lld\u5206%02lld\u79D2"), Seconds / 3600, (Seconds / 60) % 60, Seconds % 60)
+				: FString(TEXT("\u5269\u4F59\u65F6\u95F4 --\u65F6--\u5206--\u79D2"))));
+		}
+	}
+
+	if (bTimed && Lock.bHasExpiry && Seconds == 0)
+	{
+		if (!bRequestedExpiredLockRefresh)
+		{
+			bRequestedExpiredLockRefresh = true;
+			if (UMyBondageLifeAccountSubsystem* Account = GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>())
+			{
+				if (bFriendMode) { Account->RefreshRestraintsFor(FriendAccount); }
+				else { Account->RefreshRestraints(); }
+			}
+		}
+	}
+	else
+	{
+		bRequestedExpiredLockRefresh = false;
+	}
+}
+
+void UMyBondageLifeWardrobeWidget::UnlockFromMenu()
+{
+	const FMyBondageLifeRestraintLock Lock = GetLockForCurrentWardrobe(LockUnlockSlot);
+	if (Lock.LockType > 0 && CanUnlockFromWardrobe(Lock))
+	{
+		PickerSlot = LockUnlockSlot;
+		CloseLockUnlock();
+		HandleLockAction();
+	}
+}
+
+void UMyBondageLifeWardrobeWidget::CloseLockUnlock()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(LockUnlockTimer);
+	}
+	if (LockUnlockWidget)
+	{
+		LockUnlockWidget->RemoveFromParent();
+		LockUnlockWidget = nullptr;
+	}
+	LockUnlockSlot = INDEX_NONE;
+	LockUnlockDisplayedType = 0;
+	bRequestedExpiredLockRefresh = false;
+}
+
 void UMyBondageLifeWardrobeWidget::RefreshLockBadges()
 {
 	const UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
@@ -1925,7 +2099,7 @@ void UMyBondageLifeWardrobeWidget::HandleLockAction()
 		return;
 	}
 
-	if (!Lock.bCanUnlock)
+	if (!CanUnlockFromWardrobe(Lock))
 	{
 		return;
 	}
@@ -2240,8 +2414,13 @@ void UMyBondageLifeWardrobeWidget::ConfirmLockInput()
 
 	if (PendingLockType == 104)
 	{
-		bClosePanelsOnNextChange = true;
-	if (bFriendMode) { Account->UnlockRestraintFor(FriendAccount, PickerSlot, Text); } else { Account->UnlockRestraint(PickerSlot, Text); }
+		const FMyBondageLifeRestraintLock Lock = GetLockForCurrentWardrobe(PickerSlot);
+		if (Lock.LockType == 4 && CanUnlockFromWardrobe(Lock))
+		{
+			bClosePanelsOnNextChange = true;
+			if (bFriendMode) { Account->UnlockRestraintFor(FriendAccount, PickerSlot, Text); }
+			else { Account->UnlockRestraint(PickerSlot, Text); }
+		}
 	}
 	else if (PendingLockType == 4)
 	{
@@ -2341,9 +2520,24 @@ void UMyBondageLifeWardrobeWidget::HandleRestraintsChanged()
 	RefreshRestraintSlots();
 	RefreshLockBadges();
 	RefreshLockActionButton();
+	UpdateLockUnlock();
+
+	const UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	if (PendingViewedSlot != INDEX_NONE && Account && Account->HasViewedRestraintsFor(FriendAccount))
+	{
+		const int32 SlotIndex = PendingViewedSlot;
+		PendingViewedSlot = INDEX_NONE;
+		OpenRestraintPicker(SlotIndex);
+	}
 }
 void UMyBondageLifeWardrobeWidget::EnterFriendMode(const FString& InAccount)
 {
+	CloseLockUnlock();
+	CloseLockInput();
+	CloseLockMenu();
+	CloseRestraintPicker();
+	PendingViewedSlot = INDEX_NONE;
 	FriendAccount = InAccount;
 	bFriendMode = !InAccount.IsEmpty();
 	if (bFriendMode && BodyPresetMenu)
@@ -2684,11 +2878,6 @@ bool UMyBondageLifeWardrobeWidget::TryAdoptPicker()
 
 void UMyBondageLifeWardrobeWidget::HandleGridSlotClicked(int32 SlotIndex)
 {
-	if (bFriendMode && IsLocalHandsRestrained())
-	{
-		NotifyBlockedByRestraint(TEXT("\uFF08\u62D8\u675F\u72B6\u6001\u4E0B\u65E0\u6CD5\u66F4\u6539\u4ED6\u4EBA\u62D8\u675F\uFF09"));
-		return;
-	}
 	OpenRestraintPicker(SlotIndex);
 }
 
@@ -2804,15 +2993,19 @@ void UMyBondageLifeWardrobeWidget::HandleDesignedLockConfirmed(int32 LockType, c
 		LockMenuWidget->CloseMenu();
 	}
 
-	bClosePanelsOnNextChange = true;
-
 	if (LockType == 104)
 	{
-		if (bFriendMode) { Account->UnlockRestraintFor(FriendAccount, PickerSlot, Text); }
-		else { Account->UnlockRestraint(PickerSlot, Text); }
+		const FMyBondageLifeRestraintLock Lock = GetLockForCurrentWardrobe(PickerSlot);
+		if (Lock.LockType == 4 && CanUnlockFromWardrobe(Lock))
+		{
+			bClosePanelsOnNextChange = true;
+			if (bFriendMode) { Account->UnlockRestraintFor(FriendAccount, PickerSlot, Text); }
+			else { Account->UnlockRestraint(PickerSlot, Text); }
+		}
 		return;
 	}
 
+	bClosePanelsOnNextChange = true;
 	PlayLockCue();
 
 	if (LockType == 4)
@@ -3279,9 +3472,15 @@ bool UMyBondageLifeWardrobeWidget::CloseTopPopup()
 			&& Widget->GetVisibility() != ESlateVisibility::Hidden;
 	};
 
-	if (IsShown(LockInputWidget))
+	if (LockUnlockWidget)
 	{
-		LockInputWidget->CloseInput();
+		CloseLockUnlock();
+		return true;
+	}
+
+	if (IsShown(LockInputWidget) || IsShown(LockInputBackdrop))
+	{
+		CloseLockInput();
 		return true;
 	}
 

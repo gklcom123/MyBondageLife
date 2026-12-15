@@ -16,6 +16,7 @@ class UTexture2D;
 
 class UMyBondageLifeWardrobeWidget;
 class UMyBondageLifeBodyPresetMenu;
+struct FMyBondageLifeRestraintLock;
 
 /** Carries the slot / item of a button click into a per-instance handler. */
 UCLASS()
@@ -535,6 +536,24 @@ protected:
 	bool bPickerLockHasExpiry = false;
 	int32 PickerLockType = 0;
 	FTimerHandle LockCountdownTimer;
+
+	FMyBondageLifeRestraintLock GetLockForCurrentWardrobe(int32 SlotIndex) const;
+	bool CanUnlockFromWardrobe(const FMyBondageLifeRestraintLock& Lock) const;
+	void OpenLockUnlock(int32 SlotIndex);
+	void UpdateLockUnlock();
+	UFUNCTION()
+	void UnlockFromMenu();
+	UFUNCTION()
+	void CloseLockUnlock();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UUserWidget> LockUnlockWidget;
+
+	FTimerHandle LockUnlockTimer;
+	int32 LockUnlockSlot = INDEX_NONE;
+	int32 LockUnlockDisplayedType = 0;
+	int32 PendingViewedSlot = INDEX_NONE;
+	bool bRequestedExpiredLockRefresh = false;
 
 	void OpenLockMenu();
 	void CloseLockMenu();
