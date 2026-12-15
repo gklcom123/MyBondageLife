@@ -285,6 +285,16 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerPlayEmote(const FString& MontagePath, bool bIgnoreHeel, const FString& SoundPath);
 
+	void SetRoomActionAnimation(bool bKneel, bool bActive);
+	UFUNCTION(Server, Reliable)
+	void ServerSetRoomActionAnimation(bool bKneel, bool bActive);
+	UFUNCTION()
+	void OnRep_RoomActionAnimation();
+	UPROPERTY(ReplicatedUsing = OnRep_RoomActionAnimation)
+	uint8 RoomActionAnimationFlags = 0;
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> RoomActionMontage;
+
 	UFUNCTION(NetMulticast, Reliable)
 	void MulticastPlayEmote(const FString& MontagePath, bool bIgnoreHeel, const FString& SoundPath);
 

@@ -3312,6 +3312,11 @@ void AMyBondageLifePlayerController::HandleAccountOutfitsChanged(const FString& 
 		}
 	}
 }
+void AMyBondageLifePlayerController::ClientReceiveRoomSystemMessage_Implementation(const FString& Message)
+{
+	ShowSystemChatMessage(Message);
+}
+
 void AMyBondageLifePlayerController::ShowSystemChatMessage(const FString& Message)
 {
 	if (ChatWidget)
@@ -5492,39 +5497,9 @@ bool AMyBondageLifePlayerController::TryStartStruggleFromSlot(int32 Slot)
 
 void AMyBondageLifePlayerController::PlayStruggleEmote()
 {
-	AMyBondageLifeCharacter* StrugglingChar = Cast<AMyBondageLifeCharacter>(GetPawn());
-	if (!StrugglingChar)
+	if (auto* ActionPawn = Cast<AMyBondageLifeCharacter>(GetPawn()))
 	{
-		return;
-	}
-
-	const TArray<FMyBondageLifeEmoteItem>& Emotes = FMyBondageLifeEmoteCatalog::GetItems();
-
-	// 宠物状态：固定使用 DT_Emote 里行名为 5 的表情。
-	if (StrugglingChar->IsPetModeActive())
-	{
-		if (const FMyBondageLifeEmoteItem* PetEmote = FMyBondageLifeEmoteCatalog::Find(FName(TEXT("5"))))
-		{
-			if (UAnimMontage* PetMontage = PetEmote->Montage.LoadSynchronous())
-			{
-				StrugglingChar->PlayEmote(PetMontage, PetEmote->bIgnoreHeel, PetEmote->PlaySound.ToSoftObjectPath().ToString());
-				return;
-			}
-		}
-	}
-
-	// DownBody(3) 有拘束 -> 第 3 行；否则第 4 行。
-	const bool bDownBodyBound = !StrugglingChar->GetRestraintItemIdForSlot(3).IsNone();
-	const int32 RowIndex = bDownBodyBound ? 2 : 3;
-	if (!Emotes.IsValidIndex(RowIndex))
-	{
-		return;
-	}
-
-	const FMyBondageLifeEmoteItem& Emote = Emotes[RowIndex];
-	if (UAnimMontage* Montage = Emote.Montage.LoadSynchronous())
-	{
-		StrugglingChar->PlayEmote(Montage, Emote.bIgnoreHeel, Emote.PlaySound.ToSoftObjectPath().ToString());
+		ActionPawn->SetRoomActionAnimation(false, true);
 	}
 }
 
@@ -5707,7 +5682,7 @@ void AMyBondageLifePlayerController::CleanupStruggle(bool bSuccess)
 	if (AMyBondageLifeCharacter* StrugglingChar = Cast<AMyBondageLifeCharacter>(GetPawn()))
 	{
 		StrugglingChar->bBlockMoveInput = false;
-		StrugglingChar->StopEmote();
+		StrugglingChar->SetRoomActionAnimation(false, false);
 	}
 
 	StruggleSequence.Reset();
@@ -7589,55 +7564,31 @@ bool AMyBondageLifePlayerController::CanRemoveRestraintFromSlot(const FString& T
 
 void AMyBondageLifePlayerController::ApplyKneelState()
 {
-	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
-		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
-	if (!Account)
+	if (!IsLocalPlayerController())
+	{
+		return;
+	}
+	const auto* Account = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	auto* ActionPawn = Cast<AMyBondageLifeCharacter>(GetPawn());
+	if (!Account || !ActionPawn)
 	{
 		return;
 	}
 
 	const bool bWanted = Account->IsKneelForced();
+	ActionPawn->SetRoomActionAnimation(true, bWanted);
 	if (bWanted)
 	{
-		// 每帧重申，避免其它系统把输入锁清掉。
-		SetIgnoreMoveInput(true);
-		if (AMyBondageLifeCharacter* LockedPawn = Cast<AMyBondageLifeCharacter>(GetPawn()))
+		ActionPawn->bBlockMoveInput = true;
+	}
+	if (bWanted != bKneelApplied)
+	{
+		bKneelApplied = bWanted;
+		SetIgnoreMoveInput(bWanted);
+		if (!bWanted)
 		{
-			LockedPawn->bBlockMoveInput = true;
+			ActionPawn->bBlockMoveInput = bTractionFollower || bStruggleActive || bInFurniture || bClimaxLocked;
 		}
-	}
-	if (bWanted == bKneelApplied)
-	{
-		return;
-	}
-	bKneelApplied = bWanted;
-
-	AMyBondageLifeCharacter* PawnCharacter = Cast<AMyBondageLifeCharacter>(GetPawn());
-	if (!PawnCharacter)
-	{
-		return;
-	}
-
-	if (bWanted)
-	{
-		SetIgnoreMoveInput(true);
-		PawnCharacter->bBlockMoveInput = true;
-
-		if (const FMyBondageLifeEmoteItem* Emote = FMyBondageLifeEmoteCatalog::Find(FName(TEXT("2"))))
-		{
-			if (UAnimMontage* Montage = Emote->Montage.LoadSynchronous())
-			{
-				PawnCharacter->PlayEmote(Montage, Emote->bIgnoreHeel, Emote->PlaySound.ToSoftObjectPath().ToString());
-				PawnCharacter->ServerPlayEmote(Emote->Montage.ToSoftObjectPath().ToString(),
-					Emote->bIgnoreHeel, Emote->PlaySound.ToSoftObjectPath().ToString());
-			}
-		}
-	}
-	else
-	{
-		ResetIgnoreMoveInput();
-		PawnCharacter->bBlockMoveInput = false;
-		PawnCharacter->StopEmote();
 	}
 }
 void AMyBondageLifePlayerController::ApplyFurnitureCameraPan(const FVector2D& Axis)

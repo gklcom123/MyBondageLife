@@ -18,6 +18,7 @@
 #include "Animation/AnimClassInterface.h"
 #include "BoneControllers/AnimNode_SpringBone.h"
 #include "Core/MyBondageLifeFurnitureBase.h"
+#include "Core/MyBondageLifeEmoteCatalog.h"
 #include "EngineUtils.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimInstance.h"
@@ -211,6 +212,7 @@ void AMyBondageLifeCharacter::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	DOREPLIFETIME(AMyBondageLifeCharacter, IdlePoseType);
 	DOREPLIFETIME(AMyBondageLifeCharacter, WalkPoseType);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bEmoteIgnoreHeel);
+	DOREPLIFETIME(AMyBondageLifeCharacter, RoomActionAnimationFlags);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bFurnitureIgnoreHeel);
 	DOREPLIFETIME_CONDITION(AMyBondageLifeCharacter, PlacementSnapshotLocation, COND_SimulatedOnly);
 	DOREPLIFETIME_CONDITION(AMyBondageLifeCharacter, PlacementSnapshotSerial, COND_SimulatedOnly);
@@ -364,6 +366,7 @@ void AMyBondageLifeCharacter::BeginPlay()
 
 	// Use the copied AnimBP from now on, then restore the replicated pose state.
 	ApplyAnimBlueprintOverride();
+	OnRep_RoomActionAnimation();
 	if (bSitting)
 	{
 		ApplySitting();
@@ -446,7 +449,8 @@ void AMyBondageLifeCharacter::Tick(float DeltaSeconds)
 	// 移动时停止表情动作。
 	if (CurrentEmote)
 	{
-		if (GetVelocity().SizeSquared2D() > 100.0f || GetPendingMovementInputVector().SizeSquared() > 0.01f)
+		if (CurrentEmote != RoomActionMontage
+			&& (GetVelocity().SizeSquared2D() > 100.0f || GetPendingMovementInputVector().SizeSquared() > 0.01f))
 		{
 			StopEmote();
 		}
@@ -2201,6 +2205,7 @@ void AMyBondageLifeCharacter::ApplySitting()
 	}
 
 	RefreshMeshPlacement();
+	ApplyPetCameraOffset();
 
 	if (bSitting && GetLocalRole() != ROLE_SimulatedProxy)
 	{
@@ -2230,7 +2235,7 @@ void AMyBondageLifeCharacter::ApplySitting()
 		if (USpringArmComponent* Boom = GetCameraBoom())
 		{
 			Boom->bDoCollisionTest = true;
-			Boom->TargetOffset = FVector(0.0f, 0.0f, bSitting ? SittingOffset : 0.0f);
+			Boom->TargetOffset = FVector(0.0f, 0.0f, bSitting && !bInPetMode ? SittingOffset : 0.0f);
 			if (bSitting)
 			{
 				Boom->TargetArmLength = 220.0f;
@@ -2422,9 +2427,78 @@ void AMyBondageLifeCharacter::MulticastPlayEmote_Implementation(const FString& M
 		PlayEmote(Montage, bIgnoreHeel, SoundPath);
 	}
 }
+void AMyBondageLifeCharacter::SetRoomActionAnimation(bool bKneel, bool bActive)
+{
+	const uint8 Mask = bKneel ? 1 : 2;
+	const uint8 Flags = bActive ? RoomActionAnimationFlags | Mask : RoomActionAnimationFlags & ~Mask;
+	if (Flags == RoomActionAnimationFlags)
+	{
+		return;
+	}
+	RoomActionAnimationFlags = Flags;
+	OnRep_RoomActionAnimation();
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
+	else
+	{
+		ServerSetRoomActionAnimation(bKneel, bActive);
+	}
+}
+
+void AMyBondageLifeCharacter::ServerSetRoomActionAnimation_Implementation(bool bKneel, bool bActive)
+{
+	SetRoomActionAnimation(bKneel, bActive);
+}
+
+void AMyBondageLifeCharacter::OnRep_RoomActionAnimation()
+{
+	UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!Anim)
+	{
+		return;
+	}
+
+	const bool bKneel = (RoomActionAnimationFlags & 1) != 0;
+	const bool bStruggle = (RoomActionAnimationFlags & 2) != 0;
+	const FName Row(bKneel ? TEXT("2") : IsPetModeActive() ? TEXT("5")
+		: !GetRestraintItemIdForSlot(3).IsNone() ? TEXT("3") : TEXT("4"));
+	const auto* Item = (bKneel || bStruggle) ? FMyBondageLifeEmoteCatalog::Find(Row) : nullptr;
+	UAnimMontage* Montage = Item ? Item->Montage.LoadSynchronous() : nullptr;
+	if (Montage == RoomActionMontage && (!Montage || Anim->Montage_IsPlaying(Montage)))
+	{
+		return;
+	}
+	if (RoomActionMontage && CurrentEmote == RoomActionMontage)
+	{
+		StopEmote();
+	}
+	RoomActionMontage = Montage;
+	if (Montage)
+	{
+		PlayEmote(Montage, Item->bIgnoreHeel, Item->PlaySound.ToSoftObjectPath().ToString());
+		if (bKneel && Montage->CompositeSections.Num() > 0)
+		{
+			const FName LastSection = Montage->CompositeSections.Last().SectionName;
+			Anim->Montage_SetNextSection(LastSection, LastSection, Montage);
+		}
+	}
+}
+
 void AMyBondageLifeCharacter::ServerAnnounceSystemMessage_Implementation(const FString& Text)
 {
-	MulticastSystemMessage(Text);
+	if (Text.IsEmpty() || Text.Len() > 256)
+	{
+		return;
+	}
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (auto* PC = Cast<AMyBondageLifePlayerController>(It->Get()))
+		{
+			PC->ClientReceiveRoomSystemMessage(Text);
+		}
+	}
 }
 
 void AMyBondageLifeCharacter::MulticastSystemMessage_Implementation(const FString& Text)
@@ -3625,11 +3699,15 @@ void AMyBondageLifeCharacter::ApplyPetCameraOffset()
 	}
 
 	FVector Location = DefaultCameraBoomLocation;
-	if (bInPetMode)
+	if (bInPetMode && !bSitting)
 	{
 		Location.Z -= 50.0f;
 	}
 	Boom->SetRelativeLocation(Location);
+	if (bSitting)
+	{
+		Boom->TargetOffset = FVector(0.0f, 0.0f, bInPetMode ? 0.0f : SittingOffset);
+	}
 }
 
 

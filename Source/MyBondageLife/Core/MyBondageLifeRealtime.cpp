@@ -232,6 +232,14 @@ void UMyBondageLifeAccountSubsystem::HandleRealtimeMessage(const FString& InMess
 		return;
 	}
 
+	if (Type == TEXT("contracts.changed"))
+	{
+		RefreshContractState();
+		RefreshFriendsFromServer();
+		RefreshRules();
+		return;
+	}
+
 	if (Type == TEXT("rules.changed"))
 	{
 		FString ChangedAccount;

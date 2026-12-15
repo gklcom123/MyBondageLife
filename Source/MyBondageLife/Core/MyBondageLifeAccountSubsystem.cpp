@@ -1118,6 +1118,7 @@ void UMyBondageLifeAccountSubsystem::RefreshContractState()
 				return;
 			}
 
+			const bool bPreviouslyHadMaster = Self->bHasMaster;
 			Self->bHasMaster = false;
 			Self->ContractAsSlave = FMyBondageLifeContractInfo();
 			Self->ContractsAsMaster.Reset();
@@ -1140,6 +1141,12 @@ void UMyBondageLifeAccountSubsystem::RefreshContractState()
 						Self->ContractsAsMaster.Add(ParseContractEntry(Item, true));
 					}
 				}
+			}
+
+			if (bPreviouslyHadMaster && !Self->bHasMaster)
+			{
+				Self->bHasMasterAccount = false;
+				Self->ClearOwnActiveRules();
 			}
 
 			// Any change invalidates the cached public profiles (they carry contract info).
@@ -1590,6 +1597,30 @@ void UMyBondageLifeAccountSubsystem::RefreshRestraints()
 		});
 }
 
+void UMyBondageLifeAccountSubsystem::AnnounceRestraintChange(const FString& Target, const FString& ItemId, bool bEquipped)
+{
+	const auto* Item = ItemId.IsEmpty() ? nullptr : FMyBondageLifeRestraintCatalog::Find(FName(*ItemId));
+	auto* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr;
+	auto* Pawn = PC ? Cast<AMyBondageLifeCharacter>(PC->GetPawn()) : nullptr;
+	if (!Item || !Pawn)
+	{
+		return;
+	}
+	const bool bSelf = Target.IsEmpty() || Target.Equals(AccountName, ESearchCase::IgnoreCase);
+	const FString Actor = CharacterName.IsEmpty() ? AccountName : CharacterName;
+	FString TargetName = Target;
+	FMyBondageLifeFriendEntry Entry;
+	if (!bSelf && GetFriendEntry(Target, Entry) && !Entry.CharacterName.IsEmpty())
+	{
+		TargetName = Entry.CharacterName;
+	}
+	const FString Label = bSelf ? FString(TEXT("自己")) : TargetName;
+	const FString Message = bEquipped
+		? FString::Printf(TEXT("%s成功对%s使用了[%s]"), *Actor, *Label, *Item->Name)
+		: FString::Printf(TEXT("%s解除了%s的[%s]"), *Actor, *Label, *Item->Name);
+	Pawn->ServerAnnounceSystemMessage(Message);
+}
+
 void UMyBondageLifeAccountSubsystem::EquipRestraint(int32 Slot, const FString& ItemId)
 {
 	if (Slot < 0 || Slot >= FMyBondageLifeRestraintCatalog::SlotCount || ItemId.IsEmpty())
@@ -1608,7 +1639,7 @@ void UMyBondageLifeAccountSubsystem::EquipRestraint(int32 Slot, const FString& I
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 
 	SendFriendApiRequest(TEXT("PUT"), Path, Body,
-		[WeakThis](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, ItemId](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
 			if (!Self)
@@ -1618,8 +1649,12 @@ void UMyBondageLifeAccountSubsystem::EquipRestraint(int32 Slot, const FString& I
 
 			UE_LOG(LogMyBondageLife, Log, TEXT("Restraint: equip %s (%d)."), bOk ? TEXT("ok") : TEXT("failed"), StatusCode);
 
+			if (bOk)
+			{
+				Self->AnnounceRestraintChange(FString(), ItemId, true);
+			}
 			// Re-sync so a rejected item does not stay on screen.
-			if (!bOk)
+			else
 			{
 				Self->RefreshRestraints();
 			}
@@ -1660,12 +1695,24 @@ void UMyBondageLifeAccountSubsystem::UnequipRestraint(int32 Slot)
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 
 	SendFriendApiRequest(TEXT("DELETE"), Path, nullptr,
-		[WeakThis](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, RemovedItemId](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
-			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
-			if (Self && !bOk)
+			if (auto* Self = WeakThis.Get())
 			{
-				Self->RefreshRestraints();
+				if (bOk)
+				{
+					FString ConfirmedItemId = RemovedItemId;
+					if (Json && Json->HasField(TEXT("removedItemId")))
+					{
+						ConfirmedItemId.Reset();
+						Json->TryGetStringField(TEXT("removedItemId"), ConfirmedItemId);
+					}
+					Self->AnnounceRestraintChange(FString(), ConfirmedItemId, false);
+				}
+				else
+				{
+					Self->RefreshRestraints();
+				}
 			}
 		});
 }
@@ -2520,6 +2567,7 @@ void UMyBondageLifeAccountSubsystem::RequestSafeword()
 				}
 			}
 
+			Self->ClearOwnActiveRules();
 			// 服务端已经清空拘束/家具并广播消息，这里刷新本地状态。
 			Self->RefreshRestraints();
 
@@ -2685,6 +2733,14 @@ void UMyBondageLifeAccountSubsystem::BroadcastEmote(const FString& EmoteId, cons
 			}
 		});
 }
+void UMyBondageLifeAccountSubsystem::ClearOwnActiveRules()
+{
+	++OwnRuleRefreshRevision;
+	EnabledRules.Reset();
+	RuleDetailJson.Reset();
+	OnRulesChanged.Broadcast();
+}
+
 void UMyBondageLifeAccountSubsystem::RefreshRules(const FString& InAccount)
 {
 	const bool bOwn = InAccount.IsEmpty() || InAccount.Equals(AccountName, ESearchCase::IgnoreCase);
@@ -2692,8 +2748,12 @@ void UMyBondageLifeAccountSubsystem::RefreshRules(const FString& InAccount)
 	const FString Path = FString::Printf(TEXT("/users/%s/rules"), *Target);
 
 	SendFriendApiRequest(TEXT("GET"), Path, nullptr,
-		[this](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[this, Revision = ++OwnRuleRefreshRevision](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
+			if (Revision != OwnRuleRefreshRevision)
+			{
+				return;
+			}
 			if (!bOk || !Json.IsValid())
 			{
 				UE_LOG(LogMyBondageLife, Warning, TEXT("Rules: fetch failed (%d)."), StatusCode);
@@ -2727,7 +2787,7 @@ void UMyBondageLifeAccountSubsystem::RefreshRules(const FString& InAccount)
 
 					bool bEnabled = false;
 					Item->TryGetBoolField(TEXT("enabled"), bEnabled);
-					if (bEnabled)
+					if (bEnabled && bServerHasMaster)
 					{
 						EnabledRules.Add(RuleId);
 					}

@@ -645,6 +645,8 @@ public:
 	/** 在聊天框里追加一条系统提示。 */
 	UFUNCTION(BlueprintCallable, Category = "Chat")
 	void ShowSystemChatMessage(const FString& Message);
+	UFUNCTION(Client, Reliable)
+	void ClientReceiveRoomSystemMessage(const FString& Message);
 
 	/** 处理 / 开头的聊天指令。 */
 	void ExecuteChatCommand(const FString& CommandLine);

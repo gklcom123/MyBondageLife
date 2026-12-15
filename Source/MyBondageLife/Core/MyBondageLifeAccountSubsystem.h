@@ -744,6 +744,9 @@ public:
 	/** Host-side notification that the advertised room was closed by the server. */
 	FMyBondageLifeRoomClosed OnRoomClosed;
 
+	void AnnounceRestraintChange(const FString& Target, const FString& ItemId, bool bEquipped);
+	void ClearOwnActiveRules();
+	uint64 OwnRuleRefreshRevision = 0;
 	TSet<FString> EnabledRules;              // own (effects)
 	TSet<FString> ViewedEnabledRules;        // viewed account (panel)
 	TMap<FString, FString> ViewedRuleDetailJson;

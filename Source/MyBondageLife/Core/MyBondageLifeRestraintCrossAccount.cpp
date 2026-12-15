@@ -161,12 +161,16 @@ void UMyBondageLifeAccountSubsystem::EquipRestraintFor(const FString& InAccountN
 	const FString Target = InAccountName;
 
 	SendFriendApiRequest(TEXT("PUT"), Path, Body,
-		[WeakThis, Target](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, Target, ItemId](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
 			if (!Self)
 			{
 				return;
+			}
+			if (bOk)
+			{
+				Self->AnnounceRestraintChange(Target, ItemId, true);
 			}
 			UE_LOG(LogMyBondageLife, Log, TEXT("Restraint: equip on %s %s (%d)."),
 				*Target, bOk ? TEXT("ok") : TEXT("failed"), StatusCode);
@@ -185,13 +189,24 @@ void UMyBondageLifeAccountSubsystem::UnequipRestraintFor(const FString& InAccoun
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 	const FString Target = InAccountName;
 
+	const FString RemovedItemId = ViewedAccount.Equals(Target, ESearchCase::IgnoreCase) ? GetViewedRestraint(Slot) : FString();
 	SendFriendApiRequest(TEXT("DELETE"), Path, MakeShared<FJsonObject>(),
-		[WeakThis, Target](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, Target, RemovedItemId](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
 			if (!Self)
 			{
 				return;
+			}
+			if (bOk)
+			{
+				FString ConfirmedItemId = RemovedItemId;
+				if (Json && Json->HasField(TEXT("removedItemId")))
+				{
+					ConfirmedItemId.Reset();
+					Json->TryGetStringField(TEXT("removedItemId"), ConfirmedItemId);
+				}
+				Self->AnnounceRestraintChange(Target, ConfirmedItemId, false);
 			}
 			UE_LOG(LogMyBondageLife, Log, TEXT("Restraint: unequip on %s %s (%d)."),
 				*Target, bOk ? TEXT("ok") : TEXT("failed"), StatusCode);
