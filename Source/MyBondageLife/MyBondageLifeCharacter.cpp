@@ -440,6 +440,7 @@ void AMyBondageLifeCharacter::Tick(float DeltaSeconds)
 		RefreshRestraintPose();
 	}
 
+	ReleaseUnsupportedIdleLedge(DeltaSeconds);
 	if (HasAuthority())
 	{
 		PublishPlacementSnapshot(DeltaSeconds);
@@ -529,6 +530,8 @@ void AMyBondageLifeCharacter::ApplyHeightScale()
 	{
 		SetActorScale3D(FVector(Scale));
 	}
+
+	ConfigureLedgeSupport();
 
 	// 坐着时改身高：重新按新缩放贴合坐点，否则坐姿会错位。
 	if (bSitting)
@@ -1153,6 +1156,53 @@ void AMyBondageLifeCharacter::PostInitializeComponents()
 	// Runs after the blueprint's component values are applied but before any scaling,
 	// so this is the only place where the reference is guaranteed to be correct.
 	CaptureBasePose();
+	ConfigureLedgeSupport();
+}
+
+void AMyBondageLifeCharacter::ConfigureLedgeSupport()
+{
+	if (const UCapsuleComponent* Capsule = GetCapsuleComponent())
+	{
+		UCharacterMovementComponent* Movement = GetCharacterMovement();
+		// A shallow contact with the outside of the capsule should not support it.
+		Movement->PerchRadiusThreshold = Capsule->GetScaledCapsuleRadius() * 0.75f;
+		Movement->bAlwaysCheckFloor = true;
+	}
+}
+
+void AMyBondageLifeCharacter::ReleaseUnsupportedIdleLedge(float DeltaSeconds)
+{
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	if (GetLocalRole() <= ROLE_SimulatedProxy || bSitting || !HangingCableFurnitureKey.IsEmpty()
+		|| !Movement->IsMovingOnGround() || !GetVelocity().IsNearlyZero(5.0)
+		|| !GetPendingMovementInputVector().IsNearlyZero() || !GetCapsuleComponent()->IsQueryCollisionEnabled())
+	{
+		IdleLedgeCheckCountdown = 0.0f;
+		return;
+	}
+
+	IdleLedgeCheckCountdown -= DeltaSeconds;
+	if (IdleLedgeCheckCountdown > 0.0f)
+	{
+		return;
+	}
+	IdleLedgeCheckCountdown = 0.15f;
+
+	FFindFloorResult Floor;
+	Movement->FindFloor(GetActorLocation(), Floor, false);
+	if (Floor.IsWalkableFloor() || Floor.HitResult.bStartPenetrating)
+	{
+		return;
+	}
+
+	FVector Outward = FVector::ZeroVector;
+	if (Floor.bBlockingHit && Floor.HitResult.ImpactNormal.Dot(-Movement->GetGravityDirection()) >= Movement->GetWalkableFloorZ())
+	{
+		Outward = Movement->ProjectToGravityFloor(GetActorLocation() - Floor.HitResult.ImpactPoint).GetSafeNormal();
+	}
+	Movement->SetMovementMode(MOVE_Falling);
+	// Start the slide away from the edge when the capsule still touches its top.
+	Movement->Velocity += Outward * 55.0f;
 }
 
 void AMyBondageLifeCharacter::ApplyRestraintMovementLimits()

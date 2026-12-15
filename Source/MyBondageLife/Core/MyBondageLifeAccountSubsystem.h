@@ -751,6 +751,8 @@ public:
 	TSet<FString> ViewedEnabledRules;        // viewed account (panel)
 	TMap<FString, FString> ViewedRuleDetailJson;
 	TMap<FString, FString> RuleDetailJson;
+	FString ViewedRulesAccount;
+	uint64 ViewedRuleRefreshRevision = 0;
 	bool bRulesCanEdit = false;
 	FString RulesMasterAccount;
 

@@ -234,6 +234,12 @@ void UMyBondageLifeAccountSubsystem::HandleRealtimeMessage(const FString& InMess
 
 	if (Type == TEXT("contracts.changed"))
 	{
+		FString ChangedAccount;
+		Json->TryGetStringField(TEXT("slaveAccount"), ChangedAccount);
+		if (!ViewedRulesAccount.IsEmpty() && ViewedRulesAccount.Equals(ChangedAccount, ESearchCase::IgnoreCase))
+		{
+			RefreshRulesFor(ChangedAccount, {});
+		}
 		RefreshContractState();
 		RefreshFriendsFromServer();
 		RefreshRules();
@@ -247,6 +253,10 @@ void UMyBondageLifeAccountSubsystem::HandleRealtimeMessage(const FString& InMess
 		if (ChangedAccount.IsEmpty() || ChangedAccount.Equals(AccountName, ESearchCase::IgnoreCase))
 		{
 			RefreshRules();
+		}
+		if (!ViewedRulesAccount.IsEmpty() && (ChangedAccount.IsEmpty() || ViewedRulesAccount.Equals(ChangedAccount, ESearchCase::IgnoreCase)))
+		{
+			RefreshRulesFor(ViewedRulesAccount, {});
 		}
 		return;
 	}

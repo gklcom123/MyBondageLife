@@ -409,6 +409,12 @@ public:
 	/** Rescales the mesh and capsule to match HeightScale. */
 	UFUNCTION(BlueprintCallable, Category="Identity")
 	void ApplyHeightScale();
+	void ConfigureLedgeSupport();
+	void ReleaseUnsupportedIdleLedge(float DeltaSeconds);
+	float IdleLedgeCheckCountdown = 0.0f;
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+	friend class FMyBondageLifeLedgeSupportTest;
+#endif
 
 	/** Captures the unscaled mesh/capsule reference exactly once (constructor). */
 	void CaptureBasePose();

@@ -3834,8 +3834,7 @@ void AMyBondageLifePlayerController::HandleRuleSwitchRequested(const FString& Ru
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
 	{
 		// 改的是「被查看者」的规则（RuleTargetAccount），不是自己。
-		RuleAccount->SetRule(RuleTargetAccount, RuleId, bWantEnabled, RuleAccount->GetRuleDetail(RuleId));
-		RuleAccount->RefreshRulesFor(RuleTargetAccount, TFunction<void(bool)>());
+		RuleAccount->SetRule(RuleTargetAccount, RuleId, bWantEnabled, FString());
 	}else
 	{
 		ShowSystemChatMessage(TEXT("\u65E0\u6743\u4FEE\u6539\u8BE5\u89C4\u5219"));
@@ -3904,7 +3903,6 @@ void AMyBondageLifePlayerController::HandleRuleDetailSaved(const FString& RuleId
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
 	{
 		RuleAccount->SetRuleDetail(RuleTargetAccount, RuleId, Detail);
-		RuleAccount->RefreshRulesFor(RuleTargetAccount, TFunction<void(bool)>());
 	}
 
 	CloseRuleDetailPanel();

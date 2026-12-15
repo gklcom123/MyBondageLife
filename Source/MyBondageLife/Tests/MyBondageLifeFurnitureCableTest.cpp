@@ -5,6 +5,8 @@
 #include "CableComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/BoxComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Core/MyBondageLifeSeatBase.h"
 #include "Core/MyBondageLifeFurnitureBase.h"
 #include "Engine/Engine.h"
@@ -214,6 +216,68 @@ bool FMyBondageLifeFurnitureCableTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Releasing one follower preserves the other cable"), Observer->TractionCables.Num(), 1);
 	TestTrue(TEXT("The remaining link belongs to the first follower"), Observer->TractionCables.Contains(Pawn));
 	Observer->ClearTractionChains();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMyBondageLifeLedgeSupportTest, "MyBondageLife.Movement.LedgeSupport",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FMyBondageLifeLedgeSupportTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+	World->InitializeActorsForPlay(FURL());
+	ON_SCOPE_EXIT
+	{
+		World->DestroyWorld(false);
+		GEngine->DestroyWorldContext(World);
+	};
+
+	AActor* Platform = World->SpawnActor<AActor>();
+	UBoxComponent* Surface = NewObject<UBoxComponent>(Platform);
+	Platform->SetRootComponent(Surface);
+	Platform->AddInstanceComponent(Surface);
+	Surface->SetBoxExtent(FVector(100.0, 100.0, 20.0));
+	Surface->SetCollisionProfileName(TEXT("BlockAll"));
+	Surface->RegisterComponent();
+
+	UClass* CharacterClass = LoadClass<AMyBondageLifeCharacter>(nullptr,
+		TEXT("/Game/ThirdPerson/Blueprints/BP_ThirdPersonCharacter.BP_ThirdPersonCharacter_C"));
+	if (!TestNotNull(TEXT("Character Blueprint"), CharacterClass))
+	{
+		return false;
+	}
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	auto* Pawn = World->SpawnActor<AMyBondageLifeCharacter>(CharacterClass, FVector(0, 0, 300), FRotator::ZeroRotator, Params);
+	if (!TestNotNull(TEXT("Character"), Pawn))
+	{
+		return false;
+	}
+
+	auto* Movement = Pawn->GetCharacterMovement();
+	const auto* Capsule = Pawn->GetCapsuleComponent();
+	const double StandingZ = Surface->GetScaledBoxExtent().Z + Capsule->GetScaledCapsuleHalfHeight() + 2.0;
+	const FVector Center(0, 0, StandingZ);
+	const FVector Edge(100.0 + Capsule->GetScaledCapsuleRadius() * 0.45, 0, StandingZ);
+	Movement->bRunPhysicsWithNoController = true;
+
+	FFindFloorResult Floor;
+	Pawn->SetActorLocation(Center, false, nullptr, ETeleportType::TeleportPhysics);
+	Movement->SetMovementMode(MOVE_Walking);
+	Movement->FindFloor(Center, Floor, false);
+	TestTrue(TEXT("The middle of the platform supports the character"), Floor.IsWalkableFloor());
+
+	Pawn->SetActorLocation(Edge, false, nullptr, ETeleportType::TeleportPhysics);
+	Movement->FindFloor(Edge, Floor, false);
+	TestFalse(TEXT("Contact limited to the outside of the capsule does not count as floor"), Floor.IsWalkableFloor());
+	Pawn->ReleaseUnsupportedIdleLedge(0.025f);
+	TestTrue(TEXT("Idle ledge detection enters falling mode"), Movement->IsFalling());
+	for (int32 Step = 0; Step < 20; ++Step)
+	{
+		Movement->TickComponent(0.025f, LEVELTICK_All, &Movement->PrimaryComponentTick);
+	}
+	TestTrue(TEXT("With no input, the character falls below the edge"), Pawn->GetActorLocation().Z < StandingZ - 5.0);
 	return true;
 }
 

@@ -482,6 +482,15 @@ void UMyBondageLifeAccountSubsystem::LogOut()
 	LastNotificationCharacterName.Reset();
 
 	ViewedAccount.Reset();
+	ViewedRulesAccount.Reset();
+	++ViewedRuleRefreshRevision;
+	++OwnRuleRefreshRevision;
+	EnabledRules.Reset();
+	RuleDetailJson.Reset();
+	ViewedEnabledRules.Reset();
+	ViewedRuleDetailJson.Reset();
+	bHasMasterAccount = false;
+	bRulesCanEdit = false;
 	EquippedRestraints.Reset();
 	RestraintLocks.Reset();
 	ViewedRestraints.Reset();
@@ -1145,7 +1154,10 @@ void UMyBondageLifeAccountSubsystem::RefreshContractState()
 
 			if (bPreviouslyHadMaster && !Self->bHasMaster)
 			{
-				Self->bHasMasterAccount = false;
+				if (Self->ViewedRulesAccount.IsEmpty() || Self->ViewedRulesAccount.Equals(Self->AccountName, ESearchCase::IgnoreCase))
+				{
+					Self->bHasMasterAccount = false;
+				}
 				Self->ClearOwnActiveRules();
 			}
 
@@ -2762,8 +2774,11 @@ void UMyBondageLifeAccountSubsystem::RefreshRules(const FString& InAccount)
 
 			bool bServerHasMaster = false;
 			Json->TryGetBoolField(TEXT("hasMaster"), bServerHasMaster);
-			bHasMasterAccount = bServerHasMaster;
-			Json->TryGetBoolField(TEXT("canEdit"), bRulesCanEdit);
+			if (ViewedRulesAccount.IsEmpty() || ViewedRulesAccount.Equals(AccountName, ESearchCase::IgnoreCase))
+			{
+				bHasMasterAccount = bServerHasMaster;
+				Json->TryGetBoolField(TEXT("canEdit"), bRulesCanEdit);
+			}
 
 			EnabledRules.Reset();
 			RuleDetailJson.Reset();
@@ -2833,25 +2848,25 @@ void UMyBondageLifeAccountSubsystem::SetRule(const FString& InAccount, const FSt
 		}
 	}
 
-	// 本地立即生效，等服务端回包后以事件刷新为准
-	if (bEnabled)
-	{
-		EnabledRules.Add(RuleId);
-	}
-	else
-	{
-		EnabledRules.Remove(RuleId);
-	}
-
 	const FString Path = FString::Printf(TEXT("/users/%s/rules/%s"), *Target, *RuleId);
 	SendFriendApiRequest(TEXT("PUT"), Path, Body,
-		[this, RuleId](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[this, RuleId, InAccount, bOwn](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			if (!bOk)
 			{
 				UE_LOG(LogMyBondageLife, Warning, TEXT("Rules: save '%s' failed (%d)."), *RuleId, StatusCode);
+				OnRulesChanged.Broadcast();
+				return;
 			}
-			OnRulesChanged.Broadcast();
+			const FString AccountToRefresh = bOwn ? AccountName : InAccount;
+			if (bOwn)
+			{
+				RefreshRules();
+			}
+			if (ViewedRulesAccount.Equals(AccountToRefresh, ESearchCase::IgnoreCase))
+			{
+				RefreshRulesFor(AccountToRefresh, {});
+			}
 		});
 }
 
@@ -2869,9 +2884,23 @@ void UMyBondageLifeAccountSubsystem::RefreshRulesFor(const FString& InAccount, T
 	const FString Target = bOwn ? FString(TEXT("me")) : InAccount;
 	const FString Path = FString::Printf(TEXT("/users/%s/rules"), *Target);
 
+	const FString ViewAccount = bOwn ? AccountName : InAccount;
+	if (!ViewedRulesAccount.Equals(ViewAccount, ESearchCase::IgnoreCase))
+	{
+		ViewedRulesAccount = ViewAccount;
+		ViewedEnabledRules.Reset();
+		ViewedRuleDetailJson.Reset();
+		bHasMasterAccount = false;
+		bRulesCanEdit = false;
+	}
+
 	SendFriendApiRequest(TEXT("GET"), Path, nullptr,
-		[this, Target, OnDone = MoveTemp(OnDone)](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[this, Target, Revision = ++ViewedRuleRefreshRevision, OnDone = MoveTemp(OnDone)](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
+			if (Revision != ViewedRuleRefreshRevision)
+			{
+				return;
+			}
 			if (!bOk || !Json.IsValid())
 			{
 				UE_LOG(LogMyBondageLife, Warning, TEXT("Rules: fetch failed (%d)."), StatusCode);
@@ -2893,12 +2922,6 @@ void UMyBondageLifeAccountSubsystem::RefreshRulesFor(const FString& InAccount, T
 
 			ViewedEnabledRules.Reset();
 			ViewedRuleDetailJson.Reset();
-			const bool bSelfTarget = Target.Equals(TEXT("me"));
-			if (bSelfTarget)
-			{
-				EnabledRules.Reset();
-				RuleDetailJson.Reset();
-			}
 
 			const TArray<TSharedPtr<FJsonValue>>* Rules = nullptr;
 			if (Json->TryGetArrayField(TEXT("rules"), Rules) && Rules)
@@ -2919,10 +2942,9 @@ void UMyBondageLifeAccountSubsystem::RefreshRulesFor(const FString& InAccount, T
 
 					bool bEnabled = false;
 					Item->TryGetBoolField(TEXT("enabled"), bEnabled);
-					if (bEnabled)
+					if (bEnabled && bServerHasMaster)
 					{
 						ViewedEnabledRules.Add(RuleId);
-						if (bSelfTarget) { EnabledRules.Add(RuleId); }
 					}
 
 					// 缓存 detail（细节面板回显用）
@@ -2933,7 +2955,6 @@ void UMyBondageLifeAccountSubsystem::RefreshRulesFor(const FString& InAccount, T
 						const TSharedRef<TJsonWriter<>> DetailWriter = TJsonWriterFactory<>::Create(&DetailString);
 						FJsonSerializer::Serialize(DetailObject->ToSharedRef(), DetailWriter);
 						ViewedRuleDetailJson.Add(RuleId, DetailString);
-						if (bSelfTarget) { RuleDetailJson.Add(RuleId, DetailString); }
 					}
 				}
 			}
