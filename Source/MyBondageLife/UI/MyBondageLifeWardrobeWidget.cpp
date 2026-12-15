@@ -1899,7 +1899,9 @@ void UMyBondageLifeWardrobeWidget::OpenLockUnlock(int32 SlotIndex)
 	LockUnlockSlot = SlotIndex;
 	Unlock->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::UnlockFromMenu);
 	Cancel->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::CloseLockUnlock);
-	if (!Menu->AddToPlayerScreen(280))
+	// Match the wardrobe's viewport layer so this Z-order takes precedence.
+	Menu->AddToViewport(280);
+	if (!Menu->IsInViewport())
 	{
 		CloseLockUnlock();
 		return;
