@@ -1475,7 +1475,9 @@ void UMainSceneWidget::BuildRoomMapList()
 		{
 			if (UImage* Image = Cast<UImage>(Button->GetContent()))
 			{
-				Image->SetBrushFromTexture(Icon);
+				FSlateBrush Brush = Image->GetBrush();
+				Brush.SetResourceObject(Icon);
+				Image->SetBrush(Brush);
 			}
 			else
 			{
@@ -1483,9 +1485,7 @@ void UMainSceneWidget::BuildRoomMapList()
 				for (FSlateBrush* Brush : {&Style.Normal, &Style.Hovered, &Style.Pressed, &Style.Disabled})
 				{
 					Brush->SetResourceObject(Icon);
-					Brush->DrawAs = ESlateBrushDrawType::Image;
 				}
-				Style.Disabled.TintColor = FSlateColor(FLinearColor(0.45f, 0.45f, 0.45f));
 				Button->SetStyle(Style);
 			}
 		}
