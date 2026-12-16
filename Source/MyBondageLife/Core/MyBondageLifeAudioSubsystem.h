@@ -48,6 +48,9 @@ private:
 	TObjectPtr<USoundClass> EffectsClass;
 
 	UPROPERTY()
+	TObjectPtr<USoundClass> OtherEffectsClass;
+
+	UPROPERTY()
 	TObjectPtr<USoundClass> UIClass;
 
 	UPROPERTY(Transient)

@@ -35,9 +35,11 @@ UMyBondageLifeAudioSubsystem::UMyBondageLifeAudioSubsystem()
 {
 	static ConstructorHelpers::FObjectFinder<USoundClass> Music(TEXT("/Game/Sound/SC_BGM.SC_BGM"));
 	static ConstructorHelpers::FObjectFinder<USoundClass> Effects(TEXT("/Game/Sound/SC_Effect.SC_Effect"));
+	static ConstructorHelpers::FObjectFinder<USoundClass> OtherEffects(TEXT("/Game/Sound/SC_Effect_Other.SC_Effect_Other"));
 	static ConstructorHelpers::FObjectFinder<USoundClass> Interface(TEXT("/Game/Sound/SC_UI.SC_UI"));
 	MusicClass = Music.Object;
 	EffectsClass = Effects.Object;
+	OtherEffectsClass = OtherEffects.Object;
 	UIClass = Interface.Object;
 }
 
@@ -70,9 +72,17 @@ void UMyBondageLifeAudioSubsystem::Initialize(FSubsystemCollectionBase& Collecti
 			FSoundClassAdjuster& Adjuster = EarOcclusionMix->SoundClassEffects.AddDefaulted_GetRef();
 			Adjuster.SoundClassObject = SoundClass;
 			Adjuster.VolumeAdjuster = EarOcclusionGain;
-			Adjuster.PitchAdjuster = EarOcclusionPitch;
+			Adjuster.PitchAdjuster = SoundClass == MusicClass ? EarOcclusionPitch : 1.0f;
 			Adjuster.LowPassFilterFrequency = EarOcclusionCutoffHz;
+			Adjuster.bApplyToChildren = SoundClass == EffectsClass;
 		}
+	}
+	if (OtherEffectsClass)
+	{
+		// Other effects already receive the parent class's gain and low-pass filter.
+		FSoundClassAdjuster& Adjuster = EarOcclusionMix->SoundClassEffects.AddDefaulted_GetRef();
+		Adjuster.SoundClassObject = OtherEffectsClass;
+		Adjuster.PitchAdjuster = EarOcclusionPitch;
 	}
 }
 
@@ -181,6 +191,7 @@ void UMyBondageLifeAudioSubsystem::ApplyVolume(EMyBondageLifeVolumeChannel Chann
 	USoundClass* Classes[] = { nullptr, MusicClass.Get(), EffectsClass.Get(), UIClass.Get() };
 	if (USoundClass* SoundClass = Classes[static_cast<int32>(Channel)])
 	{
-		AudioDevice->SetSoundMixClassOverride(VolumeMix, SoundClass, GetVolume(Channel), 1.0f, FadeSeconds, false);
+		AudioDevice->SetSoundMixClassOverride(VolumeMix, SoundClass, GetVolume(Channel), 1.0f, FadeSeconds,
+			Channel == EMyBondageLifeVolumeChannel::Effects);
 	}
 }
