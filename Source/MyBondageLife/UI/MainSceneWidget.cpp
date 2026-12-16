@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MainSceneWidget.h"
+#include "MyBondageLifePatreonWidget.h"
 
 #include "Components/MultiLineEditableTextBox.h"
 
@@ -201,6 +202,9 @@ void UMainSceneWidget::BuildLayout()
 	JoinLocalRoomButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandleJoinLocalRoomClicked);
 
 	// 游戏设置
+	UButton* PatreonButton = CreateMenuButton(CenterBox, TEXT("Patreon会员"), MenuButtonHeight, true);
+	PatreonButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandlePatreonClicked);
+
 	UButton* SettingsButton = CreateMenuButton(CenterBox, TEXT("\u6E38\u620F\u8BBE\u7F6E"), MenuButtonHeight, true);
 	SettingsButton->SetToolTipText(FText::FromString(TEXT("\u5C1A\u672A\u5B9E\u73B0")));
 	SettingsButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandleSettingsClicked);
@@ -642,6 +646,11 @@ void UMainSceneWidget::NativeConstruct()
 
 void UMainSceneWidget::NativeDestruct()
 {
+	if (PatreonPanel)
+	{
+		PatreonPanel->RemoveFromParent();
+		PatreonPanel = nullptr;
+	}
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(RoomRefreshTimerHandle);
@@ -1019,6 +1028,24 @@ void UMainSceneWidget::HandleCreateRoomClicked()
 void UMainSceneWidget::HandleJoinGameClicked()
 {
 	OpenRoomBrowser();
+}
+
+void UMainSceneWidget::HandlePatreonClicked()
+{
+	if (!PatreonPanel)
+	{
+		const auto PanelClass = LoadClass<UMyBondageLifePatreonWidget>(nullptr,
+			TEXT("/Game/UI/WBP_PatreonPanel.WBP_PatreonPanel_C"));
+		if (!PanelClass)
+		{
+			UE_LOG(LogMyBondageLife, Error, TEXT("Patreon: WBP_PatreonPanel is missing"));
+			return;
+		}
+		PatreonPanel = CreateWidget<UMyBondageLifePatreonWidget>(this, PanelClass);
+		if (!PatreonPanel) { return; }
+		PatreonPanel->AddToViewport(140);
+	}
+	PatreonPanel->Open();
 }
 
 void UMainSceneWidget::HandleSettingsClicked()

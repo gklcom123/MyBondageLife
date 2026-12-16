@@ -504,6 +504,9 @@ void UMyBondageLifeAccountSubsystem::LogOut()
 	OtherOutfitColors.Reset();
 	OtherOutfits.Reset();
 	Money = 0;
+	SupporterCoinBalance = 0;
+	ShopOffers.Reset();
+	bShopCatalogLoading = false;
 	OwnedRestraintIds.Reset();
 	OwnedOutfitIds.Reset();
 
@@ -3630,6 +3633,50 @@ bool UMyBondageLifeAccountSubsystem::OwnsOutfit(FName ItemId) const
 // ---------------------------------------------------------------------------
 // 商店（第二期：金币与购买）
 // ---------------------------------------------------------------------------
+void UMyBondageLifeAccountSubsystem::ApplyShopBalances(const TSharedPtr<FJsonObject>& Json)
+{
+	if (Json)
+	{
+		Json->TryGetNumberField(TEXT("money"), Money);
+		Json->TryGetNumberField(TEXT("supporterCoinBalance"), SupporterCoinBalance);
+	}
+}
+
+void UMyBondageLifeAccountSubsystem::RefreshShopCatalog()
+{
+	if (bShopCatalogLoading) { return; }
+	bShopCatalogLoading = true;
+	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	SendFriendApiRequest(TEXT("GET"), TEXT("/shop/items"), nullptr,
+		[WeakThis](bool bOk, int32, const TSharedPtr<FJsonObject>& Json)
+		{
+			auto* Self = WeakThis.Get();
+			if (!Self) { return; }
+			Self->bShopCatalogLoading = false;
+			const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
+			if (!bOk || !Json || !Json->TryGetArrayField(TEXT("items"), Items) || !Items) { return; }
+			Self->ShopOffers.Reset();
+			for (const auto& Entry : *Items)
+			{
+				const TSharedPtr<FJsonObject>* Item = nullptr;
+				if (!Entry || !Entry->TryGetObject(Item) || !Item) { continue; }
+				FString Type, Id, Currency;
+				int64 Price = 0;
+				if ((*Item)->TryGetStringField(TEXT("itemType"), Type) &&
+					(*Item)->TryGetStringField(TEXT("itemId"), Id) &&
+					(*Item)->TryGetNumberField(TEXT("price"), Price) && Price > 0)
+				{
+					if (!(*Item)->TryGetStringField(TEXT("currency"), Currency)) { Currency = TEXT("money"); }
+					if (Currency == TEXT("money") || Currency == TEXT("supporter_coin"))
+					{
+						Self->ShopOffers.Add(Type + TEXT("/") + Id, {Price, Currency});
+					}
+				}
+			}
+			Self->OnShopChanged.Broadcast();
+		});
+}
+
 void UMyBondageLifeAccountSubsystem::RefreshShopState()
 {
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
@@ -3642,11 +3689,7 @@ void UMyBondageLifeAccountSubsystem::RefreshShopState()
 				return;
 			}
 
-			double MoneyValue = 0.0;
-			if (Json->TryGetNumberField(TEXT("money"), MoneyValue))
-			{
-				Self->Money = static_cast<int64>(MoneyValue);
-			}
+			Self->ApplyShopBalances(Json);
 
 			Self->OwnedRestraintIds.Reset();
 			Self->OwnedOutfitIds.Reset();
@@ -3675,12 +3718,13 @@ void UMyBondageLifeAccountSubsystem::RefreshShopState()
 		});
 }
 
-void UMyBondageLifeAccountSubsystem::PurchaseShopItem(const FString& ItemType, const FString& ItemId, const FString& RequestId)
+void UMyBondageLifeAccountSubsystem::PurchaseShopItem(const FString& ItemType, const FString& ItemId, const FString& RequestId, const FString& Currency)
 {
 	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("itemType"), ItemType);
 	Body->SetStringField(TEXT("itemId"), ItemId);
 	Body->SetStringField(TEXT("requestId"), RequestId);
+	Body->SetStringField(TEXT("currency"), Currency);
 
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 	SendFriendApiRequest(TEXT("POST"), TEXT("/shop/purchase"), Body,
@@ -3692,7 +3736,7 @@ void UMyBondageLifeAccountSubsystem::PurchaseShopItem(const FString& ItemType, c
 				return;
 			}
 
-			if (!bOk)
+			if (!bOk || !Json)
 			{
 				FString Code;
 				if (Json.IsValid())
@@ -3702,23 +3746,14 @@ void UMyBondageLifeAccountSubsystem::PurchaseShopItem(const FString& ItemType, c
 					{
 						(*ErrorObject)->TryGetStringField(TEXT("code"), Code);
 					}
-					// 402 时顶层带当前余额。
-					double MoneyValue = 0.0;
-					if (Json->TryGetNumberField(TEXT("money"), MoneyValue))
-					{
-						Self->Money = static_cast<int64>(MoneyValue);
-					}
+					Self->ApplyShopBalances(Json);
 				}
 				UE_LOG(LogMyBondageLife, Warning, TEXT("Shop: purchase failed (%d) %s"), StatusCode, *Code);
 				Self->OnShopPurchaseFinished.Broadcast(false, ItemId, Code);
 				return;
 			}
 
-			double MoneyValue = 0.0;
-			if (Json.IsValid() && Json->TryGetNumberField(TEXT("money"), MoneyValue))
-			{
-				Self->Money = static_cast<int64>(MoneyValue);
-			}
+			Self->ApplyShopBalances(Json);
 
 			bool bAlready = false;
 			Json->TryGetBoolField(TEXT("alreadyOwned"), bAlready);

@@ -679,7 +679,13 @@ public:
 	void RequestOnlineCount(TFunction<void(int32)> OnResult);
 
 	/** 购买：成功/失败通过 OnShopPurchaseFinished 通知。 */
-	void PurchaseShopItem(const FString& ItemType, const FString& ItemId, const FString& RequestId);
+	void PurchaseShopItem(const FString& ItemType, const FString& ItemId, const FString& RequestId, const FString& Currency);
+	void RefreshShopCatalog();
+	int64 GetSupporterCoinBalance() const { return SupporterCoinBalance; }
+	const TPair<int64, FString>* FindShopOffer(const FString& Type, const FString& Id) const
+	{
+		return ShopOffers.Find(Type + TEXT("/") + Id);
+	}
 
 
 	UPROPERTY(BlueprintAssignable, Category = "Shop")
@@ -1044,6 +1050,13 @@ private:
 	void StopFriendPolling();
 
 	/** Authenticated JSON call; OnDone receives the parsed body on success. */
+	friend class UMyBondageLifePatreonWidget;
+
+	int64 SupporterCoinBalance = 0;
+	TMap<FString, TPair<int64, FString>> ShopOffers;
+	bool bShopCatalogLoading = false;
+	void ApplyShopBalances(const TSharedPtr<FJsonObject>& Json);
+
 	void SendFriendApiRequest(
 		const FString& Verb,
 		const FString& Path,

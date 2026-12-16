@@ -169,6 +169,12 @@ protected:
 	void HandleSettingsClicked();
 
 	UFUNCTION()
+	void HandlePatreonClicked();
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UMyBondageLifePatreonWidget> PatreonPanel;
+
+	UFUNCTION()
 	void HandleLogoutClicked();
 
 	UFUNCTION()

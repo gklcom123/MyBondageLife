@@ -6207,6 +6207,10 @@ void AMyBondageLifePlayerController::UpdateShopMoneyText()
 	{
 		MoneyText->SetText(FText::FromString(FString::Printf(TEXT("剩余金钱：%lld"), Account->GetMoney())));
 	}
+	if (UTextBlock* Coins = Cast<UTextBlock>(ShopPanelWidget->WidgetTree->FindWidget(TEXT("W_Piao"))))
+	{
+		Coins->SetText(FText::FromString(FString::Printf(TEXT("外观币：%lld"), Account->GetSupporterCoinBalance())));
+	}
 }
 
 void AMyBondageLifePlayerController::RefreshShopGrid()
@@ -6240,9 +6244,14 @@ void AMyBondageLifePlayerController::RefreshShopGrid()
 
 	const bool bOutfit = ShopTab == TEXT("outfit");
 	int32 Index = 0;
+	const FString ItemType = bOutfit ? TEXT("outfit") : TEXT("restraint");
 
 	auto AddItem = [&](const FString& ItemId, const FString& Name, float Price, UTexture2D* Icon, bool bOwned)
 	{
+		const auto* Offer = Account->FindShopOffer(ItemType, ItemId);
+		if (Price <= 0.0f && !Offer) { return; }
+		const bool bSupporterCoin = Offer && Offer->Value == TEXT("supporter_coin");
+		const int64 ListedPrice = Offer ? Offer->Key : FMath::RoundToInt64(Price);
 		UUserWidget* ItemWidget = CreateWidget<UUserWidget>(this, ItemWidgetClass);
 		if (!ItemWidget)
 		{
@@ -6257,7 +6266,7 @@ void AMyBondageLifePlayerController::RefreshShopGrid()
 		{
 			PriceText->SetText(FText::FromString(bOwned
 				? FString(TEXT("已拥有"))
-				: FString::Printf(TEXT("￥%.0f"), Price)));
+				: bSupporterCoin ? FString::Printf(TEXT("%lld 外观币"), ListedPrice) : FString::Printf(TEXT("￥%lld"), ListedPrice)));
 		}
 
 		// 图片表现完全交给 WBP_ShopItem 的 RefreshButtonImage(Img) 事件，
@@ -6333,16 +6342,18 @@ void AMyBondageLifePlayerController::RefreshShopGrid()
 	{
 		for (const FMyBondageLifeOutfitItem& Item : FMyBondageLifeOutfitCatalog::GetItems())
 		{
-			if (Item.Price <= 0.0f) { continue; }
-			AddItem(Item.ItemId.ToString(), Item.Name, Item.Price, Item.Icon.LoadSynchronous(), Account->OwnsOutfit(Item.ItemId));
+			const FString Id = Item.ItemId.ToString();
+			if (Item.Price <= 0.0f && !Account->FindShopOffer(ItemType, Id)) { continue; }
+			AddItem(Id, Item.Name, Item.Price, Item.Icon.LoadSynchronous(), Account->OwnedOutfitIds.Contains(Id));
 		}
 	}
 	else
 	{
 		for (const FMyBondageLifeRestraintItem& Item : FMyBondageLifeRestraintCatalog::GetItems())
 		{
-			if (Item.Price <= 0.0f) { continue; }
-			AddItem(Item.ItemId.ToString(), Item.Name, Item.Price, Item.Icon.LoadSynchronous(), Account->OwnsRestraint(Item.ItemId));
+			const FString Id = Item.ItemId.ToString();
+			if (Item.Price <= 0.0f && !Account->FindShopOffer(ItemType, Id)) { continue; }
+			AddItem(Id, Item.Name, Item.Price, Item.Icon.LoadSynchronous(), Account->OwnedRestraintIds.Contains(Id));
 		}
 	}
 
@@ -6378,6 +6389,7 @@ void AMyBondageLifePlayerController::OpenShop()
 		if (UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
 			? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
 		{
+			Account->RefreshShopCatalog();
 			Account->RefreshShopState();
 		}
 		return;
@@ -6423,6 +6435,7 @@ void AMyBondageLifePlayerController::OpenShop()
 	if (UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
 	{
+		Account->RefreshShopCatalog();
 		Account->RefreshShopState();
 	}
 }
@@ -6468,44 +6481,22 @@ void AMyBondageLifePlayerController::HandleShopPurchase(const FString& ItemType,
 		return;
 	}
 
-	// 客户端先判余额，不足直接提示，不发请求。
-	float Price = 0.0f;
-	FString ItemName;
-	if (ItemType == TEXT("outfit"))
+	const auto* Offer = Account->FindShopOffer(ItemType, ItemId);
+	if (!Offer)
 	{
-		if (const FMyBondageLifeOutfitItem* Item = FMyBondageLifeOutfitCatalog::Find(FName(*ItemId)))
-		{
-			Price = Item->Price;
-			ItemName = Item->Name;
-		}
-	}
-	else
-	{
-		if (const FMyBondageLifeRestraintItem* Item = FMyBondageLifeRestraintCatalog::Find(FName(*ItemId)))
-		{
-			Price = Item->Price;
-			ItemName = Item->Name;
-		}
-	}
-
-	if (Price > 0.0f && Account->GetMoney() < static_cast<int64>(Price))
-	{
-		ShowBoardcastText(TEXT("金币不足，购买失败"));
+		Account->RefreshShopCatalog();
+		ShowBoardcastText(TEXT("正在同步商品信息，请稍后重试。"));
 		return;
 	}
-
-	const FString RequestId = FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphens);
-	Account->PurchaseShopItem(ItemType, ItemId, RequestId);
-
-	// 临时置灰按钮，5 秒无反馈自动恢复。
-	if (ShopPanelWidget && ShopPanelWidget->WidgetTree)
+	const bool bSupporterCoin = Offer->Value == TEXT("supporter_coin");
+	const int64 Balance = bSupporterCoin ? Account->GetSupporterCoinBalance() : Account->GetMoney();
+	if (Balance < Offer->Key)
 	{
-		for (UMyBondageLifeShopItemProxy* Proxy : ShopItemProxies)
-		{
-			// 找到对应按钮较麻烦：这里统一把该 ItemId 的按钮按名字无法区分，
-			// 退化为整个商店面板的购买按钮在回调里刷新。
-		}
+		ShowBoardcastText(bSupporterCoin ? TEXT("外观币不足，购买失败") : TEXT("金币不足，购买失败"));
+		return;
 	}
+	const FString RequestId = FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphens);
+	Account->PurchaseShopItem(ItemType, ItemId, RequestId, Offer->Value);
 }
 
 void AMyBondageLifePlayerController::HandleShopPurchaseFromProxy(UMyBondageLifeShopItemProxy* Proxy)
@@ -6565,7 +6556,7 @@ void AMyBondageLifePlayerController::HandleShopPurchaseFinished(bool bSuccess, c
 	}
 	else if (ErrorCode == TEXT("INSUFFICIENT_FUNDS"))
 	{
-		ShowBoardcastText(TEXT("\u91D1\u5E01\u4E0D\u8DB3\uFF0C\u8D2D\u4E70\u5931\u8D25"));
+		ShowBoardcastText(TEXT("余额不足，购买失败"));
 	}
 	else
 	{
