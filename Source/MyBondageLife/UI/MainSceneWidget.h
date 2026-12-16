@@ -16,6 +16,7 @@ class UScrollBox;
 class UTextBlock;
 class UVerticalBox;
 class UMyBondageLifeRoomRowAction;
+class UMyBondageLifeMapAction;
 
 /** Which room list the browser is showing. */
 enum class ERoomBrowserMode : uint8
@@ -69,6 +70,7 @@ public:
 
 	bool OpenHostedRoomInfo(TFunction<void()> OnClosed);
 	bool CloseHostedRoomInfo();
+	void SelectRoomMap(const FString& MapName);
 	void RemoveHostedRoomInfo();
 
 protected:
@@ -127,7 +129,15 @@ protected:
 
 	void FillRoomInfoDefaults();
 	void FillRoomInfoFromRoom(const struct FMyBondageLifeServerRoom& Room);
-	UFUNCTION() void HandleRoomsUpdatedForInfo(const TArray<struct FMyBondageLifeServerRoom>& Rooms);
+	void BuildRoomMapList();
+	void SetRoomInfoMode(bool bEditing);
+	void RefreshRoomMapButtons();
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMyBondageLifeMapAction>> RoomMapActions;
+
+	FString SelectedRoomMap;
+	bool bRoomMapPickedByPlayer = false;
 	UFUNCTION() void HandleRoomDetailsForInfo(const struct FMyBondageLifeServerRoom& Room);
 	bool ReadRoomInfoSettings(FMyBondageLifeRoomSettings& OutSettings, FString& OutError);
 	void ShowRoomInfoError(const FString& Message);
@@ -262,4 +272,17 @@ public:
 
 	UPROPERTY()
 	int32 RoomIndex = INDEX_NONE;
+};
+
+UCLASS()
+class UMyBondageLifeMapAction : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION() void HandleClicked();
+
+	TWeakObjectPtr<UMainSceneWidget> Owner;
+	TWeakObjectPtr<UButton> Button;
+	FString MapName;
 };

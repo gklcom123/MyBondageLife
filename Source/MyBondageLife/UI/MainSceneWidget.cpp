@@ -23,6 +23,10 @@
 #include "MyBondageLifePlayerController.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/Image.h"
+#include "DataTableUtils.h"
+#include "Engine/DataTable.h"
+#include "Engine/Texture2D.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
@@ -1385,30 +1389,157 @@ void UMainSceneWidget::BindVisitModeCheckboxes()
 	}
 }
 
-void UMainSceneWidget::HandleRoomsUpdatedForInfo(const TArray<FMyBondageLifeServerRoom>& Rooms)
+void UMyBondageLifeMapAction::HandleClicked()
 {
-	FString MyAccount;
-	if (UMyBondageLifeAccountSubsystem* Account = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
+	if (UMainSceneWidget* Widget = Owner.Get())
 	{
-		MyAccount = Account->GetAccountName();
+		Widget->SelectRoomMap(MapName);
+	}
+}
+
+void UMainSceneWidget::SetRoomInfoMode(bool bEditing)
+{
+	bEditingHostedRoom = bEditing;
+	UWidgetTree* Tree = RoomInfoWidget->WidgetTree;
+	if (UWidget* Panel = FindWidgetDeep(Tree, TEXT("W_Panel_Map")))
+	{
+		Panel->SetVisibility(bEditing ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	}
+	if (UTextBlock* Label = Cast<UTextBlock>(FindWidgetDeep(Tree, TEXT("W_Confirm_Label"))))
+	{
+		Label->SetText(bEditing
+			? NSLOCTEXT("RoomInfo", "UpdateRoom", "更新房间")
+			: NSLOCTEXT("RoomInfo", "CreateRoom", "创建房间"));
+	}
+}
+
+void UMainSceneWidget::BuildRoomMapList()
+{
+	SelectedRoomMap = UMyBondageLifeSessionSubsystem::DefaultRoomMapName();
+	bRoomMapPickedByPlayer = false;
+	RoomMapActions.Reset();
+
+	UScrollBox* List = Cast<UScrollBox>(FindWidgetDeep(RoomInfoWidget->WidgetTree, TEXT("W_MapScrollBox")));
+	const UDataTable* Table = LoadObject<UDataTable>(nullptr, TEXT("/Game/DataTable/DT_MapList.DT_MapList"));
+	UClass* BlockClass = LoadClass<UUserWidget>(nullptr, TEXT("/Game/UI/WBP_MapBlock.WBP_MapBlock_C"));
+	if (!List || !Table || !Table->GetRowStruct() || !BlockClass)
+	{
+		UE_LOG(LogMyBondageLife, Warning, TEXT("RoomInfo: map list assets or widgets are missing"));
+		return;
 	}
 
-	for (const FMyBondageLifeServerRoom& Room : Rooms)
+	// The table uses ST_MapList, a Blueprint struct whose internal field names include GUIDs.
+	const FStrProperty* MapField = nullptr;
+	const FObjectPropertyBase* IconField = nullptr;
+	const FTextProperty* IntroField = nullptr;
+	for (TFieldIterator<FProperty> Field(Table->GetRowStruct()); Field; ++Field)
 	{
-		if (!MyAccount.IsEmpty() && Room.HostAccount.Equals(MyAccount, ESearchCase::IgnoreCase))
+		const FString Name = DataTableUtils::GetPropertyExportName(*Field);
+		if (Name == TEXT("MapName")) { MapField = CastField<FStrProperty>(*Field); }
+		if (Name == TEXT("Icon")) { IconField = CastField<FObjectPropertyBase>(*Field); }
+		if (Name == TEXT("IntroName")) { IntroField = CastField<FTextProperty>(*Field); }
+	}
+
+	List->ClearChildren();
+	if (!MapField || !IconField || !IntroField)
+	{
+		UE_LOG(LogMyBondageLife, Warning, TEXT("RoomInfo: DT_MapList must define MapName, Icon and IntroName"));
+		return;
+	}
+
+	TSet<FString> AddedMaps;
+	for (const FName RowName : Table->GetRowNames())
+	{
+		const uint8* Row = Table->FindRowUnchecked(RowName);
+		const FString MapName = MapField->GetPropertyValue_InContainer(Row);
+		if (AddedMaps.Contains(MapName) || UMyBondageLifeSessionSubsystem::FindRoomMapPackage(MapName).IsEmpty())
 		{
-			if (UMyBondageLifeRoomSubsystem* RoomsSub = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeRoomSubsystem>() : nullptr)
-			{
-				RoomsSub->FetchRoomDetails(Room.RoomId);
-			}
-			return;
+			continue;
 		}
+
+		UUserWidget* Block = CreateWidget<UUserWidget>(this, BlockClass);
+		if (!Block)
+		{
+			continue;
+		}
+		UButton* Button = Cast<UButton>(FindWidgetDeep(Block->WidgetTree, TEXT("W_BtnImg")));
+		if (!Button)
+		{
+			continue;
+		}
+		if (UTextBlock* Label = Cast<UTextBlock>(FindWidgetDeep(Block->WidgetTree, TEXT("W_Name"))))
+		{
+			Label->SetText(IntroField->GetPropertyValue_InContainer(Row));
+		}
+		if (UTexture2D* Icon = Cast<UTexture2D>(IconField->GetObjectPropertyValue_InContainer(Row)))
+		{
+			if (UImage* Image = Cast<UImage>(Button->GetContent()))
+			{
+				Image->SetBrushFromTexture(Icon);
+			}
+			else
+			{
+				FButtonStyle Style = Button->GetStyle();
+				for (FSlateBrush* Brush : {&Style.Normal, &Style.Hovered, &Style.Pressed, &Style.Disabled})
+				{
+					Brush->SetResourceObject(Icon);
+					Brush->DrawAs = ESlateBrushDrawType::Image;
+				}
+				Style.Disabled.TintColor = FSlateColor(FLinearColor(0.45f, 0.45f, 0.45f));
+				Button->SetStyle(Style);
+			}
+		}
+
+		UMyBondageLifeMapAction* Action = NewObject<UMyBondageLifeMapAction>(this);
+		Action->Owner = this;
+		Action->Button = Button;
+		Action->MapName = MapName;
+		Button->OnClicked.AddDynamic(Action, &UMyBondageLifeMapAction::HandleClicked);
+		RoomMapActions.Add(Action);
+		List->AddChild(Block);
+		AddedMaps.Add(MapName);
+	}
+	if (RoomMapActions.Num() && !AddedMaps.Contains(SelectedRoomMap))
+	{
+		SelectedRoomMap = RoomMapActions[0]->MapName;
+	}
+	RefreshRoomMapButtons();
+}
+
+void UMainSceneWidget::RefreshRoomMapButtons()
+{
+	for (const UMyBondageLifeMapAction* Action : RoomMapActions)
+	{
+		if (UButton* Button = Action->Button.Get())
+		{
+			Button->SetIsEnabled(Action->MapName != SelectedRoomMap);
+		}
+	}
+}
+
+void UMainSceneWidget::SelectRoomMap(const FString& MapName)
+{
+	if (!bEditingHostedRoom && RoomInfoWidget && RoomInfoWidget->IsVisible())
+	{
+		SelectedRoomMap = MapName;
+		bRoomMapPickedByPlayer = true;
+		RefreshRoomMapButtons();
 	}
 }
 
 void UMainSceneWidget::HandleRoomDetailsForInfo(const FMyBondageLifeServerRoom& Room)
 {
+	if (bEditingHostedRoom || !RoomInfoWidget || !RoomInfoWidget->IsVisible())
+	{
+		return;
+	}
 	FillRoomInfoFromRoom(Room);
+	if (!bRoomMapPickedByPlayer && RoomMapActions.ContainsByPredicate(
+		[&Room](const UMyBondageLifeMapAction* Action) { return Action->MapName == Room.MapName; }))
+	{
+		SelectedRoomMap = Room.MapName;
+		RefreshRoomMapButtons();
+	}
 }
 
 void UMainSceneWidget::FillRoomInfoFromRoom(const FMyBondageLifeServerRoom& Room)
@@ -1707,7 +1838,7 @@ bool UMainSceneWidget::OpenHostedRoomInfo(TFunction<void()> OnClosed)
 		return false;
 	}
 
-	bEditingHostedRoom = true;
+	SetRoomInfoMode(true);
 	OnHostedRoomInfoClosed = MoveTemp(OnClosed);
 	const FMyBondageLifeRoomSettings& Settings = Session->GetRoomSettings();
 	FMyBondageLifeServerRoom Room;
@@ -1768,21 +1899,19 @@ void UMainSceneWidget::RemoveHostedRoomInfo()
 
 void UMainSceneWidget::OpenRoomInfoPanel(bool bLocal)
 {
-	bEditingHostedRoom = false;
 	bPendingLocalRoom = bLocal;
 	if (!EnsureRoomInfoPanel(60))
 	{
 		return;
 	}
+	SetRoomInfoMode(false);
+	BuildRoomMapList();
 	FillRoomInfoDefaults();
 
 	if (UMyBondageLifeRoomSubsystem* RoomsSub = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeRoomSubsystem>() : nullptr)
 	{
-		RoomsSub->OnRoomsUpdated.AddUniqueDynamic(this, &UMainSceneWidget::HandleRoomsUpdatedForInfo);
-		RoomsSub->OnRoomDetails.AddUniqueDynamic(this, &UMainSceneWidget::HandleRoomDetailsForInfo);
 		RoomsSub->OnMyRoomSettings.AddUniqueDynamic(this, &UMainSceneWidget::HandleRoomDetailsForInfo);
 		RoomsSub->FetchMyRoomSettings();
-		RoomsSub->RefreshRooms();
 	}
 	UE_LOG(LogMyBondageLife, Log, TEXT("RoomInfo: opened for %s room"), bLocal ? TEXT("local") : TEXT("online"));
 }
@@ -1847,6 +1976,13 @@ void UMainSceneWidget::HandleRoomInfoConfirmClicked()
 					Self->ShowRoomInfoError(SaveError.ToString());
 				}
 			});
+		return;
+	}
+
+	Settings.MapName = SelectedRoomMap;
+	if (UMyBondageLifeSessionSubsystem::FindRoomMapPackage(Settings.MapName).IsEmpty())
+	{
+		ShowRoomInfoError(TEXT("所选地图不可用"));
 		return;
 	}
 

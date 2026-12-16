@@ -27,6 +27,7 @@ struct FMyBondageLifeRoomSettings
 	GENERATED_BODY()
 
 	UPROPERTY(BlueprintReadWrite) FString Name;
+	UPROPERTY(BlueprintReadWrite) FString MapName = TEXT("Lvl_ThirdPerson");
 	UPROPERTY(BlueprintReadWrite) FString Description;
 	UPROPERTY(BlueprintReadWrite) FString Password;
 	UPROPERTY(BlueprintReadWrite) FString Language = TEXT("zh");
@@ -50,7 +51,10 @@ public:
 	static constexpr int32 DefaultGamePort = 7777;
 	static constexpr int32 DefaultMaxPlayers = 8;
 
-	/** Opens the current map as a listen server and starts announcing the room. */
+	static const TCHAR* DefaultRoomMapName() { return TEXT("Lvl_ThirdPerson"); }
+	static FString FindRoomMapPackage(const FString& MapName);
+
+	/** Opens the configured map as a listen server and starts announcing the room. */
 	UFUNCTION(BlueprintCallable, Category = "LAN|Session")
 	bool HostRoom(const FString& InRoomName);
 

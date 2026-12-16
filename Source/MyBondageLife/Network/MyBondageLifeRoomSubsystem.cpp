@@ -912,6 +912,7 @@ void UMyBondageLifeRoomSubsystem::FetchMyRoomSettings()
 
 			FMyBondageLifeServerRoom Room;
 			(*RoomObj)->TryGetStringField(TEXT("name"), Room.RoomName);
+			(*RoomObj)->TryGetStringField(TEXT("mapName"), Room.MapName);
 			(*RoomObj)->TryGetStringField(TEXT("description"), Room.Description);
 			(*RoomObj)->TryGetStringField(TEXT("language"), Room.Language);
 			(*RoomObj)->TryGetStringField(TEXT("visitMode"), Room.VisitMode);

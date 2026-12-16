@@ -26,6 +26,7 @@
 #include "GameFramework/PlayerController.h"
 #include "IPAddress.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/PackageName.h"
 #include "MyBondageLife.h"
 #include "MyBondageLifeLanDiscoverySubsystem.h"
 #include "MyBondageLifeRoomSubsystem.h"
@@ -72,6 +73,17 @@ namespace
 	}
 }
 
+FString UMyBondageLifeSessionSubsystem::FindRoomMapPackage(const FString& MapName)
+{
+	if (MapName.IsEmpty() || MapName.Contains(TEXT("/")))
+	{
+		return FString();
+	}
+	const FString Package = TEXT("/Game/ThirdPerson/") + MapName;
+	return FPackageName::IsValidLongPackageName(Package) && FPackageName::DoesPackageExist(Package)
+		? Package : FString();
+}
+
 bool UMyBondageLifeSessionSubsystem::HostRoom(const FString& InRoomName)
 {
 	UGameInstance* GameInstance = GetGameInstance();
@@ -79,6 +91,12 @@ bool UMyBondageLifeSessionSubsystem::HostRoom(const FString& InRoomName)
 	if (!World)
 	{
 		UE_LOG(LogMyBondageLife, Error, TEXT("HostRoom: no world available."));
+		return false;
+	}
+
+	const FString LevelName = FindRoomMapPackage(RoomSettings.MapName);
+	if (LevelName.IsEmpty())
+	{
 		return false;
 	}
 
@@ -109,7 +127,6 @@ bool UMyBondageLifeSessionSubsystem::HostRoom(const FString& InRoomName)
 
 	AnnounceLanRoom();
 
-	const FString LevelName = UGameplayStatics::GetCurrentLevelName(World, true);
 	UE_LOG(LogMyBondageLife, Log, TEXT("HostRoom: hosting '%s' at %s:%d on level '%s'"),
 		*RoomName, *HostIp, GamePort, *LevelName);
 
@@ -160,7 +177,9 @@ void UMyBondageLifeSessionSubsystem::UpdateHostedRoomSettings(const FMyBondageLi
 	}
 	if (!bHostingEOS)
 	{
-		ApplyHostedRoomSettings(Settings);
+		FMyBondageLifeRoomSettings Saved = Settings;
+		Saved.MapName = RoomSettings.MapName;
+		ApplyHostedRoomSettings(Saved);
 		AnnounceLanRoom();
 		OnDone(FText::GetEmpty());
 		return;
@@ -172,7 +191,9 @@ void UMyBondageLifeSessionSubsystem::UpdateHostedRoomSettings(const FMyBondageLi
 		OnDone(FText::FromString(TEXT("房间服务不可用")));
 		return;
 	}
-	Rooms->UpdateHostedRoom(Settings, bChangePassword,
+	FMyBondageLifeRoomSettings Requested = Settings;
+	Requested.MapName = RoomSettings.MapName;
+	Rooms->UpdateHostedRoom(Requested, bChangePassword,
 		[WeakThis = TWeakObjectPtr<UMyBondageLifeSessionSubsystem>(this), OnDone = MoveTemp(OnDone)]
 		(const FText& Error, const FMyBondageLifeRoomSettings& Saved)
 		{
@@ -284,6 +305,12 @@ bool UMyBondageLifeSessionSubsystem::HostRoomWithEOS(const FString& InRoomName, 
 		return false;
 	}
 
+	const FString MapPackage = FindRoomMapPackage(RoomSettings.MapName);
+	if (MapPackage.IsEmpty())
+	{
+		return false;
+	}
+
 	RoomName = InRoomName.IsEmpty() ? FString(TEXT("Room")) : InRoomName;
 	RoomId.Reset();
 	HostIp = HostPuid;
@@ -307,14 +334,7 @@ bool UMyBondageLifeSessionSubsystem::HostRoomWithEOS(const FString& InRoomName, 
 	}
 
 	PendingHostPuid = HostPuid;
-	PendingMapName = UGameplayStatics::GetCurrentLevelName(World, true);
-
-	// Publishing waits until the listen server has finished travelling.
-	GameInstance->GetTimerManager().SetTimer(
-		PendingRoomTimer,
-		FTimerDelegate::CreateUObject(this, &UMyBondageLifeSessionSubsystem::CreatePendingRoom),
-		2.0f,
-		false);
+	PendingMapName = RoomSettings.MapName;
 
 	// 若还有未完成的加入/连接（PendingNetGame），直接 OpenLevel(?listen) 会让世界停留在 Client 模式，
 	// 导致 "No game mode set" / "Couldn't spawn player" 致命错误；先单独重载当前地图清掉连接，再延迟托管。
@@ -322,7 +342,7 @@ bool UMyBondageLifeSessionSubsystem::HostRoomWithEOS(const FString& InRoomName, 
 	{
 		UE_LOG(LogMyBondageLife, Warning, TEXT("HostRoomWithEOS: clearing pending client connection before hosting."));
 
-		const FString MapToReload = PendingMapName;
+		const FString MapToReload = FindRoomMapPackage(DefaultRoomMapName());
 		UGameplayStatics::OpenLevel(World, FName(*MapToReload), true);
 
 		TWeakObjectPtr<UMyBondageLifeSessionSubsystem> WeakThis(this);
@@ -342,7 +362,12 @@ bool UMyBondageLifeSessionSubsystem::HostRoomWithEOS(const FString& InRoomName, 
 	UE_LOG(LogMyBondageLife, Log, TEXT("HostRoomWithEOS: hosting '%s' as an EOS listen server (PUID %s)."),
 		*RoomName, *HostPuid);
 
-	UGameplayStatics::OpenLevel(World, FName(*PendingMapName), true, TEXT("listen"));
+	UGameplayStatics::OpenLevel(World, FName(*MapPackage), true, TEXT("listen"));
+	GameInstance->GetTimerManager().SetTimer(
+		PendingRoomTimer,
+		FTimerDelegate::CreateUObject(this, &UMyBondageLifeSessionSubsystem::CreatePendingRoom),
+		2.0f,
+		false);
 	return true;
 }
 
@@ -359,7 +384,16 @@ void UMyBondageLifeSessionSubsystem::CreatePendingRoom()
 		return;
 	}
 
-	Rooms->CreateRoom(RoomName, PendingHostPuid, PendingMapName, MaxPlayers, RoomSettings);
+	const UWorld* World = GameInstance->GetWorld();
+	if (World && World->GetNetMode() == NM_ListenServer &&
+		UGameplayStatics::GetCurrentLevelName(World) == PendingMapName)
+	{
+		Rooms->CreateRoom(RoomName, PendingHostPuid, PendingMapName, MaxPlayers, RoomSettings);
+	}
+	else
+	{
+		UE_LOG(LogMyBondageLife, Error, TEXT("CreatePendingRoom: listen server did not open %s"), *PendingMapName);
+	}
 }
 
 bool UMyBondageLifeSessionSubsystem::JoinServerRoom(const FMyBondageLifeServerRoom& Room)
@@ -472,8 +506,8 @@ void UMyBondageLifeSessionSubsystem::LeaveRoom()
 		return;
 	}
 
-	const FString LevelName = UGameplayStatics::GetCurrentLevelName(World, true);
-	UGameplayStatics::OpenLevel(World, FName(*LevelName), true, FString());
+	const FString LevelName = FindRoomMapPackage(DefaultRoomMapName());
+	UGameplayStatics::OpenLevel(World, FName(*LevelName), true);
 }
 
 FString UMyBondageLifeSessionSubsystem::GetHostEndpoint() const
