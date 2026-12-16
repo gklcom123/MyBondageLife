@@ -25,6 +25,8 @@ class UMyBondageLifeAudioSubsystem : public UGameInstanceSubsystem
 	GENERATED_BODY()
 
 public:
+	static constexpr float EarOcclusionPitch = 0.35f;
+
 	UMyBondageLifeAudioSubsystem();
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;

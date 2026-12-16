@@ -70,6 +70,7 @@ void UMyBondageLifeAudioSubsystem::Initialize(FSubsystemCollectionBase& Collecti
 			FSoundClassAdjuster& Adjuster = EarOcclusionMix->SoundClassEffects.AddDefaulted_GetRef();
 			Adjuster.SoundClassObject = SoundClass;
 			Adjuster.VolumeAdjuster = EarOcclusionGain;
+			Adjuster.PitchAdjuster = EarOcclusionPitch;
 			Adjuster.LowPassFilterFrequency = EarOcclusionCutoffHz;
 		}
 	}
