@@ -859,6 +859,7 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 	bRestraintArm = false;
 	bRestraintInGag = false;
 	bRestraintBlind = false;
+	bRestraintEarOccluded = false;
 	RestraintBlindLevel = 0;
 	bRestraintLeg = false;
 	bCantMove = false;
@@ -890,6 +891,7 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 
 		bRestraintArm |= Item->bRestraintArm;
 		bRestraintInGag |= Item->bInGag;
+		bRestraintEarOccluded |= Item->bInPlug;
 		for (const FString& PartName : Item->HideBodyParts)
 		{
 			HiddenParts.Add(FName(*PartName));

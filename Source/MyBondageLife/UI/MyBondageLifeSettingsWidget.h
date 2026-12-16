@@ -16,7 +16,7 @@ class UWidgetSwitcher;
  *  游戏设置面板（代码生成 UI）：画面 / 声音 / 语言 三个页签。
  *
  *  画面：画质等级、分辨率、窗口模式、垂直同步、抗锯齿质量（直接作用于 GameUserSettings）。
- *  声音：总音量 / 背景 / 音效 / UI 音量滑条（当前仅保存数值，等音效总线接好后再应用）。
+ *  声音：总音量 / 背景 / 音效 / UI 音量滑条（实时应用并保存到本机）。
  *  语言：中文简体 / 中文繁体 / 英语 / 日语 / 韩语（写入 Internationalization 并保存）。
  */
 
@@ -70,8 +70,6 @@ protected:
 	void SwitchTab(int32 TabIndex);
 
 	/** 配置读写（DefaultGame.ini [/Script/MyBondageLife.Settings]）。 */
-	static float LoadFloat(const TCHAR* Key, float DefaultValue);
-	static void SaveFloat(const TCHAR* Key, float Value);
 	static FString LoadString(const TCHAR* Key, const FString& DefaultValue);
 	static void SaveString(const TCHAR* Key, const FString& Value);
 

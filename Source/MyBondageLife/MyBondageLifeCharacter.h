@@ -480,6 +480,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Restraint")
 	bool GetBlindActive() const { return bRestraintBlind; }
 
+	/** Whether an active restraint is blocking this character's ears. */
+	bool HasEarOcclusion() const { return bRestraintEarOccluded; }
+
 	UFUNCTION(BlueprintPure, Category="Restraint")
 	int32 GetBlindLevel() const { return bRestraintBlind ? RestraintBlindLevel : 0; }
 
@@ -613,6 +616,7 @@ protected:
 
 	UPROPERTY(ReplicatedUsing = OnRep_Restraints, BlueprintReadOnly, Category="Restraint")
 	bool bRestraintBlind = false;
+	bool bRestraintEarOccluded = false;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Restraints, BlueprintReadOnly, Category="Restraint")
 	int32 RestraintBlindLevel = 0;

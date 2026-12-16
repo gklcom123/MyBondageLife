@@ -88,6 +88,7 @@
 #include "UI/MyBondageLifeWardrobeWidget.h"
 #include "UI/MyBondageLifeUIStyle.h"
 #include "UI/MyBondageLifeSettingsWidget.h"
+#include "Core/MyBondageLifeAudioSubsystem.h"
 #include "UI/MyBondageLifeWardrobeButtonWidget.h"
 #include "UI/MyBondageLifePlayerInfoEntryWidget.h"
 
@@ -1909,6 +1910,10 @@ void AMyBondageLifePlayerController::EndPlay(const EEndPlayReason::Type EndPlayR
 				Account->OnSystemChatMessage.RemoveDynamic(this, &AMyBondageLifePlayerController::HandleSystemChatMessage);
 				Account->SendPresenceOffline();
 			}
+			if (UMyBondageLifeAudioSubsystem* Audio = GameInstance->GetSubsystem<UMyBondageLifeAudioSubsystem>())
+			{
+				Audio->SetEarOccluded(false);
+			}
 		}
 	}
 
@@ -1942,6 +1947,14 @@ void AMyBondageLifePlayerController::BeginPlay()
 	if (!IsLocalPlayerController())
 	{
 		return;
+	}
+
+	if (const UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (UMyBondageLifeAudioSubsystem* Audio = GameInstance->GetSubsystem<UMyBondageLifeAudioSubsystem>())
+		{
+			Audio->BindToWorld(*GetWorld());
+		}
 	}
 
 	// Movement / look / jump mapping contexts must exist in every world (menu and
@@ -2141,6 +2154,17 @@ void AMyBondageLifePlayerController::PlayerTick(float DeltaTime)
 	}
 	Super::PlayerTick(DeltaTime);
 
+	if (IsLocalPlayerController())
+	{
+		if (const UGameInstance* GameInstance = GetGameInstance())
+		{
+			if (UMyBondageLifeAudioSubsystem* Audio = GameInstance->GetSubsystem<UMyBondageLifeAudioSubsystem>())
+			{
+				const AMyBondageLifeCharacter* AudioListenerPawn = Cast<AMyBondageLifeCharacter>(GetPawn());
+				Audio->SetEarOccluded(AudioListenerPawn && AudioListenerPawn->HasEarOcclusion());
+			}
+		}
+	}
 
 	// Project every character's head each frame: the plate position is derived from
 	// the projection only, so it cannot drift when the camera rotates.

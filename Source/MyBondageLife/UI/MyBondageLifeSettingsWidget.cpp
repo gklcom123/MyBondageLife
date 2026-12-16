@@ -3,6 +3,8 @@
 #include "UI/MyBondageLifeSettingsWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Core/MyBondageLifeAudioSubsystem.h"
+#include "Engine/GameInstance.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
@@ -262,7 +264,9 @@ void UMyBondageLifeSettingsWidget::BuildLayout()
 	}
 
 	// ---------------------------------------------------------------- 声音
-	auto AddSliderRow = [this](UVerticalBox* Parent, const TCHAR* LabelText, const TCHAR* Key, float DefaultValue)
+	UMyBondageLifeAudioSubsystem* Audio = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAudioSubsystem>() : nullptr;
+	auto AddSliderRow = [this, Audio](UVerticalBox* Parent, const TCHAR* LabelText, EMyBondageLifeVolumeChannel Channel)
 	{
 		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 		if (UVerticalBoxSlot* RowSlot = Parent->AddChildToVerticalBox(Row))
@@ -274,8 +278,9 @@ void UMyBondageLifeSettingsWidget::BuildLayout()
 		Label->SetMinDesiredWidth(260.0f);
 		Row->AddChildToHorizontalBox(Label);
 
+		const float Volume = Audio ? Audio->GetVolume(Channel) : 1.0f;
 		USlider* Slider = WidgetTree->ConstructWidget<USlider>(USlider::StaticClass());
-		Slider->SetValue(LoadFloat(Key, DefaultValue));
+		Slider->SetValue(Volume);
 		if (UHorizontalBoxSlot* SliderSlot = Row->AddChildToHorizontalBox(Slider))
 		{
 			SliderSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -284,25 +289,28 @@ void UMyBondageLifeSettingsWidget::BuildLayout()
 		}
 
 		UTextBlock* ValueLabel = MakeLabel(WidgetTree,
-			FString::Printf(TEXT("%d%%"), FMath::RoundToInt(LoadFloat(Key, DefaultValue) * 100.0f)),
+			FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Volume * 100.0f)),
 			28, FLinearColor(0.25f, 0.25f, 0.27f));
 		ValueLabel->SetMinDesiredWidth(110.0f);
 		Row->AddChildToHorizontalBox(ValueLabel);
 
 		UMyBondageLifeSettingsActionProxy* SliderProxy = NewObject<UMyBondageLifeSettingsActionProxy>(this);
-		SliderProxy->OnValueChanged = [ValueLabel, Key](float NewValue)
+		SliderProxy->OnValueChanged = [ValueLabel, WeakAudio = TWeakObjectPtr<UMyBondageLifeAudioSubsystem>(Audio), Channel](float NewValue)
 		{
 			ValueLabel->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(NewValue * 100.0f))));
-			SaveFloat(Key, NewValue);
+			if (UMyBondageLifeAudioSubsystem* AudioSubsystem = WeakAudio.Get())
+			{
+				AudioSubsystem->SetVolume(Channel, NewValue);
+			}
 		};
 		ActionProxies.Add(SliderProxy);
 		Slider->OnValueChanged.AddDynamic(SliderProxy, &UMyBondageLifeSettingsActionProxy::HandleSliderChanged);
 	};
 
-	AddSliderRow(SoundPage, TEXT("总音量"), TEXT("MasterVolume"), 1.0f);
-	AddSliderRow(SoundPage, TEXT("背景音量"), TEXT("MusicVolume"), 0.8f);
-	AddSliderRow(SoundPage, TEXT("音效音量"), TEXT("SFXVolume"), 1.0f);
-	AddSliderRow(SoundPage, TEXT("UI音量"), TEXT("UIVolume"), 1.0f);
+	AddSliderRow(SoundPage, TEXT("总音量"), EMyBondageLifeVolumeChannel::Master);
+	AddSliderRow(SoundPage, TEXT("背景音量"), EMyBondageLifeVolumeChannel::Music);
+	AddSliderRow(SoundPage, TEXT("音效音量"), EMyBondageLifeVolumeChannel::Effects);
+	AddSliderRow(SoundPage, TEXT("UI音量"), EMyBondageLifeVolumeChannel::UI);
 
 	// ---------------------------------------------------------------- 语言
 	{
@@ -485,25 +493,6 @@ const TCHAR* UMyBondageLifeSettingsWidget::LanguageCode(int32 Index)
 {
 	static const TCHAR* Codes[] = { TEXT("zh-Hans"), TEXT("zh-Hant"), TEXT("en"), TEXT("ja"), TEXT("ko") };
 	return Codes[FMath::Clamp(Index, 0, 4)];
-}
-
-float UMyBondageLifeSettingsWidget::LoadFloat(const TCHAR* Key, float DefaultValue)
-{
-	float Value = DefaultValue;
-	if (GConfig)
-	{
-		GConfig->GetFloat(SettingsSection, Key, Value, SettingsFile);
-	}
-	return Value;
-}
-
-void UMyBondageLifeSettingsWidget::SaveFloat(const TCHAR* Key, float Value)
-{
-	if (GConfig)
-	{
-		GConfig->SetFloat(SettingsSection, Key, Value, SettingsFile);
-		GConfig->Flush(false, SettingsFile);
-	}
 }
 
 FString UMyBondageLifeSettingsWidget::LoadString(const TCHAR* Key, const FString& DefaultValue)
