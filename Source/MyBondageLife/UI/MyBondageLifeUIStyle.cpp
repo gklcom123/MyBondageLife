@@ -11,7 +11,7 @@
 
 namespace MyBondageLifeUI
 {
-	void ApplyReadableTextInputStyle(UEditableTextBox* TextBox)
+	void ApplyReadableTextInputStyle(UEditableTextBox* TextBox, int32 FontSize)
 	{
 		if (!TextBox)
 		{
@@ -34,7 +34,15 @@ namespace MyBondageLifeUI
 		Style.FocusedForegroundColor = FSlateColor(FLinearColor(1.0f, 1.0f, 1.0f, 1.0f));
 		Style.ReadOnlyForegroundColor = FSlateColor(FLinearColor(0.74f, 0.77f, 0.84f, 1.0f));
 
+		if (FontSize > 0)
+		{
+			Style.TextStyle.SetFont(Font(FontSize));
+		}
+
 		TextBox->SetWidgetStyle(Style);
+		// UE 5.8 Slate keeps a pointer to the style passed to SetWidgetStyle.
+		// Rebind it to the persistent UEditableTextBox copy before Style goes out of scope.
+		TextBox->SetWidgetStyle(TextBox->GetWidgetStyle());
 	}
 
 	UFont* LoadUIFont()

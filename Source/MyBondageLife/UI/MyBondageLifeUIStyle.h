@@ -20,7 +20,7 @@ class UWidget;
  */
 namespace MyBondageLifeUI
 {
-	void ApplyReadableTextInputStyle(UEditableTextBox* TextBox);
+	void ApplyReadableTextInputStyle(UEditableTextBox* TextBox, int32 FontSize = 0);
 
 	/** 全局 UI 字体：AlimamaFangYuanTiVF-Thin-2_Font */
 	UFont* LoadUIFont();

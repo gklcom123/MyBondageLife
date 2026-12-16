@@ -32,10 +32,7 @@ void UMyBondageLifeRedeemCodeWidget::NativeConstruct()
 	W_BuyCode->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeRedeemCodeWidget::OpenAfdianShop);
 	W_Close->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeRedeemCodeWidget::Close);
 	MyBondageLifeUI::ApplyFonts(WidgetTree->RootWidget);
-	MyBondageLifeUI::ApplyReadableTextInputStyle(W_Code);
-	FEditableTextBoxStyle InputStyle = W_Code->GetWidgetStyle();
-	InputStyle.TextStyle.SetFont(MyBondageLifeUI::Font(21));
-	W_Code->SetWidgetStyle(InputStyle);
+	MyBondageLifeUI::ApplyReadableTextInputStyle(W_Code, 21);
 	if (auto* Account = GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>())
 	{
 		Account->OnShopChanged.AddUniqueDynamic(this, &UMyBondageLifeRedeemCodeWidget::UpdateBalance);
