@@ -82,6 +82,7 @@ static UWidget* FindWidgetDeep(UWidgetTree* Tree, const TCHAR* Name)
 
 namespace
 {
+	constexpr bool bPatreonEntryEnabled = false;
 	constexpr float MenuButtonWidth = 420.0f;
 	constexpr float MenuButtonHeight = 64.0f;
 	constexpr float RoomBrowserWidth = 900.0f;
@@ -202,8 +203,11 @@ void UMainSceneWidget::BuildLayout()
 	JoinLocalRoomButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandleJoinLocalRoomClicked);
 
 	// 游戏设置
-	UButton* PatreonButton = CreateMenuButton(CenterBox, TEXT("Patreon会员"), MenuButtonHeight, true);
-	PatreonButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandlePatreonClicked);
+	if (bPatreonEntryEnabled)
+	{
+		UButton* PatreonButton = CreateMenuButton(CenterBox, TEXT("Patreon会员"), MenuButtonHeight, true);
+		PatreonButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandlePatreonClicked);
+	}
 
 	UButton* SettingsButton = CreateMenuButton(CenterBox, TEXT("\u6E38\u620F\u8BBE\u7F6E"), MenuButtonHeight, true);
 	SettingsButton->SetToolTipText(FText::FromString(TEXT("\u5C1A\u672A\u5B9E\u73B0")));
@@ -1032,6 +1036,7 @@ void UMainSceneWidget::HandleJoinGameClicked()
 
 void UMainSceneWidget::HandlePatreonClicked()
 {
+	if (!bPatreonEntryEnabled) { return; }
 	if (!PatreonPanel)
 	{
 		const auto PanelClass = LoadClass<UMyBondageLifePatreonWidget>(nullptr,
