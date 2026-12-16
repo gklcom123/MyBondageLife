@@ -1730,6 +1730,9 @@ void AMyBondageLifeCharacter::ServerSetAccountName_Implementation(const FString&
 }
 void AMyBondageLifeCharacter::RefreshMeshPlacement()
 {
+	const bool bApplyHeelOffset = !bSitting && !bEmoteIgnoreHeel && !bInPetMode && !bFurnitureIgnoreHeel;
+	InHeel = bApplyHeelOffset && !FMath::IsNearlyZero(OutfitFeetOffset);
+
 	USkeletalMeshComponent* BodyMesh = GetMesh();
 	if (!BodyMesh || !bBasePoseCaptured)
 	{
@@ -1741,7 +1744,7 @@ void AMyBondageLifeCharacter::RefreshMeshPlacement()
 	{
 		Target.Z += SittingOffset / FMath::Max(GetActorScale3D().Z, 0.01);
 	}
-	else if (!bEmoteIgnoreHeel && !bInPetMode && !bFurnitureIgnoreHeel)
+	else if (bApplyHeelOffset)
 	{
 		Target.Z += OutfitFeetOffset;
 	}

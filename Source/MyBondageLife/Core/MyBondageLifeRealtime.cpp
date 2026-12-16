@@ -149,11 +149,20 @@ void UMyBondageLifeAccountSubsystem::HandleRealtimeMessage(const FString& InMess
 	if (Type == TEXT("chat.system"))
 	{
 		FString Text;
+		FString Scope;
 		Json->TryGetStringField(TEXT("text"), Text);
+		Json->TryGetStringField(TEXT("scope"), Scope);
 		if (!Text.IsEmpty())
 		{
-			UE_LOG(LogMyBondageLife, Log, TEXT("Realtime: chat.system '%s'."), *Text);
-			OnSystemChatMessage.Broadcast(Text);
+			if (Scope == TEXT("personal") && !OnSystemChatMessage.IsBound())
+			{
+				PendingPersonalSystemMessages.Add(MoveTemp(Text));
+			}
+			else
+			{
+				UE_LOG(LogMyBondageLife, Log, TEXT("Realtime: chat.system '%s'."), *Text);
+				OnSystemChatMessage.Broadcast(Text);
+			}
 		}
 		return;
 	}

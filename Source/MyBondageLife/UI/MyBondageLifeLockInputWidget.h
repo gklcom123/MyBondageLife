@@ -17,7 +17,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMyBondageLifeLockInputCancelled);
  *  Duration / password popup for the lock menu.
  *
  *  Designed in /Game/UI/WBP_LockInput (parent = this class).
- *  Optional widgets: W_Input_Title, W_Input_Hint, W_Input_Box, W_Input_Ok, W_Input_Cancel.
+ *  W_Input_Box takes passwords. W_Input_Box_h/m/s take timed lock durations.
  */
 UCLASS()
 class MYBONDAGELIFE_API UMyBondageLifeLockInputWidget : public UUserWidget
@@ -65,6 +65,15 @@ protected:
 
 	UFUNCTION()
 	void HandleCancel();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UEditableTextBox> HoursInput;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UEditableTextBox> MinutesInput;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UEditableTextBox> SecondsInput;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> OkButton;

@@ -477,6 +477,7 @@ void UMyBondageLifeAccountSubsystem::LogOut()
 	OwnRomances.Reset();
 	ViewedRomances.Reset();
 	PendingNotifications.Reset();
+	PendingPersonalSystemMessages.Reset();
 	NotifiedNotificationIds.Reset();
 	ResolvingNotificationIds.Reset();
 	LastNotificationCharacterName.Reset();

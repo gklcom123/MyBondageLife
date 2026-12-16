@@ -776,6 +776,8 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Difficulty")
 	FMyBondageLifeSystemChat OnSystemChatMessage;
 
+	TArray<FString> TakePendingPersonalSystemMessages() { return MoveTemp(PendingPersonalSystemMessages); }
+
 	UFUNCTION(BlueprintPure, Category = "Profile")
 	int32 GetSkinId() const { return SkinId; }
 
@@ -1117,6 +1119,7 @@ private:
 	/** Slot -> active lock (absent when the slot is unlocked). */
 	TMap<int32, FMyBondageLifeRestraintLock> RestraintLocks;
 
+	TArray<FString> PendingPersonalSystemMessages;
 	FString ViewedAccount;
 	uint64 ViewedRestraintsRequest = 0;
 	uint64 ViewedRestraintsAppliedRequest = 0;

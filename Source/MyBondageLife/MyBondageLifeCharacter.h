@@ -87,6 +87,10 @@ class AMyBondageLifeCharacter : public ACharacter
 	bool bRestraintPoseActive = false;
 
 public:
+	/** True when the character's current pose applies the outfit's heel offset. */
+	UPROPERTY(BlueprintReadOnly, Category = "Animation", meta = (DisplayName = "InHeel"))
+	bool InHeel = false;
+
 	/** 家具互动：临时忽略这些拘束槽位。 */
 	UFUNCTION(BlueprintCallable, Category = "Restraint")
 	void SetFurnitureIgnoredRestraintSlots(const TArray<uint8>& Slots) { SetIgnoredRestraintSlots(Slots); }

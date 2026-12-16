@@ -54,6 +54,7 @@
 #include "Core/MyBondageLifeRestraintCatalog.h"
 #include "Core/Garbler/MyBondageLifeGarbler.h"
 #include "EnhancedInputComponent.h"
+#include "GameFramework/InputSettings.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -482,12 +483,6 @@ void AMyBondageLifePlayerController::ShowChat()
 
 	ChatWidget->OnMessageSubmitted.AddDynamic(this, &AMyBondageLifePlayerController::HandleChatMessageSubmitted);
 
-	if (UMyBondageLifeAccountSubsystem* SystemChatAccount = GetGameInstance()
-		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
-	{
-		SystemChatAccount->OnSystemChatMessage.AddUniqueDynamic(this,
-			&AMyBondageLifePlayerController::HandleSystemChatMessage);
-	}
 	ChatWidget->OnInputEnded.AddDynamic(this, &AMyBondageLifePlayerController::HandleChatInputEnded);
 	if (!HostInMainHud(TEXT("W_ChatHost"), ChatWidget))
 		{
@@ -500,6 +495,16 @@ void AMyBondageLifePlayerController::ShowChat()
 		ChatWidget->AddSystemMessage(PendingMessage);
 	}
 	PendingSystemMessages.Reset();
+
+	if (UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
+	{
+		Account->OnSystemChatMessage.AddUniqueDynamic(this, &AMyBondageLifePlayerController::HandleSystemChatMessage);
+		for (const FString& Message : Account->TakePendingPersonalSystemMessages())
+		{
+			ChatWidget->AddSystemMessage(Message);
+		}
+	}
 }
 
 void AMyBondageLifePlayerController::HideChat()
@@ -509,6 +514,11 @@ void AMyBondageLifePlayerController::HideChat()
 		LeaveChatInputMode(true);
 	}
 
+	if (UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
+	{
+		Account->OnSystemChatMessage.RemoveDynamic(this, &AMyBondageLifePlayerController::HandleSystemChatMessage);
+	}
 	if (ChatWidget)
 	{
 		ChatWidget->RemoveFromParent();
@@ -1896,6 +1906,7 @@ void AMyBondageLifePlayerController::EndPlay(const EEndPlayReason::Type EndPlayR
 			if (UMyBondageLifeAccountSubsystem* Account = GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>())
 			{
 				Account->OnRestraintsChanged.RemoveDynamic(this, &AMyBondageLifePlayerController::HandleRestraintsChanged);
+				Account->OnSystemChatMessage.RemoveDynamic(this, &AMyBondageLifePlayerController::HandleSystemChatMessage);
 				Account->SendPresenceOffline();
 			}
 		}
@@ -2087,8 +2098,16 @@ void AMyBondageLifePlayerController::SetupInputComponent()
 	InputComponent->BindKey(EKeys::B, IE_Pressed, this, &AMyBondageLifePlayerController::HandleWardrobeKeyPressed);
 
 	// N：商店（与其它面板相同：绑定键 + 状态开关）
-	// TAB：显示/隐藏主界面任务覆层
-	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this,
+	// The viewport console handles its shortcut before player input.
+	TArray<FKey>& ConsoleKeys = GetMutableDefault<UInputSettings>()->ConsoleKeys;
+	if (ConsoleKeys.Remove(EKeys::Tilde) > 0)
+	{
+		ConsoleKeys.AddUnique(EKeys::F12);
+	}
+	// The grave/tilde key switches the two quest overlays.
+	InputComponent->BindKey(EKeys::Tilde, IE_Pressed, this,
+		&AMyBondageLifePlayerController::ToggleQuestOverlay);
+	InputComponent->BindKey(FInputChord(EKeys::Tilde, EModifierKey::Shift), IE_Pressed, this,
 		&AMyBondageLifePlayerController::ToggleQuestOverlay);
 
 	InputComponent->BindKey(EKeys::X, IE_Pressed, this,
