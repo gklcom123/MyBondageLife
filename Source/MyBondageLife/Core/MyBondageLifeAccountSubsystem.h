@@ -681,6 +681,8 @@ public:
 	/** 购买：成功/失败通过 OnShopPurchaseFinished 通知。 */
 	void PurchaseShopItem(const FString& ItemType, const FString& ItemId, const FString& RequestId, const FString& Currency);
 	void RefreshShopCatalog();
+	void RedeemWalletCode(const FString& Code,
+		TFunction<void(bool, int32, int64, const FString&, const FString&)> OnDone);
 	int64 GetSupporterCoinBalance() const { return SupporterCoinBalance; }
 	const TPair<int64, FString>* FindShopOffer(const FString& Type, const FString& Id) const
 	{

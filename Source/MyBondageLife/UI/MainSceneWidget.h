@@ -175,6 +175,12 @@ protected:
 	TObjectPtr<class UMyBondageLifePatreonWidget> PatreonPanel;
 
 	UFUNCTION()
+	void HandleRedeemCodeClicked();
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UMyBondageLifeRedeemCodeWidget> RedeemCodePanel;
+
+	UFUNCTION()
 	void HandleLogoutClicked();
 
 	UFUNCTION()

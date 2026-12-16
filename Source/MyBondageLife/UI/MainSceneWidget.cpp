@@ -2,6 +2,7 @@
 
 #include "MainSceneWidget.h"
 #include "MyBondageLifePatreonWidget.h"
+#include "MyBondageLifeRedeemCodeWidget.h"
 
 #include "Components/MultiLineEditableTextBox.h"
 
@@ -208,6 +209,9 @@ void UMainSceneWidget::BuildLayout()
 		UButton* PatreonButton = CreateMenuButton(CenterBox, TEXT("Patreon会员"), MenuButtonHeight, true);
 		PatreonButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandlePatreonClicked);
 	}
+
+	UButton* RedeemCodeButton = CreateMenuButton(CenterBox, TEXT("兑换码"), MenuButtonHeight, true);
+	RedeemCodeButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandleRedeemCodeClicked);
 
 	UButton* SettingsButton = CreateMenuButton(CenterBox, TEXT("\u6E38\u620F\u8BBE\u7F6E"), MenuButtonHeight, true);
 	SettingsButton->SetToolTipText(FText::FromString(TEXT("\u5C1A\u672A\u5B9E\u73B0")));
@@ -650,6 +654,11 @@ void UMainSceneWidget::NativeConstruct()
 
 void UMainSceneWidget::NativeDestruct()
 {
+	if (RedeemCodePanel)
+	{
+		RedeemCodePanel->RemoveFromParent();
+		RedeemCodePanel = nullptr;
+	}
 	if (PatreonPanel)
 	{
 		PatreonPanel->RemoveFromParent();
@@ -1051,6 +1060,24 @@ void UMainSceneWidget::HandlePatreonClicked()
 		PatreonPanel->AddToViewport(140);
 	}
 	PatreonPanel->Open();
+}
+
+void UMainSceneWidget::HandleRedeemCodeClicked()
+{
+	if (!RedeemCodePanel)
+	{
+		const auto PanelClass = LoadClass<UMyBondageLifeRedeemCodeWidget>(nullptr,
+			TEXT("/Game/UI/WBP_RedeemCodePanel.WBP_RedeemCodePanel_C"));
+		if (!PanelClass)
+		{
+			UE_LOG(LogMyBondageLife, Error, TEXT("Redeem code: WBP_RedeemCodePanel is missing"));
+			return;
+		}
+		RedeemCodePanel = CreateWidget<UMyBondageLifeRedeemCodeWidget>(this, PanelClass);
+		if (!RedeemCodePanel) { return; }
+		RedeemCodePanel->AddToViewport(140);
+	}
+	RedeemCodePanel->Open();
 }
 
 void UMainSceneWidget::HandleSettingsClicked()

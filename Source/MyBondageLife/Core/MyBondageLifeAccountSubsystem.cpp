@@ -3633,6 +3633,47 @@ bool UMyBondageLifeAccountSubsystem::OwnsOutfit(FName ItemId) const
 // ---------------------------------------------------------------------------
 // 商店（第二期：金币与购买）
 // ---------------------------------------------------------------------------
+void UMyBondageLifeAccountSubsystem::RedeemWalletCode(const FString& Code,
+	TFunction<void(bool, int32, int64, const FString&, const FString&)> OnDone)
+{
+	auto Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("code"), Code);
+	SendFriendApiRequest(TEXT("POST"), TEXT("/wallet/redeem-code"), Body,
+		[WeakThis = TWeakObjectPtr<UMyBondageLifeAccountSubsystem>(this), OnDone = MoveTemp(OnDone)]
+		(bool bOk, int32 Status, const TSharedPtr<FJsonObject>& Json)
+		{
+			auto* Account = WeakThis.Get();
+			if (!Account) { return; }
+
+			bool bRedeemed = false;
+			int64 Amount = 0;
+			FString Currency;
+			if (bOk && Json && Json->TryGetBoolField(TEXT("ok"), bRedeemed) && bRedeemed &&
+				Json->TryGetNumberField(TEXT("amount"), Amount) && Amount > 0 &&
+				Json->TryGetStringField(TEXT("currency"), Currency) &&
+				(Currency == TEXT("supporter_coin") || Currency == TEXT("money")))
+			{
+				Account->ApplyShopBalances(Json);
+				Account->OnShopChanged.Broadcast();
+				Account->RefreshShopState();
+				OnDone(true, Status, Amount, Currency, FString());
+				return;
+			}
+
+			FString ErrorCode;
+			const TSharedPtr<FJsonObject>* Error = nullptr;
+			if (Json && Json->TryGetObjectField(TEXT("error"), Error) && Error && *Error)
+			{
+				(*Error)->TryGetStringField(TEXT("code"), ErrorCode);
+			}
+			if (Status == 0 || ErrorCode == TEXT("CODE_ALREADY_USED"))
+			{
+				Account->RefreshShopState();
+			}
+			OnDone(false, Status, 0, FString(), ErrorCode);
+		});
+}
+
 void UMyBondageLifeAccountSubsystem::ApplyShopBalances(const TSharedPtr<FJsonObject>& Json)
 {
 	if (Json)
