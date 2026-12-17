@@ -4,6 +4,7 @@
 
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "EOSSharedTypes.h"
 #include "MyBondageLife.h"
 #include "SocketSubsystemEOS.h"
 #include "SocketSubsystemEOSUtils.h"
@@ -36,21 +37,6 @@ namespace
 		FName InstanceName;
 	};
 
-	void EOS_CALL OnCreateDeviceIdCallback(const EOS_Connect_CreateDeviceIdCallbackInfo* Data)
-	{
-		if (UMyBondageLifeEOSSubsystem* Self = static_cast<UMyBondageLifeEOSSubsystem*>(Data->ClientData))
-		{
-			Self->HandleCreateDeviceIdResult(static_cast<int32>(Data->ResultCode));
-		}
-	}
-
-	void EOS_CALL OnLoginCallback(const EOS_Connect_LoginCallbackInfo* Data)
-	{
-		if (UMyBondageLifeEOSSubsystem* Self = static_cast<UMyBondageLifeEOSSubsystem*>(Data->ClientData))
-		{
-			Self->HandleLoginResult(static_cast<int32>(Data->ResultCode));
-		}
-	}
 }
 
 void UMyBondageLifeEOSSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -71,11 +57,16 @@ void UMyBondageLifeEOSSubsystem::Initialize(FSubsystemCollectionBase& Collection
 		return;
 	}
 
+	DeviceAuthLifetime = MakeShared<uint8>(0);
 	StartDeviceAuth();
 }
 
 void UMyBondageLifeEOSSubsystem::Deinitialize()
 {
+	DeviceAuthLifetime.Reset();
+	bLoginInFlight = false;
+	bLoggedIn = false;
+
 	if (SocketSubsystem)
 	{
 		SocketSubsystem->Shutdown();
@@ -108,7 +99,13 @@ void UMyBondageLifeEOSSubsystem::StartDeviceAuth()
 	Options.DeviceModel = "PC";
 
 	bLoginInFlight = true;
-	EOS_Connect_CreateDeviceId(Connect, &Options, this, &OnCreateDeviceIdCallback);
+	using FCallback = TEOSCallback<EOS_Connect_OnCreateDeviceIdCallback, EOS_Connect_CreateDeviceIdCallbackInfo, uint8>;
+	FCallback* Callback = new FCallback(DeviceAuthLifetime.ToWeakPtr());
+	Callback->CallbackLambda = [this](const EOS_Connect_CreateDeviceIdCallbackInfo* Data)
+	{
+		HandleCreateDeviceIdResult(static_cast<int32>(Data->ResultCode));
+	};
+	EOS_Connect_CreateDeviceId(Connect, &Options, Callback, Callback->GetCallbackPtr());
 }
 
 void UMyBondageLifeEOSSubsystem::HandleCreateDeviceIdResult(int32 ResultCode)
@@ -155,7 +152,13 @@ void UMyBondageLifeEOSSubsystem::LoginWithDeviceId()
 	Options.Credentials = &Credentials;
 	Options.UserLoginInfo = &LoginInfo;
 
-	EOS_Connect_Login(Connect, &Options, this, &OnLoginCallback);
+	using FCallback = TEOSCallback<EOS_Connect_OnLoginCallback, EOS_Connect_LoginCallbackInfo, uint8>;
+	FCallback* Callback = new FCallback(DeviceAuthLifetime.ToWeakPtr());
+	Callback->CallbackLambda = [this](const EOS_Connect_LoginCallbackInfo* Data)
+	{
+		HandleLoginResult(static_cast<int32>(Data->ResultCode));
+	};
+	EOS_Connect_Login(Connect, &Options, Callback, Callback->GetCallbackPtr());
 }
 
 void UMyBondageLifeEOSSubsystem::HandleLoginResult(int32 ResultCode)

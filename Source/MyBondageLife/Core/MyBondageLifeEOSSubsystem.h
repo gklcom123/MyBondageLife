@@ -63,6 +63,8 @@ private:
 	void Fail(const FText& Message);
 
 	IEOSPlatformHandlePtr PlatformHandle;
+	// Invalidated before the SDK platform is released so late login callbacks are ignored.
+	TSharedPtr<uint8> DeviceAuthLifetime;
 	TSharedPtr<ISocketSubsystemEOSUtils, ESPMode::ThreadSafe> SocketUtils;
 	FSocketSubsystemEOS* SocketSubsystem = nullptr;
 
