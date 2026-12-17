@@ -3,6 +3,7 @@
 #include "MainSceneWidget.h"
 #include "MyBondageLifePatreonWidget.h"
 #include "MyBondageLifeRedeemCodeWidget.h"
+#include "MyBondageLifeGiftCardWidget.h"
 
 #include "Components/MultiLineEditableTextBox.h"
 
@@ -212,6 +213,9 @@ void UMainSceneWidget::BuildLayout()
 
 	UButton* RedeemCodeButton = CreateMenuButton(CenterBox, TEXT("兑换码"), MenuButtonHeight, true);
 	RedeemCodeButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandleRedeemCodeClicked);
+
+	UButton* GiftCardButton = CreateMenuButton(CenterBox, TEXT("礼品兑换"), MenuButtonHeight, true);
+	GiftCardButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandleGiftCardClicked);
 
 	UButton* SettingsButton = CreateMenuButton(CenterBox, TEXT("\u6E38\u620F\u8BBE\u7F6E"), MenuButtonHeight, true);
 	SettingsButton->SetToolTipText(FText::FromString(TEXT("\u5C1A\u672A\u5B9E\u73B0")));
@@ -654,6 +658,11 @@ void UMainSceneWidget::NativeConstruct()
 
 void UMainSceneWidget::NativeDestruct()
 {
+	if (GiftCardPanel)
+	{
+		GiftCardPanel->RemoveFromParent();
+		GiftCardPanel = nullptr;
+	}
 	if (RedeemCodePanel)
 	{
 		RedeemCodePanel->RemoveFromParent();
@@ -1078,6 +1087,24 @@ void UMainSceneWidget::HandleRedeemCodeClicked()
 		RedeemCodePanel->AddToViewport(140);
 	}
 	RedeemCodePanel->Open();
+}
+
+void UMainSceneWidget::HandleGiftCardClicked()
+{
+	if (!GiftCardPanel)
+	{
+		const auto PanelClass = LoadClass<UMyBondageLifeGiftCardWidget>(nullptr,
+			TEXT("/Game/UI/WBP_GiftCardPanel.WBP_GiftCardPanel_C"));
+		if (!PanelClass)
+		{
+			UE_LOG(LogMyBondageLife, Error, TEXT("Gift card: WBP_GiftCardPanel is missing"));
+			return;
+		}
+		GiftCardPanel = CreateWidget<UMyBondageLifeGiftCardWidget>(this, PanelClass);
+		if (!GiftCardPanel) { return; }
+		GiftCardPanel->AddToViewport(140);
+	}
+	GiftCardPanel->Open();
 }
 
 void UMainSceneWidget::HandleSettingsClicked()

@@ -8,6 +8,9 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Core/MyBondageLifeBodyProfile.h"
 #include "MyBondageLifeAccountSubsystem.generated.h"
+struct FMyBondageLifeGiftPreview;
+struct FMyBondageLifeGiftReceipt;
+
 enum class EMyBondageLifeBodyPresetAction : uint8 { Save, Apply, Clear };
 
 /** Kinds of pending notification shown in the message center. */
@@ -690,6 +693,11 @@ public:
 	void RefreshShopCatalog();
 	void RedeemWalletCode(const FString& Code,
 		TFunction<void(bool, int32, int64, const FString&, const FString&)> OnDone);
+
+	void PreviewGiftCard(const FString& Code,
+		TFunction<void(bool, int32, const FString&, const FMyBondageLifeGiftPreview&)> OnDone);
+	void RedeemGiftCard(const FString& Code, const FString& OptionId,
+		TFunction<void(bool, int32, const FString&, const FMyBondageLifeGiftReceipt&)> OnDone);
 	int64 GetSupporterCoinBalance() const { return SupporterCoinBalance; }
 	bool SupportsTicketPriceConfirmation() const { return bSupportsTicketPriceConfirmation; }
 	const TPair<int64, FString>* FindShopOffer(const FString& Type, const FString& Id) const

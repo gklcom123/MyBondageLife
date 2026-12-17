@@ -181,6 +181,12 @@ protected:
 	TObjectPtr<class UMyBondageLifeRedeemCodeWidget> RedeemCodePanel;
 
 	UFUNCTION()
+	void HandleGiftCardClicked();
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UMyBondageLifeGiftCardWidget> GiftCardPanel;
+
+	UFUNCTION()
 	void HandleLogoutClicked();
 
 	UFUNCTION()
