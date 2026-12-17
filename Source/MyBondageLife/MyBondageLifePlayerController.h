@@ -650,8 +650,9 @@ public:
 	/** 处理 / 开头的聊天指令。 */
 	void ExecuteChatCommand(const FString& CommandLine);
 
-	UFUNCTION()
 	void PlayUIShortcutClick();
+
+	UFUNCTION()
 	void HandleEmoteKeyPressed();
 
 	UFUNCTION()
