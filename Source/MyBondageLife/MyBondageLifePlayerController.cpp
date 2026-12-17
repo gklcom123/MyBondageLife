@@ -35,6 +35,9 @@
 #include "Components/TextBlock.h"
 #include "Components/Button.h"
 #include "Components/GridPanel.h"
+#include "Components/PanelSlot.h"
+#include "Components/RichTextBlock.h"
+#include "Engine/DataTable.h"
 #include "Camera/CameraComponent.h"
 
 
@@ -6544,8 +6547,41 @@ void AMyBondageLifePlayerController::HandleShopPurchaseFromProxy(UMyBondageLifeS
 	TicketConfirmDialog = Dialog;
 	TicketConfirmItem = Proxy;
 	const FString Name = Proxy->ItemName.IsEmpty() ? Proxy->ItemId : Proxy->ItemName;
-	Prompt->SetText(FText::FromString(FString::Printf(
-		TEXT("确认使用%d时尚票根来购买%s吗？请谨慎确认，购买后无法退还"), Proxy->TicketPrice, *Name)));
+	static constexpr TCHAR PromptFormat[] = TEXT("确认使用%d时尚票根来购买%s吗？请谨慎确认，购买后无法退还");
+	if (UPanelSlot* PromptSlot = Prompt->Slot)
+	{
+		auto* RichPrompt = Tree->ConstructWidget<URichTextBlock>();
+		auto* Styles = NewObject<UDataTable>(RichPrompt);
+		Styles->RowStruct = FRichTextStyleRow::StaticStruct();
+
+		FRichTextStyleRow DefaultRow;
+		DefaultRow.TextStyle.SetFont(Prompt->GetFont())
+			.SetColorAndOpacity(Prompt->GetColorAndOpacity())
+			.SetShadowOffset(Prompt->GetShadowOffset())
+			.SetShadowColorAndOpacity(Prompt->GetShadowColorAndOpacity());
+		FRichTextStyleRow ProductRow = DefaultRow;
+		ProductRow.TextStyle.SetColorAndOpacity(FSlateColor(FLinearColor(1.0f, 0.055f, 0.055f)));
+		Styles->AddRow(TEXT("Default"), DefaultRow);
+		Styles->AddRow(TEXT("Product"), ProductRow);
+
+		FString SafeName = Name.Replace(TEXT("&"), TEXT("&amp;")).Replace(TEXT("<"), TEXT("&lt;"))
+			.Replace(TEXT(">"), TEXT("&gt;")).Replace(TEXT("\""), TEXT("&quot;"));
+		const FString Product = FString::Printf(TEXT("<Product>%s</>"), *SafeName);
+		RichPrompt->SetTextStyleSet(Styles);
+		RichPrompt->SetJustification(ETextJustify::Center);
+		RichPrompt->SetAutoWrapText(true);
+		RichPrompt->SetWrapTextAt(Prompt->GetWrapTextAt());
+		RichPrompt->SetText(FText::FromString(FString::Printf(PromptFormat, Proxy->TicketPrice, *Product)));
+
+		// Replace only this dialog's prompt in its original slot before building Slate.
+		PromptSlot->Content = RichPrompt;
+		RichPrompt->Slot = PromptSlot;
+		Prompt->Slot = nullptr;
+	}
+	else
+	{
+		Prompt->SetText(FText::FromString(FString::Printf(PromptFormat, Proxy->TicketPrice, *Name)));
+	}
 	Confirm->OnClicked.AddUniqueDynamic(this, &AMyBondageLifePlayerController::ConfirmTicketPurchase);
 	Cancel->OnClicked.AddUniqueDynamic(this, &AMyBondageLifePlayerController::CloseTicketConfirmation);
 	ShopPanelWidget->SetIsEnabled(false);
