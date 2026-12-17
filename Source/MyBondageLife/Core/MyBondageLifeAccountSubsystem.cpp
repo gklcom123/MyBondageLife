@@ -506,6 +506,9 @@ void UMyBondageLifeAccountSubsystem::LogOut()
 	Money = 0;
 	SupporterCoinBalance = 0;
 	ShopOffers.Reset();
+	TargetOwnedOutfits.Reset();
+	PendingTargetOwnership.Reset();
+	OutfitPresetItemIds.Reset();
 	bShopCatalogLoading = false;
 	bSupportsTicketPriceConfirmation = false;
 	OwnedRestraintIds.Reset();
@@ -1673,6 +1676,7 @@ void UMyBondageLifeAccountSubsystem::EquipRestraint(int32 Slot, const FString& I
 			// Re-sync so a rejected item does not stay on screen.
 			else
 			{
+				Self->HandleWardrobeOwnershipRejected(false, FString(), StatusCode, Json);
 				Self->RefreshRestraints();
 			}
 		});
@@ -2255,6 +2259,13 @@ void UMyBondageLifeAccountSubsystem::EquipOutfitFor(const FString& Owner, int32 
 
 	const bool bOwn = Owner.IsEmpty() || Owner.Equals(AccountName, ESearchCase::IgnoreCase);
 	const FString Target = bOwn ? FString(TEXT("me")) : Owner;
+	if (!OwnsOutfitForAccount(Owner, FName(*ItemId)))
+	{
+		OnSystemChatMessage.Broadcast(bOwn ? TEXT("你尚未拥有这件衣物，无法穿戴。")
+			: TEXT("对方未拥有这件衣物，或其拥有列表尚未加载。"));
+		RefreshOutfitOwnershipForAccount(Owner);
+		return;
+	}
 
 	if (bOwn)
 	{
@@ -2271,10 +2282,10 @@ void UMyBondageLifeAccountSubsystem::EquipOutfitFor(const FString& Owner, int32 
 	Body->SetStringField(TEXT("itemId"), ItemId);
 
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
-	const FString Path = FString::Printf(TEXT("/users/%s/outfits/%d"), *Target, Slot);
+	const FString Path = FString::Printf(TEXT("/users/%s/outfits/%d"), *FGenericPlatformHttp::UrlEncode(Target), Slot);
 
 	SendFriendApiRequest(TEXT("PUT"), Path, Body,
-		[WeakThis, Slot](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, Slot, Owner, bOwn](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			if (UMyBondageLifeAccountSubsystem* Self = WeakThis.Get())
 			{
@@ -2291,13 +2302,13 @@ void UMyBondageLifeAccountSubsystem::EquipOutfitFor(const FString& Owner, int32 
 						Detail = FString::Printf(TEXT(" %s: %s"), *Code, *Message);
 					}
 				}
-				UE_LOG(LogMyBondageLife, Log, TEXT("Outfit: unequip result %d."), StatusCode);
-
 				UE_LOG(LogMyBondageLife, Log, TEXT("Outfit: equip slot %d %s (%d)%s."),
 					Slot, bOk ? TEXT("ok") : TEXT("failed"), StatusCode, *Detail);
 				if (!bOk)
 				{
-					Self->RefreshOutfits(FString());
+					Self->HandleWardrobeOwnershipRejected(true, Owner, StatusCode, Json);
+					if (bOwn) { Self->RefreshOutfits(FString()); }
+					else { Self->RefreshOutfitsForAccount(Owner); }
 				}
 			}
 		});
@@ -3608,6 +3619,7 @@ void UMyBondageLifeAccountSubsystem::RefreshShopOwnership()
 
 			UE_LOG(LogMyBondageLife, Log, TEXT("Shop: owned restraints=%d outfits=%d"),
 				Self->OwnedRestraintIds.Num(), Self->OwnedOutfitIds.Num());
+			Self->OnShopChanged.Broadcast();
 		});
 }
 
@@ -3623,12 +3635,100 @@ bool UMyBondageLifeAccountSubsystem::OwnsRestraint(FName ItemId) const
 
 bool UMyBondageLifeAccountSubsystem::OwnsOutfit(FName ItemId) const
 {
+	return OwnsOutfitForAccount(FString(), ItemId);
+}
+
+bool UMyBondageLifeAccountSubsystem::OwnsOutfitForAccount(const FString& Owner, FName ItemId) const
+{
 	const FMyBondageLifeOutfitItem* Item = FMyBondageLifeOutfitCatalog::Find(ItemId);
 	if (Item && Item->Price <= 0.0f && Item->Ticket <= 0 && !Item->bShowInOwn)
 	{
 		return true;
 	}
-	return OwnedOutfitIds.Contains(ItemId.ToString());
+	const bool bSelf = Owner.IsEmpty() || Owner.Equals(AccountName, ESearchCase::IgnoreCase);
+	const auto* Owned = bSelf ? &OwnedOutfitIds : TargetOwnedOutfits.Find(Owner.ToLower());
+	return Owned && Owned->Contains(ItemId.ToString());
+}
+
+bool UMyBondageLifeAccountSubsystem::HasOutfitOwnershipForAccount(const FString& Owner) const
+{
+	return Owner.IsEmpty() || Owner.Equals(AccountName, ESearchCase::IgnoreCase)
+		|| TargetOwnedOutfits.Contains(Owner.ToLower());
+}
+
+void UMyBondageLifeAccountSubsystem::RefreshOutfitOwnershipForAccount(const FString& Owner)
+{
+	if (Owner.IsEmpty() || Owner.Equals(AccountName, ESearchCase::IgnoreCase))
+	{
+		RefreshShopOwnership();
+		return;
+	}
+	const FString Key = Owner.ToLower();
+	if (PendingTargetOwnership.Contains(Key)) { return; }
+	const uint64 Sequence = ++TargetOwnershipSequence;
+	PendingTargetOwnership.Add(Key, Sequence);
+	SendFriendApiRequest(TEXT("GET"), FString::Printf(TEXT("/users/%s/shop/owned"), *FGenericPlatformHttp::UrlEncode(Owner)),
+		nullptr, [this, Key, Owner, Sequence](bool bOk, int32 Status, const TSharedPtr<FJsonObject>& Json)
+		{
+			const uint64* ActiveRequest = PendingTargetOwnership.Find(Key);
+			if (!ActiveRequest || *ActiveRequest != Sequence) { return; }
+			PendingTargetOwnership.Remove(Key);
+
+			FString ReturnedAccount;
+			const TArray<TSharedPtr<FJsonValue>>* OutfitIds = nullptr;
+			if (!bOk || !Json || !Json->TryGetStringField(TEXT("account"), ReturnedAccount) ||
+				!ReturnedAccount.Equals(Owner, ESearchCase::IgnoreCase) ||
+				!Json->TryGetArrayField(TEXT("outfits"), OutfitIds) || !OutfitIds)
+			{
+				if ((Status == 401 || Status == 403 || Status == 404) && TargetOwnedOutfits.Remove(Key) > 0)
+				{
+					OnTargetOutfitOwnershipChanged.Broadcast(Owner);
+				}
+				return;
+			}
+
+			TSet<FString> Owned;
+			for (const auto& Value : *OutfitIds)
+			{
+				FString Id;
+				if (!Value || !Value->TryGetString(Id) || Id.IsEmpty()) { return; }
+				Owned.Add(MoveTemp(Id));
+			}
+			const auto* Cached = TargetOwnedOutfits.Find(Key);
+			if (!Cached || Cached->Num() != Owned.Num() || !Owned.Includes(*Cached))
+			{
+				TargetOwnedOutfits.Add(Key, MoveTemp(Owned));
+				OnTargetOutfitOwnershipChanged.Broadcast(Owner);
+			}
+		});
+}
+
+void UMyBondageLifeAccountSubsystem::HandleWardrobeOwnershipRejected(bool bOutfit, const FString& Owner,
+	int32 Status, const TSharedPtr<FJsonObject>& Json)
+{
+	const TSharedPtr<FJsonObject>* Error = nullptr;
+	FString Code;
+	if (Status != 403 || !Json || !Json->TryGetObjectField(TEXT("error"), Error) || !Error || !*Error ||
+		!(*Error)->TryGetStringField(TEXT("code"), Code) || Code != TEXT("ITEM_NOT_OWNED"))
+	{
+		return;
+	}
+
+	const bool bOther = bOutfit && !Owner.IsEmpty() && !Owner.Equals(AccountName, ESearchCase::IgnoreCase);
+	if (bOther)
+	{
+		const FString Key = Owner.ToLower();
+		TargetOwnedOutfits.Remove(Key);
+		PendingTargetOwnership.Remove(Key);
+		OnTargetOutfitOwnershipChanged.Broadcast(Owner);
+		RefreshOutfitOwnershipForAccount(Owner);
+	}
+	else
+	{
+		RefreshShopOwnership();
+	}
+	OnSystemChatMessage.Broadcast(bOther ? TEXT("对方尚未拥有这件衣物，穿戴失败。")
+		: bOutfit ? TEXT("你尚未拥有这件衣物，穿戴失败。") : TEXT("你尚未拥有这件拘束，穿戴失败。"));
 }
 
 // ---------------------------------------------------------------------------

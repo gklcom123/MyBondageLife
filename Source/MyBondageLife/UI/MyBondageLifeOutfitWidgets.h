@@ -136,6 +136,8 @@ public:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	UFUNCTION(BlueprintCallable, Category = "Outfit")
 	void OpenForSlot(int32 InSlot, const TMap<int32, FString>& Equipped);
+	void OpenForAccountSlot(int32 InSlot, const TMap<int32, FString>& Equipped, const FString& InViewAccount);
+	const FString& GetViewAccount() const { return ViewAccount; }
 
 	UFUNCTION(BlueprintCallable, Category = "Outfit")
 	void ClosePicker();
@@ -155,9 +157,13 @@ public:
 	FMyBondageLifeOutfitSlotClicked OnRemoveChosen;
 
 protected:
+	virtual void NativeDestruct() override;
 
 	void BuildLayout();
 	void RefreshContents();
+	void RefreshTargetOwnership();
+	void HandleTargetOwnershipChanged(const FString& Owner);
+	UFUNCTION() void HandleOwnOwnershipChanged();
 
 	UFUNCTION()
 	void HandleRemoveClicked();
@@ -168,6 +174,9 @@ protected:
 	int32 PickerSlot = INDEX_NONE;
 	FString EquippedItemId;
 	FString ChosenItemId;
+	FString ViewAccount;
+	FTimerHandle OwnershipPollTimer;
+	FText ResolvedPickerTitle;
 
 	UPROPERTY(Transient) TObjectPtr<class UBorder> PickerPanel;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> PickerTitle;

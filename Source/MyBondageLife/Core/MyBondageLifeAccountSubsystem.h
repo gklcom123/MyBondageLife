@@ -643,6 +643,12 @@ public:
 	/** 拉取已购买的道具（免费道具由客户端按 Price=0 判定）。 */
 	void RefreshShopOwnership();
 
+	bool OwnsOutfitForAccount(const FString& Owner, FName ItemId) const;
+	void RefreshOutfitOwnershipForAccount(const FString& Owner);
+	bool HasOutfitOwnershipForAccount(const FString& Owner) const;
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTargetOutfitOwnershipChanged, const FString&);
+	FOnTargetOutfitOwnershipChanged OnTargetOutfitOwnershipChanged;
+
 	bool OwnsRestraint(FName ItemId) const;
 
 	/** 金币余额（来自 GET /shop/state）。 */
@@ -1061,6 +1067,12 @@ private:
 	bool bShopCatalogLoading = false;
 	bool bSupportsTicketPriceConfirmation = false;
 	void ApplyShopBalances(const TSharedPtr<FJsonObject>& Json);
+	void HandleWardrobeOwnershipRejected(bool bOutfit, const FString& Owner, int32 Status,
+		const TSharedPtr<FJsonObject>& Json);
+	TMap<FString, TSet<FString>> TargetOwnedOutfits;
+	TMap<FString, uint64> PendingTargetOwnership;
+	uint64 TargetOwnershipSequence = 0;
+	TMap<int32, TArray<FName>> OutfitPresetItemIds;
 
 	void SendFriendApiRequest(
 		const FString& Verb,

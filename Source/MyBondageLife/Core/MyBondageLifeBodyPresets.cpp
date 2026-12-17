@@ -47,6 +47,11 @@ namespace
 			&& Out.IsValid();
 	}
 
+	FText InvalidOutfitPreset()
+	{
+		return FText::FromString(TEXT("这套衣物预设包含未拥有或已失效的衣物。请移除该衣物后重新保存预设。"));
+	}
+
 	FText GetPresetError(bool bOutfit, int32 Status, const TSharedPtr<FJsonObject>& Json)
 	{
 		const TSharedPtr<FJsonObject>* Error = nullptr;
@@ -73,7 +78,7 @@ namespace
 		}
 		if (Code == TEXT("OUTFIT_PRESET_INVALID"))
 		{
-			return FText::FromString(TEXT("这套衣物预设已失效，请重新保存。"));
+			return InvalidOutfitPreset();
 		}
 		if (Status == 401)
 		{
@@ -171,7 +176,7 @@ void UMyBondageLifeAccountSubsystem::SendNextBodyRequest()
 void UMyBondageLifeAccountSubsystem::ListPresets(bool bOutfit,
 	TFunction<void(const TArray<FString>&, const FText&)> OnDone)
 {
-	auto OnResponse = [bOutfit, OnDone = MoveTemp(OnDone)](bool bOk, int32 Status, const TSharedPtr<FJsonObject>& Json)
+	auto OnResponse = [this, bOutfit, OnDone = MoveTemp(OnDone)](bool bOk, int32 Status, const TSharedPtr<FJsonObject>& Json)
 		{
 			const TArray<TSharedPtr<FJsonValue>>* Slots = nullptr;
 			if (!bOk || !Json || !Json->TryGetArrayField(TEXT("slots"), Slots) || Slots->Num() != BodyPresetSlotCount)
@@ -183,6 +188,7 @@ void UMyBondageLifeAccountSubsystem::ListPresets(bool bOutfit,
 			TArray<FString> Names;
 			Names.SetNum(BodyPresetSlotCount);
 			TSet<int32> SeenSlots;
+			TMap<int32, TArray<FName>> ItemIdsBySlot;
 			for (const TSharedPtr<FJsonValue>& Entry : *Slots)
 			{
 				const TSharedPtr<FJsonObject>* Row = nullptr;
@@ -199,7 +205,26 @@ void UMyBondageLifeAccountSubsystem::ListPresets(bool bOutfit,
 					return;
 				}
 				SeenSlots.Add(Slot);
+
+				// The current service may omit itemIds and validate on apply.
+				const TArray<TSharedPtr<FJsonValue>>* ItemIds = nullptr;
+				if (bOutfit && !Names[Slot].IsEmpty() && (*Row)->TryGetArrayField(TEXT("itemIds"), ItemIds) && ItemIds)
+				{
+					TArray<FName> ParsedIds;
+					for (const auto& Value : *ItemIds)
+					{
+						FString ItemId;
+						if (!Value || !Value->TryGetString(ItemId) || ItemId.IsEmpty())
+						{
+							OnDone({}, InvalidPresetResponse(true));
+							return;
+						}
+						ParsedIds.Add(FName(*ItemId));
+					}
+					ItemIdsBySlot.Add(Slot, MoveTemp(ParsedIds));
+				}
 			}
+			if (bOutfit) { OutfitPresetItemIds = MoveTemp(ItemIdsBySlot); }
 			OnDone(Names, FText::GetEmpty());
 		};
 	if (bOutfit)
@@ -240,6 +265,21 @@ void UMyBondageLifeAccountSubsystem::ChangePreset(bool bOutfit, EMyBondageLifeBo
 		break;
 	}
 	case EMyBondageLifeBodyPresetAction::Apply:
+		if (bOutfit)
+		{
+			if (const auto* ItemIds = OutfitPresetItemIds.Find(Slot))
+			{
+				for (FName Id : *ItemIds)
+				{
+					if (!OwnsOutfit(Id))
+					{
+						RefreshShopOwnership();
+						OnDone({}, InvalidOutfitPreset());
+						return;
+					}
+				}
+			}
+		}
 		Verb = TEXT("POST");
 		Path += TEXT("/apply");
 		break;
@@ -252,8 +292,16 @@ void UMyBondageLifeAccountSubsystem::ChangePreset(bool bOutfit, EMyBondageLifeBo
 		{
 			if (!bOk)
 			{
+				if (bOutfit && Action == EMyBondageLifeBodyPresetAction::Apply && Status == 409)
+				{
+					RefreshShopOwnership();
+				}
 				OnDone({}, GetPresetError(bOutfit, Status, Json));
 				return;
+			}
+			if (bOutfit && Action != EMyBondageLifeBodyPresetAction::Apply)
+			{
+				OutfitPresetItemIds.Remove(Slot);
 			}
 
 			int32 ReturnedSlot = INDEX_NONE;

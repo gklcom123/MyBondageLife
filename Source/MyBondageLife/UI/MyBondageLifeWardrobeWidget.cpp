@@ -641,6 +641,11 @@ void UMyBondageLifeWardrobeWidget::NativeConstruct()
 
 void UMyBondageLifeWardrobeWidget::NativeDestruct()
 {
+	if (OutfitPicker)
+	{
+		OutfitPicker->RemoveFromParent();
+		OutfitPicker = nullptr;
+	}
 	CloseLockUnlock();
 	PendingViewedSlot = INDEX_NONE;
 	if (BodyPresetMenu)
@@ -1632,6 +1637,7 @@ void UMyBondageLifeWardrobeWidget::OpenRestraintPicker(int32 SlotIndex)
 
 void UMyBondageLifeWardrobeWidget::ResetToOwnMode()
 {
+	if (OutfitPicker) { OutfitPicker->ClosePicker(); }
 	CloseLockUnlock();
 	PendingViewedSlot = INDEX_NONE;
 	if (UWorld* StopWorld = GetWorld())
@@ -2540,6 +2546,7 @@ void UMyBondageLifeWardrobeWidget::EnterFriendMode(const FString& InAccount)
 	CloseLockMenu();
 	CloseRestraintPicker();
 	PendingViewedSlot = INDEX_NONE;
+	if (OutfitPicker) { OutfitPicker->ClosePicker(); }
 	FriendAccount = InAccount;
 	bFriendMode = !InAccount.IsEmpty();
 	if (bFriendMode && BodyPresetMenu)
@@ -3152,10 +3159,6 @@ void UMyBondageLifeWardrobeWidget::OpenOutfitPicker(int32 SlotIndex)
 		if (bFriendMode && !FriendAccount.IsEmpty())
 		{
 			Equipped = Account->GetOutfitsForAccount(FriendAccount);
-			if (Equipped.Num() == 0)
-			{
-				Equipped = Account->GetViewedOutfits();
-			}
 		}
 		else
 		{
@@ -3163,7 +3166,7 @@ void UMyBondageLifeWardrobeWidget::OpenOutfitPicker(int32 SlotIndex)
 		}
 	}
 
-	OutfitPicker->OpenForSlot(SlotIndex, Equipped);
+	OutfitPicker->OpenForAccountSlot(SlotIndex, Equipped, bFriendMode ? FriendAccount : FString());
 }
 
 void UMyBondageLifeWardrobeWidget::HandleOutfitItemChosen(int32 SlotIndex)
@@ -3174,7 +3177,8 @@ void UMyBondageLifeWardrobeWidget::HandleOutfitItemChosen(int32 SlotIndex)
 	}
 
 	const FString ItemId = OutfitPicker->GetChosenItemId();
-	if (ItemId.IsEmpty())
+	const FString Target = bFriendMode ? FriendAccount : FString();
+	if (ItemId.IsEmpty() || !OutfitPicker->GetViewAccount().Equals(Target, ESearchCase::IgnoreCase))
 	{
 		return;
 	}

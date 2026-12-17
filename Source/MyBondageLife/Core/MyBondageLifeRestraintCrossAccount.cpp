@@ -183,6 +183,10 @@ void UMyBondageLifeAccountSubsystem::EquipRestraintFor(const FString& InAccountN
 			{
 				Self->AnnounceRestraintChange(Target, ItemId, true);
 			}
+			else
+			{
+				Self->HandleWardrobeOwnershipRejected(false, FString(), StatusCode, Json);
+			}
 			UE_LOG(LogMyBondageLife, Log, TEXT("Restraint: equip on %s %s (%d)."),
 				*Target, bOk ? TEXT("ok") : TEXT("failed"), StatusCode);
 			if (Self->ViewedAccount.Equals(Target, ESearchCase::IgnoreCase))

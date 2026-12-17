@@ -25,6 +25,7 @@
 #include "Core/MyBondageLifeAccountSubsystem.h"
 #include "MyBondageLife.h"
 #include "Engine/Texture2D.h"
+#include "TimerManager.h"
 
 namespace
 {
@@ -467,10 +468,31 @@ void UMyBondageLifeOutfitPickerWidget::BuildLayout()
 
 void UMyBondageLifeOutfitPickerWidget::OpenForSlot(int32 InSlot, const TMap<int32, FString>& Equipped)
 {
+	OpenForAccountSlot(InSlot, Equipped, FString());
+}
+
+void UMyBondageLifeOutfitPickerWidget::OpenForAccountSlot(int32 InSlot, const TMap<int32, FString>& Equipped,
+	const FString& InViewAccount)
+{
 	PickerSlot = InSlot;
+	ViewAccount = InViewAccount;
+	if (PickerTitle && ResolvedPickerTitle.IsEmpty()) { ResolvedPickerTitle = PickerTitle->GetText(); }
 	const FString* Current = Equipped.Find(InSlot);
 	EquippedItemId = Current ? *Current : FString();
-
+	if (auto* Account = GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>())
+	{
+		Account->OnTargetOutfitOwnershipChanged.RemoveAll(this);
+		Account->OnTargetOutfitOwnershipChanged.AddUObject(this, &UMyBondageLifeOutfitPickerWidget::HandleTargetOwnershipChanged);
+		Account->OnShopChanged.AddUniqueDynamic(this, &UMyBondageLifeOutfitPickerWidget::HandleOwnOwnershipChanged);
+	}
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(OwnershipPollTimer);
+		if (!ViewAccount.IsEmpty())
+		{
+			World->GetTimerManager().SetTimer(OwnershipPollTimer, this, &UMyBondageLifeOutfitPickerWidget::RefreshTargetOwnership, 5.0f, true);
+		}
+	}
 
 	RefreshContents();
 
@@ -479,10 +501,50 @@ void UMyBondageLifeOutfitPickerWidget::OpenForSlot(int32 InSlot, const TMap<int3
 		PickerPanel->SetVisibility(ESlateVisibility::Visible);
 	}
 	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	RefreshTargetOwnership();
+}
+
+void UMyBondageLifeOutfitPickerWidget::RefreshTargetOwnership()
+{
+	if (IsVisible())
+	{
+		if (auto* Account = GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>())
+		{
+			Account->RefreshOutfitOwnershipForAccount(ViewAccount);
+		}
+	}
+}
+
+void UMyBondageLifeOutfitPickerWidget::HandleTargetOwnershipChanged(const FString& Owner)
+{
+	if (IsVisible() && ViewAccount.Equals(Owner, ESearchCase::IgnoreCase))
+	{
+		RefreshContents();
+	}
+}
+
+void UMyBondageLifeOutfitPickerWidget::HandleOwnOwnershipChanged()
+{
+	if (IsVisible() && ViewAccount.IsEmpty()) { RefreshContents(); }
+}
+
+void UMyBondageLifeOutfitPickerWidget::NativeDestruct()
+{
+	if (UWorld* World = GetWorld()) { World->GetTimerManager().ClearTimer(OwnershipPollTimer); }
+	if (auto* GI = GetGameInstance())
+	{
+		if (auto* Account = GI->GetSubsystem<UMyBondageLifeAccountSubsystem>())
+		{
+			Account->OnTargetOutfitOwnershipChanged.RemoveAll(this);
+			Account->OnShopChanged.RemoveDynamic(this, &UMyBondageLifeOutfitPickerWidget::HandleOwnOwnershipChanged);
+		}
+	}
+	Super::NativeDestruct();
 }
 
 void UMyBondageLifeOutfitPickerWidget::ClosePicker()
 {
+	if (UWorld* World = GetWorld()) { World->GetTimerManager().ClearTimer(OwnershipPollTimer); }
 	if (!PickerPanel && !PickerUGrid)
 	{
 		// 没有设计版面板时自己搭一个，否则点击槽位看不到任何东西。
@@ -571,6 +633,11 @@ void UMyBondageLifeOutfitPickerWidget::RefreshContents()
 
 	const UMyBondageLifeAccountSubsystem* ShopAccount = GetGameInstance()
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	if (PickerTitle)
+	{
+		const bool bWaiting = !ViewAccount.IsEmpty() && (!ShopAccount || !ShopAccount->HasOutfitOwnershipForAccount(ViewAccount));
+		PickerTitle->SetText(bWaiting ? FText::FromString(TEXT("正在读取对方的衣物拥有列表…")) : ResolvedPickerTitle);
+	}
 
 	int32 Index = 0;
 	for (const FMyBondageLifeOutfitItem* Item : FMyBondageLifeOutfitCatalog::GetItemsForSlot(PickerSlot))
@@ -581,7 +648,7 @@ void UMyBondageLifeOutfitPickerWidget::RefreshContents()
 		}
 
 		const FString DisplayName = Item->Name.IsEmpty() ? Item->ItemId.ToString() : Item->Name;
-		const bool bOwned = ShopAccount ? ShopAccount->OwnsOutfit(Item->ItemId) : true;
+		const bool bOwned = ShopAccount && ShopAccount->OwnsOutfitForAccount(ViewAccount, Item->ItemId);
 		if (Item->bShowInOwn && (!ShopAccount || !bOwned))
 		{
 			continue;
@@ -644,12 +711,10 @@ void UMyBondageLifeOutfitPickerWidget::RefreshContents()
 void UMyBondageLifeOutfitPickerWidget::ChooseItem(const FString& ItemId)
 {
 	// 未购买的付费服装不允许穿戴（列表已置灰，这里再兜底一次）。
-	if (const UMyBondageLifeAccountSubsystem* ShopAccount = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
+	const auto* ShopAccount = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	if (!IsVisible() || !ShopAccount || !ShopAccount->OwnsOutfitForAccount(ViewAccount, FName(*ItemId)))
 	{
-		if (!ShopAccount->OwnsOutfit(FName(*ItemId)))
-		{
-			return;
-		}
+		return;
 	}
 
 	ChosenItemId = ItemId;
