@@ -651,6 +651,7 @@ public:
 	void ExecuteChatCommand(const FString& CommandLine);
 
 	UFUNCTION()
+	void PlayUIShortcutClick();
 	void HandleEmoteKeyPressed();
 
 	UFUNCTION()

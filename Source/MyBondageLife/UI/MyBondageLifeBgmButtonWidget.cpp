@@ -7,6 +7,8 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/TextBlock.h"
+#include "Core/MyBondageLifeAudioSubsystem.h"
+#include "Engine/GameInstance.h"
 #include "MyBondageLifeUIStyle.h"
 #include "Components/PanelWidget.h"
 #include "MyBondageLife.h"
@@ -86,6 +88,13 @@ FReply UMyBondageLifeBgmButtonWidget::NativeOnMouseButtonDown(const FGeometry& I
 {
 	if (!bIsCurrent && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
+		if (UGameInstance* GameInstance = GetGameInstance())
+		{
+			if (UMyBondageLifeAudioSubsystem* Audio = GameInstance->GetSubsystem<UMyBondageLifeAudioSubsystem>())
+			{
+				Audio->PlayUIButtonClick();
+			}
+		}
 		HandleConfirmClicked();
 		return FReply::Handled();
 	}

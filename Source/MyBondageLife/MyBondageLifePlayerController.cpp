@@ -1149,6 +1149,17 @@ void AMyBondageLifePlayerController::HandlePlayerInfoOpenChanged(bool bIsOpen)
 	RefreshChatInputState();
 }
 
+void AMyBondageLifePlayerController::PlayUIShortcutClick()
+{
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (UMyBondageLifeAudioSubsystem* Audio = GameInstance->GetSubsystem<UMyBondageLifeAudioSubsystem>())
+		{
+			Audio->PlayUIButtonClick();
+		}
+	}
+}
+
 void AMyBondageLifePlayerController::HandlePlayerInfoKeyPressed()
 {
 	if (bInFurniture) { return; }
@@ -1163,6 +1174,8 @@ void AMyBondageLifePlayerController::HandlePlayerInfoKeyPressed()
 	{
 		return;
 	}
+
+	PlayUIShortcutClick();
 
 	AMyBondageLifeCharacter* OwnCharacter = Cast<AMyBondageLifeCharacter>(GetPawn());
 
@@ -1343,7 +1356,12 @@ void AMyBondageLifePlayerController::HandleFriendListKeyPressed()
 		return;
 	}
 
+	const bool bWasOpen = bFriendPanelOpen;
 	ToggleFriendList();
+	if (bFriendPanelOpen != bWasOpen)
+	{
+		PlayUIShortcutClick();
+	}
 }
 
 void AMyBondageLifePlayerController::HandleFriendPanelOpenChanged(bool bIsOpen)
@@ -2507,7 +2525,12 @@ void AMyBondageLifePlayerController::HandleWardrobeKeyPressed()
 		return;
 	}
 
+	const bool bWasOpen = bWardrobeOpen;
 	ToggleWardrobe();
+	if (bWardrobeOpen != bWasOpen)
+	{
+		PlayUIShortcutClick();
+	}
 }
 
 void AMyBondageLifePlayerController::HandleWardrobeOpenChanged(bool bIsOpen)
@@ -3073,7 +3096,12 @@ void AMyBondageLifePlayerController::HandleMessageKeyPressed()
 		return;
 	}
 
+	const bool bWasOpen = bMessageCenterOpen;
 	ToggleMessageCenter();
+	if (bMessageCenterOpen != bWasOpen)
+	{
+		PlayUIShortcutClick();
+	}
 }
 
 void AMyBondageLifePlayerController::SetMessageCenterOpen(bool bOpen)
@@ -3593,7 +3621,12 @@ void AMyBondageLifePlayerController::HandleEmoteKeyPressed()
 		return;
 	}
 
+	const bool bWasOpen = bEmotePanelOpen;
 	ToggleEmoteList();
+	if (bEmotePanelOpen != bWasOpen)
+	{
+		PlayUIShortcutClick();
+	}
 }
 
 void AMyBondageLifePlayerController::ToggleEmoteList()
@@ -6688,7 +6721,12 @@ void AMyBondageLifePlayerController::HandleShopKeyPressed()
 	{
 		return;
 	}
+	const bool bWasOpen = bShopOpen;
 	ToggleShop();
+	if (bShopOpen != bWasOpen)
+	{
+		PlayUIShortcutClick();
+	}
 }
 
 // Exports the client shop catalog for syncing the server's price table.
@@ -6737,7 +6775,12 @@ void AMyBondageLifePlayerController::HandleQuestKeyPressed()
 	if (bTractionFollower || bKneelApplied) { return; }
 	UE_LOG(LogMyBondageLife, Log, TEXT("Quest: X pressed open=%d"), bQuestOpen ? 1 : 0);
 	if (bChatTextInput || IsGameMenuOpen()) { return; }
+	const bool bWasOpen = bQuestOpen;
 	ToggleQuest();
+	if (bQuestOpen != bWasOpen)
+	{
+		PlayUIShortcutClick();
+	}
 }
 
 void AMyBondageLifePlayerController::ToggleQuest()

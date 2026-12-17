@@ -3,6 +3,7 @@
 #include "MyBondageLifeSessionSubsystem.h"
 
 #include "MyBondageLifePlayerController.h"
+#include "Core/MyBondageLifeAudioSubsystem.h"
 #include "CoreGlobals.h"
 #include "Engine/Engine.h"
 #include "Engine/NetDriver.h"
@@ -969,6 +970,10 @@ FReply UMyBondageLifeSessionSubsystem::HandleCancelReconnect()
 	}
 
 	UE_LOG(LogMyBondageLife, Log, TEXT("Session: reconnect cancelled by the player."));
+	if (UMyBondageLifeAudioSubsystem* Audio = GetGameInstance()->GetSubsystem<UMyBondageLifeAudioSubsystem>())
+	{
+		Audio->PlayUIButtonClick();
+	}
 	EndReconnect(false);
 	LeaveRoom();
 	return FReply::Handled();

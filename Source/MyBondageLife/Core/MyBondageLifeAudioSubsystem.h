@@ -7,7 +7,9 @@
 #include "MyBondageLifeAudioSubsystem.generated.h"
 
 class USoundClass;
+class USoundCue;
 class USoundMix;
+class IInputProcessor;
 
 enum class EMyBondageLifeVolumeChannel : uint8
 {
@@ -37,6 +39,9 @@ public:
 	void SetVolume(EMyBondageLifeVolumeChannel Channel, float Value);
 	void SetEarOccluded(bool bOccluded);
 
+	UFUNCTION()
+	void PlayUIButtonClick();
+
 private:
 	void ReleaseAudioDevice();
 	void ApplyVolume(EMyBondageLifeVolumeChannel Channel, float FadeSeconds);
@@ -53,6 +58,9 @@ private:
 	UPROPERTY()
 	TObjectPtr<USoundClass> UIClass;
 
+	UPROPERTY()
+	TObjectPtr<USoundCue> UIButtonClickCue;
+
 	UPROPERTY(Transient)
 	TObjectPtr<USoundMix> VolumeMix;
 
@@ -60,6 +68,7 @@ private:
 	TObjectPtr<USoundMix> EarOcclusionMix;
 
 	FAudioDeviceHandle AudioDevice;
+	TSharedPtr<IInputProcessor> UIButtonInputProcessor;
 	float Volumes[static_cast<int32>(EMyBondageLifeVolumeChannel::Count)] = {};
 	bool bEarOccluded = false;
 };

@@ -3,9 +3,18 @@
 #include "Core/MyBondageLifeAudioSubsystem.h"
 
 #include "AudioDevice.h"
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/AudioComponent.h"
+#include "Components/Button.h"
 #include "Engine/World.h"
+#include "Framework/Application/IInputProcessor.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Kismet/GameplayStatics.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Slate/SObjectWidget.h"
 #include "Sound/SoundClass.h"
+#include "Sound/SoundCue.h"
 #include "Sound/SoundMix.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -29,6 +38,77 @@ namespace
 		{ TEXT("UIVolume"), 1.0f }
 	};
 	static_assert(UE_ARRAY_COUNT(VolumePreferences) == static_cast<int32>(EMyBondageLifeVolumeChannel::Count));
+
+	class FUIButtonClickInputProcessor final : public IInputProcessor
+	{
+	public:
+		explicit FUIButtonClickInputProcessor(UMyBondageLifeAudioSubsystem& InAudio) : Audio(&InAudio) {}
+
+		void Tick(float, FSlateApplication&, TSharedRef<ICursor>) override {}
+
+		bool HandleMouseButtonDownEvent(FSlateApplication& Slate, const FPointerEvent& Event) override
+		{
+			if (Event.IsTouchEvent() || Event.GetEffectingButton() == EKeys::LeftMouseButton)
+			{
+				BindButtons(Slate.LocateWindowUnderMouse(
+					Event.GetScreenSpacePosition(), Slate.GetInteractiveTopLevelWindows(), false, Event.GetUserIndex()));
+			}
+			return false;
+		}
+
+		bool HandleMouseButtonDoubleClickEvent(FSlateApplication& Slate, const FPointerEvent& Event) override
+		{
+			return HandleMouseButtonDownEvent(Slate, Event);
+		}
+
+		bool HandleKeyDownEvent(FSlateApplication& Slate, const FKeyEvent& Event) override
+		{
+			if (Slate.GetNavigationActionFromKey(Event) == EUINavigationAction::Accept)
+			{
+				if (const TSharedPtr<SWidget> Focused = Slate.GetUserFocusedWidget(Event.GetUserIndex()))
+				{
+					FWidgetPath Path;
+					if (Slate.FindPathToWidget(Focused.ToSharedRef(), Path))
+					{
+						BindButtons(Path);
+					}
+				}
+			}
+			return false;
+		}
+
+	private:
+		void BindButtons(const FWidgetPath& Path)
+		{
+			UMyBondageLifeAudioSubsystem* Subsystem = Audio.Get();
+			if (!Subsystem)
+			{
+				return;
+			}
+
+			// Resolve the live UMG buttons on the input path before Slate routes the event.
+			// OnClicked handles successful activation, including release and keyboard clicks.
+			UWidgetTree* Tree = nullptr;
+			for (int32 Index = 0; Index < Path.Widgets.Num(); ++Index)
+			{
+				const TSharedRef<SWidget>& Widget = Path.Widgets[Index].Widget;
+				if (Widget->GetType() == FName(TEXT("SObjectWidget")))
+				{
+					UUserWidget* Owner = StaticCastSharedRef<SObjectWidget>(Widget)->GetWidgetObject();
+					Tree = Owner && Owner->GetGameInstance() == Subsystem->GetGameInstance() ? Owner->WidgetTree.Get() : nullptr;
+				}
+				else if (Tree && Widget->GetType() == FName(TEXT("SButton")))
+				{
+					if (UButton* Button = Cast<UButton>(Tree->FindWidget(Widget)))
+					{
+						Button->OnClicked.AddUniqueDynamic(Subsystem, &UMyBondageLifeAudioSubsystem::PlayUIButtonClick);
+					}
+				}
+			}
+		}
+
+		TWeakObjectPtr<UMyBondageLifeAudioSubsystem> Audio;
+	};
 }
 
 UMyBondageLifeAudioSubsystem::UMyBondageLifeAudioSubsystem()
@@ -37,15 +117,22 @@ UMyBondageLifeAudioSubsystem::UMyBondageLifeAudioSubsystem()
 	static ConstructorHelpers::FObjectFinder<USoundClass> Effects(TEXT("/Game/Sound/SC_Effect.SC_Effect"));
 	static ConstructorHelpers::FObjectFinder<USoundClass> OtherEffects(TEXT("/Game/Sound/SC_Effect_Other.SC_Effect_Other"));
 	static ConstructorHelpers::FObjectFinder<USoundClass> Interface(TEXT("/Game/Sound/SC_UI.SC_UI"));
+	static ConstructorHelpers::FObjectFinder<USoundCue> Click(TEXT("/Game/Sound/UI/BtnClick_Cue.BtnClick_Cue"));
 	MusicClass = Music.Object;
 	EffectsClass = Effects.Object;
 	OtherEffectsClass = OtherEffects.Object;
 	UIClass = Interface.Object;
+	UIButtonClickCue = Click.Object;
 }
 
 void UMyBondageLifeAudioSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	if (FSlateApplication::IsInitialized() && !IsRunningDedicatedServer() && !IsRunningCommandlet())
+	{
+		UIButtonInputProcessor = MakeShared<FUIButtonClickInputProcessor>(*this);
+		FSlateApplication::Get().RegisterInputPreProcessor(UIButtonInputProcessor);
+	}
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(VolumePreferences); ++Index)
 	{
 		const FVolumePreference& Preference = VolumePreferences[Index];
@@ -88,8 +175,25 @@ void UMyBondageLifeAudioSubsystem::Initialize(FSubsystemCollectionBase& Collecti
 
 void UMyBondageLifeAudioSubsystem::Deinitialize()
 {
+	if (UIButtonInputProcessor && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(UIButtonInputProcessor);
+	}
+	UIButtonInputProcessor.Reset();
 	ReleaseAudioDevice();
 	Super::Deinitialize();
+}
+
+void UMyBondageLifeAudioSubsystem::PlayUIButtonClick()
+{
+	if (UIButtonClickCue)
+	{
+		if (UAudioComponent* Click = UGameplayStatics::CreateSound2D(this, UIButtonClickCue))
+		{
+			Click->SoundClassOverride = UIClass;
+			Click->Play();
+		}
+	}
 }
 
 void UMyBondageLifeAudioSubsystem::BindToWorld(const UWorld& World)
