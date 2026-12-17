@@ -24,7 +24,8 @@ struct FMyBondageLifeGiftPreview
 {
 	TArray<FMyBondageLifeGiftOption> Options;
 	bool bOptionRequired = false;
-	int64 BonusCoins = 0;
+	int64 TierBonusCoins = 0;
+	int64 ConversionCoins = 0;
 };
 
 struct FMyBondageLifeGiftReceipt

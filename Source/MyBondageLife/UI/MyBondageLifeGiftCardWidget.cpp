@@ -152,9 +152,17 @@ void UMyBondageLifeGiftCardWidget::ShowPreview()
 	const bool bChoose = CheckedGift.bOptionRequired;
 	W_Choice->SetVisibility(bChoose ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	FString Summary = bChoose ? TEXT("请选择一组奖励。") : TEXT("确认后将领取以下全部奖励。");
-	if (CheckedGift.BonusCoins > 0)
+	if (CheckedGift.TierBonusCoins > 0)
 	{
-		Summary += FString::Printf(TEXT("\n兑换物品后，还会额外获得 %lld 外观币。"), CheckedGift.BonusCoins);
+		Summary += FString::Printf(TEXT("\n档位奖励：%lld 时尚票根"), CheckedGift.TierBonusCoins);
+	}
+	if (CheckedGift.ConversionCoins > 0)
+	{
+		Summary += FString::Printf(TEXT("\n跨档追加：%lld 时尚票根"), CheckedGift.ConversionCoins);
+	}
+	if (CheckedGift.TierBonusCoins > 0 && CheckedGift.ConversionCoins > 0)
+	{
+		Summary += FString::Printf(TEXT("\n合计：%lld 时尚票根"), CheckedGift.TierBonusCoins + CheckedGift.ConversionCoins);
 	}
 	W_Summary->SetText(FText::FromString(Summary));
 
@@ -211,7 +219,7 @@ void UMyBondageLifeGiftCardWidget::ShowReceipt(const FMyBondageLifeGiftReceipt& 
 	W_Choice->SetVisibility(ESlateVisibility::Collapsed);
 	W_Confirm->SetVisibility(ESlateVisibility::Collapsed);
 	W_Summary->SetText(FText::FromString(Receipt.CoinsAwarded > 0
-		? FString::Printf(TEXT("物品兑换成功，额外获得 %lld 外观币。"), Receipt.CoinsAwarded)
+		? FString::Printf(TEXT("物品兑换成功，获得 %lld 时尚票根。"), Receipt.CoinsAwarded)
 		: FString(TEXT("兑换成功。"))));
 	W_Rewards->SetText(FText::FromString(GiftItemList(Receipt.Items, &Receipt.AlreadyOwned)));
 	ShowStatus(FString());

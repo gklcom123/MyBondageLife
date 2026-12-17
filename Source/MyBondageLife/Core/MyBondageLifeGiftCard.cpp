@@ -40,18 +40,19 @@ namespace
 	bool ReadPreview(const TSharedPtr<FJsonObject>& Json, FMyBondageLifeGiftPreview& Preview)
 	{
 		FString Status;
-		bool bAwardsBonusCoins = false;
+		bool bWillConvert = false;
 		const TSharedPtr<FJsonObject>* Conversion = nullptr;
 		if (!Json || !Json->TryGetStringField(TEXT("status"), Status) || Status != TEXT("unused") ||
 			!Json->TryGetObjectField(TEXT("conversion"), Conversion) || !Conversion || !*Conversion ||
-			!(*Conversion)->TryGetBoolField(TEXT("willConvert"), bAwardsBonusCoins) ||
+			!(*Conversion)->TryGetBoolField(TEXT("willConvert"), bWillConvert) ||
+			!Json->TryGetNumberField(TEXT("bonusCoins"), Preview.TierBonusCoins) || Preview.TierBonusCoins < 0 ||
 			!Json->TryGetBoolField(TEXT("optionRequired"), Preview.bOptionRequired))
 		{
 			return false;
 		}
 
-		if (bAwardsBonusCoins &&
-			(!(*Conversion)->TryGetNumberField(TEXT("coins"), Preview.BonusCoins) || Preview.BonusCoins <= 0))
+		if (bWillConvert &&
+			(!(*Conversion)->TryGetNumberField(TEXT("coins"), Preview.ConversionCoins) || Preview.ConversionCoins <= 0))
 		{
 			return false;
 		}
