@@ -57,6 +57,7 @@ namespace
 {
 	/** Bone the nameplate is anchored to when the skeleton provides it. */
 	const FName NameplateAttachBone = TEXT("head");
+	const FName EarSkinSlot = TEXT("ear");
 
 	/** Height above the head bone, in centimetres (clears the model's head). */
 	constexpr float NameplateHeadOffset = 45.0f;
@@ -64,6 +65,10 @@ namespace
 
 AMyBondageLifeCharacter::AMyBondageLifeCharacter()
 {
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FaceMaterial(
+		TEXT("/Game/Characters/Outfit/Makeup/yab_fac_Inst.yab_fac_Inst"));
+	EarFaceMaterial = FaceMaterial.Object;
+
 	static ConstructorHelpers::FObjectFinder<USoundBase> GagCueFinder(TEXT("/Game/Sound/Gag/Gag_Cue.Gag_Cue"));
 	if (GagCueFinder.Succeeded()) { GagSoundCue = GagCueFinder.Object; }
 	LibidoGaspingAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("LibidoGaspingAudio"));
@@ -1981,6 +1986,16 @@ void AMyBondageLifeCharacter::ApplySkin()
 		}
 	}
 
+	const int32 EarIndex = BodyMesh->GetMaterialIndex(EarSkinSlot);
+	if (EarIndex != INDEX_NONE && EarFaceMaterial)
+	{
+		if (UMaterialInstanceDynamic* EarMaterial = UMaterialInstanceDynamic::Create(EarFaceMaterial, this))
+		{
+			SkinBodyMaterials.Add(EarSkinSlot, EarMaterial);
+			BodyMesh->SetMaterial(EarIndex, EarMaterial);
+		}
+	}
+
 	// 隐藏材质优先级最高：皮肤铺完之后再盖透明材质（只作用于身体）。
 	ApplyBodyPartHiding();
 	ApplySkinColor();
@@ -3559,7 +3574,6 @@ void AMyBondageLifeCharacter::ApplySkinColor()
 	if (!BodyTexture && !HeadTexture) { return; }
 
 	static const FName SkinBaseParam(TEXT("SkinBase"));
-	static const FName EarSlot(TEXT("ear"));
 	TArray<FName> SlotNames = BodyMesh->GetMaterialSlotNames();
 
 	for (int32 MaterialIndex = 0; MaterialIndex < BodyMesh->GetNumMaterials(); ++MaterialIndex)
@@ -3568,13 +3582,22 @@ void AMyBondageLifeCharacter::ApplySkinColor()
 		const FString SlotText = SlotName.ToString().ToLower();
 
 		UTexture2D* Target = nullptr;
-		if (SlotText.Contains(TEXT("head")) || SlotName == EarSlot) { Target = HeadTexture; }
+		if (SlotText.Contains(TEXT("head")) || SlotName == EarSkinSlot) { Target = HeadTexture; }
 		else if (SlotText.Contains(TEXT("upbody")) || SlotText.Contains(TEXT("leg")) || SlotText.Contains(TEXT("yatoe"))
 			|| SlotText.Contains(TEXT("feet")) || SlotText.Contains(TEXT("hand")))
 		{
 			Target = BodyTexture;
 		}
 		if (!Target) { continue; }
+
+		if (SlotName == EarSkinSlot)
+		{
+			if (const TObjectPtr<UMaterialInstanceDynamic>* EarMaterial = SkinBodyMaterials.Find(EarSkinSlot))
+			{
+				(*EarMaterial)->SetTextureParameterValue(SkinBaseParam, Target);
+			}
+			continue;
+		}
 
 		UMaterialInterface* Material = BodyMesh->GetMaterial(MaterialIndex);
 		if (!Material) { continue; }

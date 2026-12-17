@@ -924,6 +924,9 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_Skin, BlueprintReadOnly, Category="Skin")
 	int32 SkinId = 1;
 
+	UPROPERTY()
+	TObjectPtr<class UMaterialInterface> EarFaceMaterial;
+
 	UFUNCTION()
 	void OnRep_Skin();
 
