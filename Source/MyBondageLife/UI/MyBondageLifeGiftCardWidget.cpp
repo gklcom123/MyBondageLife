@@ -149,26 +149,24 @@ void UMyBondageLifeGiftCardWidget::ShowPreview()
 	W_Preview->SetVisibility(ESlateVisibility::Visible);
 	W_Confirm->SetVisibility(ESlateVisibility::Visible);
 	W_Choice->ClearOptions();
-	const bool bChoose = CheckedGift.bOptionRequired && !CheckedGift.bWillConvert;
+	const bool bChoose = CheckedGift.bOptionRequired;
 	W_Choice->SetVisibility(bChoose ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-	if (CheckedGift.bWillConvert)
+	FString Summary = bChoose ? TEXT("请选择一组奖励。") : TEXT("确认后将领取以下全部奖励。");
+	if (CheckedGift.BonusCoins > 0)
 	{
-		W_Summary->SetText(FText::FromString(FString::Printf(TEXT("该礼品卡将折算为 %lld 时尚票根。"), CheckedGift.ConversionCoins)));
-		W_Rewards->SetText(FText::GetEmpty());
+		Summary += FString::Printf(TEXT("\n兑换物品后，还会额外获得 %lld 外观币。"), CheckedGift.BonusCoins);
 	}
-	else
+	W_Summary->SetText(FText::FromString(Summary));
+
+	TArray<FString> Sections;
+	for (const auto& Option : CheckedGift.Options)
 	{
-		W_Summary->SetText(FText::FromString(bChoose ? TEXT("请选择一组奖励。") : TEXT("确认后将领取以下全部奖励。")));
-		TArray<FString> Sections;
-		for (const auto& Option : CheckedGift.Options)
-		{
-			FString Label = Option.Label;
-			if (W_Choice->FindOptionIndex(Label) != INDEX_NONE) { Label += TEXT(" · ") + Option.Id; }
-			if (bChoose) { W_Choice->AddOption(Label); }
-			Sections.Add(bChoose ? Label + TEXT("\n") + GiftItemList(Option.Items) : GiftItemList(Option.Items));
-		}
-		W_Rewards->SetText(FText::FromString(FString::Join(Sections, TEXT("\n\n"))));
+		FString Label = Option.Label;
+		if (W_Choice->FindOptionIndex(Label) != INDEX_NONE) { Label += TEXT(" · ") + Option.Id; }
+		if (bChoose) { W_Choice->AddOption(Label); }
+		Sections.Add(bChoose ? Label + TEXT("\n") + GiftItemList(Option.Items) : GiftItemList(Option.Items));
 	}
+	W_Rewards->SetText(FText::FromString(FString::Join(Sections, TEXT("\n\n"))));
 	ShowStatus(FString());
 	SetBusy(false);
 }
@@ -176,7 +174,7 @@ void UMyBondageLifeGiftCardWidget::ShowPreview()
 void UMyBondageLifeGiftCardWidget::Confirm()
 {
 	if (bBusy || CheckedCode.IsEmpty()) { return; }
-	const bool bChoose = CheckedGift.bOptionRequired && !CheckedGift.bWillConvert;
+	const bool bChoose = CheckedGift.bOptionRequired;
 	const int32 Index = W_Choice->GetSelectedIndex();
 	if (bChoose && !CheckedGift.Options.IsValidIndex(Index)) { return; }
 	auto* Account = GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>();
@@ -212,8 +210,8 @@ void UMyBondageLifeGiftCardWidget::ShowReceipt(const FMyBondageLifeGiftReceipt& 
 	W_Code->SetText(FText::GetEmpty());
 	W_Choice->SetVisibility(ESlateVisibility::Collapsed);
 	W_Confirm->SetVisibility(ESlateVisibility::Collapsed);
-	W_Summary->SetText(FText::FromString(Receipt.bConverted
-		? FString::Printf(TEXT("兑换成功，获得 %lld 时尚票根。"), Receipt.CoinsAwarded)
+	W_Summary->SetText(FText::FromString(Receipt.CoinsAwarded > 0
+		? FString::Printf(TEXT("物品兑换成功，额外获得 %lld 外观币。"), Receipt.CoinsAwarded)
 		: FString(TEXT("兑换成功。"))));
 	W_Rewards->SetText(FText::FromString(GiftItemList(Receipt.Items, &Receipt.AlreadyOwned)));
 	ShowStatus(FString());
@@ -233,7 +231,7 @@ void UMyBondageLifeGiftCardWidget::SetBusy(bool bInFlight)
 	W_CheckCode->SetIsEnabled(!bBusy);
 	W_Code->SetIsReadOnly(bBusy);
 	W_Choice->SetIsEnabled(!bBusy);
-	const bool bNeedsSelection = CheckedGift.bOptionRequired && !CheckedGift.bWillConvert;
+	const bool bNeedsSelection = CheckedGift.bOptionRequired;
 	W_Confirm->SetIsEnabled(!bBusy && !CheckedCode.IsEmpty() &&
 		(!bNeedsSelection || CheckedGift.Options.IsValidIndex(W_Choice->GetSelectedIndex())));
 }

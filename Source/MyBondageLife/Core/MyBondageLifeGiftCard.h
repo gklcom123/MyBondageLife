@@ -24,13 +24,11 @@ struct FMyBondageLifeGiftPreview
 {
 	TArray<FMyBondageLifeGiftOption> Options;
 	bool bOptionRequired = false;
-	bool bWillConvert = false;
-	int64 ConversionCoins = 0;
+	int64 BonusCoins = 0;
 };
 
 struct FMyBondageLifeGiftReceipt
 {
-	bool bConverted = false;
 	int64 CoinsAwarded = 0;
 	TArray<FMyBondageLifeGiftItem> Items;
 	TArray<FMyBondageLifeGiftItem> AlreadyOwned;

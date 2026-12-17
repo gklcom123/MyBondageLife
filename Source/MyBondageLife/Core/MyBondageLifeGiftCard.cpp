@@ -40,18 +40,20 @@ namespace
 	bool ReadPreview(const TSharedPtr<FJsonObject>& Json, FMyBondageLifeGiftPreview& Preview)
 	{
 		FString Status;
+		bool bAwardsBonusCoins = false;
 		const TSharedPtr<FJsonObject>* Conversion = nullptr;
 		if (!Json || !Json->TryGetStringField(TEXT("status"), Status) || Status != TEXT("unused") ||
 			!Json->TryGetObjectField(TEXT("conversion"), Conversion) || !Conversion || !*Conversion ||
-			!(*Conversion)->TryGetBoolField(TEXT("willConvert"), Preview.bWillConvert) ||
+			!(*Conversion)->TryGetBoolField(TEXT("willConvert"), bAwardsBonusCoins) ||
 			!Json->TryGetBoolField(TEXT("optionRequired"), Preview.bOptionRequired))
 		{
 			return false;
 		}
 
-		if (Preview.bWillConvert)
+		if (bAwardsBonusCoins &&
+			(!(*Conversion)->TryGetNumberField(TEXT("coins"), Preview.BonusCoins) || Preview.BonusCoins <= 0))
 		{
-			return (*Conversion)->TryGetNumberField(TEXT("coins"), Preview.ConversionCoins) && Preview.ConversionCoins > 0;
+			return false;
 		}
 
 		const TArray<TSharedPtr<FJsonValue>>* Options = nullptr;
@@ -84,13 +86,14 @@ namespace
 		{
 			return false;
 		}
-		Receipt.bConverted = Mode == TEXT("converted");
-		if (Receipt.bConverted)
+		const bool bHasBonus = Mode == TEXT("items_and_coins");
+		if (Mode != TEXT("items") && !bHasBonus)
 		{
-			return Json->TryGetNumberField(TEXT("coinsAwarded"), Receipt.CoinsAwarded) && Receipt.CoinsAwarded > 0;
+			return false;
 		}
-		return Mode == TEXT("items") && ReadGiftItems(*Json, TEXT("items"), Receipt.Items) &&
-			!Receipt.Items.IsEmpty() && ReadGiftItems(*Json, TEXT("alreadyOwned"), Receipt.AlreadyOwned);
+		return ReadGiftItems(*Json, TEXT("items"), Receipt.Items) && !Receipt.Items.IsEmpty() &&
+			ReadGiftItems(*Json, TEXT("alreadyOwned"), Receipt.AlreadyOwned) &&
+			(!bHasBonus || (Json->TryGetNumberField(TEXT("coinsAwarded"), Receipt.CoinsAwarded) && Receipt.CoinsAwarded > 0));
 	}
 }
 
