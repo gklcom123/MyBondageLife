@@ -72,6 +72,8 @@ struct FMyBondageLifeRestraintItem
 
 	/** 价格；0 = 免费（初始拥有）。 */
 	float Price = 0.0f;
+	int32 Ticket = 0;
+	bool bShowInOwn = false;
 
 	/** true = 不出现在拘束选择列表，但仍可被穿戴/脱下。 */
 	bool bCantVisiable = false;

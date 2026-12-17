@@ -582,6 +582,10 @@ void UMyBondageLifeOutfitPickerWidget::RefreshContents()
 
 		const FString DisplayName = Item->Name.IsEmpty() ? Item->ItemId.ToString() : Item->Name;
 		const bool bOwned = ShopAccount ? ShopAccount->OwnsOutfit(Item->ItemId) : true;
+		if (Item->bShowInOwn && (!ShopAccount || !bOwned))
+		{
+			continue;
+		}
 
 		if (PickerUGrid)
 		{

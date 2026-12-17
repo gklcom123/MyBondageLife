@@ -51,11 +51,10 @@ public:
 	UPROPERTY()
 	TObjectPtr<class AMyBondageLifePlayerController> Owner;
 
-	UPROPERTY()
-	TObjectPtr<class UButton> Button;
-
 	FString ItemId;
 	FString ItemType;
+	FString ItemName;
+	int32 TicketPrice = 0;
 
 	UFUNCTION()
 	void HandleClicked();
@@ -901,8 +900,14 @@ public:
 	void CloseShop();
 	void RefreshShopGrid();
 	void UpdateShopMoneyText();
-	void SelectShopTab(bool bOutfit);
-	void HandleShopPurchase(const FString& ItemType, const FString& ItemId);
+	void SelectShopTab(bool bOutfit, bool bTicket = false);
+	void SubmitShopPurchase(const FString& ItemType, const FString& ItemId, const FString& Name,
+		int64 TicketPrice, bool bConfirmed);
+
+	UFUNCTION() void HandleShopOutfitTicketTab();
+	UFUNCTION() void HandleShopRestraintTicketTab();
+	UFUNCTION() void ConfirmTicketPurchase();
+	UFUNCTION() void CloseTicketConfirmation();
 	void HandleShopPurchaseFromProxy(class UMyBondageLifeShopItemProxy* Proxy);
 
 	UFUNCTION()
@@ -959,7 +964,12 @@ public:
 	TArray<TObjectPtr<class UMyBondageLifeShopItemProxy>> ShopItemProxies;
 
 	FString ShopTab;   // "outfit" / "restraint"
-	TMap<FString, FTimerHandle> ShopPendingTimers;
+	bool bShopTicketTab = false;
+	bool bShopPurchasePending = false;
+	bool bPendingTicketPurchase = false;
+	FString PendingShopItemName;
+	UPROPERTY(Transient) TObjectPtr<UUserWidget> TicketConfirmDialog;
+	UPROPERTY(Transient) TObjectPtr<UMyBondageLifeShopItemProxy> TicketConfirmItem;
 
 	void SyncFurnitureCameraPostProcess();
 

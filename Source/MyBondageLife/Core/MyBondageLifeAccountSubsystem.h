@@ -679,11 +679,13 @@ public:
 	void RequestOnlineCount(TFunction<void(int32)> OnResult);
 
 	/** 购买：成功/失败通过 OnShopPurchaseFinished 通知。 */
-	void PurchaseShopItem(const FString& ItemType, const FString& ItemId, const FString& RequestId, const FString& Currency);
+	void PurchaseShopItem(const FString& ItemType, const FString& ItemId, const FString& RequestId,
+		const FString& Currency, int64 ExpectedPrice = 0);
 	void RefreshShopCatalog();
 	void RedeemWalletCode(const FString& Code,
 		TFunction<void(bool, int32, int64, const FString&, const FString&)> OnDone);
 	int64 GetSupporterCoinBalance() const { return SupporterCoinBalance; }
+	bool SupportsTicketPriceConfirmation() const { return bSupportsTicketPriceConfirmation; }
 	const TPair<int64, FString>* FindShopOffer(const FString& Type, const FString& Id) const
 	{
 		return ShopOffers.Find(Type + TEXT("/") + Id);
@@ -1057,6 +1059,7 @@ private:
 	int64 SupporterCoinBalance = 0;
 	TMap<FString, TPair<int64, FString>> ShopOffers;
 	bool bShopCatalogLoading = false;
+	bool bSupportsTicketPriceConfirmation = false;
 	void ApplyShopBalances(const TSharedPtr<FJsonObject>& Json);
 
 	void SendFriendApiRequest(

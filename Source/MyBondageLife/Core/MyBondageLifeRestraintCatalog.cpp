@@ -329,6 +329,8 @@ void FMyBondageLifeRestraintCatalog::Refresh()
 		Item.StruggleLevel = ReadInt(RowStruct, RowData, { TEXT("Struggle_Level") });
 		Item.MustEquipId = ReadItemId(RowStruct, RowData, TEXT("MustEquipId"));
 		Item.Price = ReadFloat(RowStruct, RowData, { TEXT("Price") });
+		Item.Ticket = ReadInt(RowStruct, RowData, { TEXT("Ticket") });
+		Item.bShowInOwn = ReadBool(RowStruct, RowData, { TEXT("ShowInOwn") });
 		if (Item.Price > 0.0f)
 		{
 			UE_LOG(LogMyBondageLife, Log, TEXT("Shop: restraint id=%s name=%s price=%.0f"), *Item.ItemId.ToString(), *Item.Name, Item.Price);

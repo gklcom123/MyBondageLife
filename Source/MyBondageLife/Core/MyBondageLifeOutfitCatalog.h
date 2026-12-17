@@ -20,6 +20,8 @@ struct FMyBondageLifeOutfitItem
 
 	/** 价格；0 = 免费（初始拥有）。 */
 	float Price = 0.0f;
+	int32 Ticket = 0;
+	bool bShowInOwn = false;
 };
 
 /**

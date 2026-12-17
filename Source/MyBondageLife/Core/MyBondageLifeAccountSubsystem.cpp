@@ -507,6 +507,7 @@ void UMyBondageLifeAccountSubsystem::LogOut()
 	SupporterCoinBalance = 0;
 	ShopOffers.Reset();
 	bShopCatalogLoading = false;
+	bSupportsTicketPriceConfirmation = false;
 	OwnedRestraintIds.Reset();
 	OwnedOutfitIds.Reset();
 
@@ -3613,7 +3614,7 @@ void UMyBondageLifeAccountSubsystem::RefreshShopOwnership()
 bool UMyBondageLifeAccountSubsystem::OwnsRestraint(FName ItemId) const
 {
 	const FMyBondageLifeRestraintItem* Item = FMyBondageLifeRestraintCatalog::Find(ItemId);
-	if (Item && Item->Price <= 0.0f)
+	if (Item && Item->Price <= 0.0f && Item->Ticket <= 0 && !Item->bShowInOwn)
 	{
 		return true;   // 免费：初始拥有
 	}
@@ -3623,7 +3624,7 @@ bool UMyBondageLifeAccountSubsystem::OwnsRestraint(FName ItemId) const
 bool UMyBondageLifeAccountSubsystem::OwnsOutfit(FName ItemId) const
 {
 	const FMyBondageLifeOutfitItem* Item = FMyBondageLifeOutfitCatalog::Find(ItemId);
-	if (Item && Item->Price <= 0.0f)
+	if (Item && Item->Price <= 0.0f && Item->Ticket <= 0 && !Item->bShowInOwn)
 	{
 		return true;
 	}
@@ -3697,6 +3698,8 @@ void UMyBondageLifeAccountSubsystem::RefreshShopCatalog()
 			const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
 			if (!bOk || !Json || !Json->TryGetArrayField(TEXT("items"), Items) || !Items) { return; }
 			Self->ShopOffers.Reset();
+			Self->bSupportsTicketPriceConfirmation = false;
+			Json->TryGetBoolField(TEXT("supportsTicketPriceConfirmation"), Self->bSupportsTicketPriceConfirmation);
 			for (const auto& Entry : *Items)
 			{
 				const TSharedPtr<FJsonObject>* Item = nullptr;
@@ -3759,13 +3762,18 @@ void UMyBondageLifeAccountSubsystem::RefreshShopState()
 		});
 }
 
-void UMyBondageLifeAccountSubsystem::PurchaseShopItem(const FString& ItemType, const FString& ItemId, const FString& RequestId, const FString& Currency)
+void UMyBondageLifeAccountSubsystem::PurchaseShopItem(const FString& ItemType, const FString& ItemId, const FString& RequestId,
+	const FString& Currency, int64 ExpectedPrice)
 {
 	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("itemType"), ItemType);
 	Body->SetStringField(TEXT("itemId"), ItemId);
 	Body->SetStringField(TEXT("requestId"), RequestId);
 	Body->SetStringField(TEXT("currency"), Currency);
+	if (ExpectedPrice > 0)
+	{
+		Body->SetNumberField(TEXT("expectedPrice"), ExpectedPrice);
+	}
 
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 	SendFriendApiRequest(TEXT("POST"), TEXT("/shop/purchase"), Body,

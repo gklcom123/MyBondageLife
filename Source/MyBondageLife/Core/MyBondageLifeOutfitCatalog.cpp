@@ -26,6 +26,18 @@ namespace
 		return false;
 	}
 
+	bool ReadBool(const UScriptStruct* RowStruct, const uint8* RowData, std::initializer_list<const TCHAR*> Names)
+	{
+		for (TFieldIterator<FBoolProperty> It(RowStruct); It; ++It)
+		{
+			if (MatchesName(*It, Names))
+			{
+				return It->GetPropertyValue_InContainer(RowData);
+			}
+		}
+		return false;
+	}
+
 	int32 ReadInt(const UScriptStruct* RowStruct, const uint8* RowData, std::initializer_list<const TCHAR*> Prefixes)
 	{
 		for (TFieldIterator<FProperty> It(RowStruct); It; ++It)
@@ -210,6 +222,8 @@ void FMyBondageLifeOutfitCatalog::Refresh()
 		Item.Slot = FMath::Clamp(ReadInt(RowStruct, RowData, { TEXT("Slot") }), 0, SlotCount - 1);
 		Item.FeetOffset = ReadFloat(RowStruct, RowData, { TEXT("FeetOffset") });
 		Item.Price = ReadFloat(RowStruct, RowData, { TEXT("Price") });
+		Item.Ticket = ReadInt(RowStruct, RowData, { TEXT("Ticket") });
+		Item.bShowInOwn = ReadBool(RowStruct, RowData, { TEXT("ShowInOwn") });
 		UE_LOG(LogMyBondageLife, Log, TEXT("ShopDebug: outfit id=%s name=%s price=%.2f"), *Item.ItemId.ToString(), *Item.Name, Item.Price);
 		if (Item.Price > 0.0f)
 		{

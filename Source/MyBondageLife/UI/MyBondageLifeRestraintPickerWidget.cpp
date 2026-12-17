@@ -285,6 +285,10 @@ void UMyBondageLifeRestraintPickerWidget::RefreshContents()
 				continue;
 			}
 			const bool bOwnedForGrid = Account->OwnsRestraint(Item->ItemId);
+			if (Item->bShowInOwn && !bOwnedForGrid)
+			{
+				continue;
+			}
 			if (PickerUGrid)
 			{
 				UClass* ItemClass = LoadClass<UMyBondageLifeRestraintItemWidget>(nullptr,

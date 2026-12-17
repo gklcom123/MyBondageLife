@@ -18,6 +18,8 @@
 
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonSerializer.h"
 #include "HAL/IConsoleManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Components/UniformGridPanel.h"
@@ -1872,6 +1874,7 @@ void AMyBondageLifePlayerController::AcknowledgePossession(APawn* InPawn)
 
 void AMyBondageLifePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	CloseTicketConfirmation();
 	ClearTractionChains();
 	// 房主关闭游戏时，尽量先通知所有客机，避免它们进入重连等待。
 	if (IsLocalPlayerController() && HasAuthority())
@@ -6209,7 +6212,7 @@ void AMyBondageLifePlayerController::UpdateShopMoneyText()
 	}
 	if (UTextBlock* Coins = Cast<UTextBlock>(ShopPanelWidget->WidgetTree->FindWidget(TEXT("W_Piao"))))
 	{
-		Coins->SetText(FText::FromString(FString::Printf(TEXT("外观币：%lld"), Account->GetSupporterCoinBalance())));
+		Coins->SetText(FText::FromString(FString::Printf(TEXT("时尚票根：%lld"), Account->GetSupporterCoinBalance())));
 	}
 }
 
@@ -6246,12 +6249,17 @@ void AMyBondageLifePlayerController::RefreshShopGrid()
 	int32 Index = 0;
 	const FString ItemType = bOutfit ? TEXT("outfit") : TEXT("restraint");
 
-	auto AddItem = [&](const FString& ItemId, const FString& Name, float Price, UTexture2D* Icon, bool bOwned)
+	auto AddItem = [&](const FString& ItemId, const FString& Name, float Price, int32 Ticket,
+		const TSoftObjectPtr<UTexture2D>& Icon, bool bOwned)
 	{
 		const auto* Offer = Account->FindShopOffer(ItemType, ItemId);
-		if (Price <= 0.0f && !Offer) { return; }
-		const bool bSupporterCoin = Offer && Offer->Value == TEXT("supporter_coin");
-		const int64 ListedPrice = Offer ? Offer->Key : FMath::RoundToInt64(Price);
+		const bool bTicket = Ticket > 0;
+		if (bTicket != bShopTicketTab ||
+			(!bTicket && ((Offer && Offer->Value != TEXT("money")) || (Price <= 0.0f && !Offer))))
+		{
+			return;
+		}
+		const int64 ListedPrice = bTicket ? Ticket : Offer ? Offer->Key : FMath::RoundToInt64(Price);
 		UUserWidget* ItemWidget = CreateWidget<UUserWidget>(this, ItemWidgetClass);
 		if (!ItemWidget)
 		{
@@ -6264,9 +6272,17 @@ void AMyBondageLifePlayerController::RefreshShopGrid()
 		}
 		if (UTextBlock* PriceText = Cast<UTextBlock>(ItemWidget->WidgetTree->FindWidget(TEXT("W_Price"))))
 		{
+			PriceText->SetVisibility(bTicket ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 			PriceText->SetText(FText::FromString(bOwned
-				? FString(TEXT("已拥有"))
-				: bSupporterCoin ? FString::Printf(TEXT("%lld 外观币"), ListedPrice) : FString::Printf(TEXT("￥%lld"), ListedPrice)));
+				? FString(TEXT("已拥有")) : FString::Printf(TEXT("￥%lld"), ListedPrice)));
+		}
+		if (UWidget* TicketBox = ItemWidget->WidgetTree->FindWidget(TEXT("TicketBox")))
+		{
+			TicketBox->SetVisibility(bTicket ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+		}
+		if (UTextBlock* TicketText = Cast<UTextBlock>(ItemWidget->WidgetTree->FindWidget(TEXT("W_Ticket"))))
+		{
+			TicketText->SetText(FText::AsNumber(Ticket));
 		}
 
 		// 图片表现完全交给 WBP_ShopItem 的 RefreshButtonImage(Img) 事件，
@@ -6277,7 +6293,7 @@ void AMyBondageLifePlayerController::RefreshShopGrid()
 			{
 				UTexture2D* Img = nullptr;
 			};
-			FRefreshButtonImageParams Params{Icon};
+			FRefreshButtonImageParams Params{Icon.LoadSynchronous()};
 			ItemWidget->ProcessEvent(RefreshButtonImage, &Params);
 		}
 		else
@@ -6307,7 +6323,10 @@ void AMyBondageLifePlayerController::RefreshShopGrid()
 				UMyBondageLifeShopItemProxy* Proxy = NewObject<UMyBondageLifeShopItemProxy>(this);
 				Proxy->Owner = this;
 				Proxy->ItemId = ItemId;
-				Proxy->ItemType = bOutfit ? TEXT("outfit") : TEXT("restraint");
+				Proxy->ItemType = ItemType;
+				Proxy->ItemName = Name;
+				Proxy->TicketPrice = Ticket;
+				BuyButton->SetIsEnabled(!bShopPurchasePending);
 				ShopItemProxies.Add(Proxy);
 				BuyButton->OnClicked.AddUniqueDynamic(Proxy, &UMyBondageLifeShopItemProxy::HandleClicked);
 			}
@@ -6343,8 +6362,7 @@ void AMyBondageLifePlayerController::RefreshShopGrid()
 		for (const FMyBondageLifeOutfitItem& Item : FMyBondageLifeOutfitCatalog::GetItems())
 		{
 			const FString Id = Item.ItemId.ToString();
-			if (Item.Price <= 0.0f && !Account->FindShopOffer(ItemType, Id)) { continue; }
-			AddItem(Id, Item.Name, Item.Price, Item.Icon.LoadSynchronous(), Account->OwnedOutfitIds.Contains(Id));
+			AddItem(Id, Item.Name, Item.Price, Item.Ticket, Item.Icon, Account->OwnedOutfitIds.Contains(Id));
 		}
 	}
 	else
@@ -6352,30 +6370,32 @@ void AMyBondageLifePlayerController::RefreshShopGrid()
 		for (const FMyBondageLifeRestraintItem& Item : FMyBondageLifeRestraintCatalog::GetItems())
 		{
 			const FString Id = Item.ItemId.ToString();
-			if (Item.Price <= 0.0f && !Account->FindShopOffer(ItemType, Id)) { continue; }
-			AddItem(Id, Item.Name, Item.Price, Item.Icon.LoadSynchronous(), Account->OwnedRestraintIds.Contains(Id));
+			AddItem(Id, Item.Name, Item.Price, Item.Ticket, Item.Icon, Account->OwnedRestraintIds.Contains(Id));
 		}
 	}
 
 	UpdateShopMoneyText();
 }
 
-void AMyBondageLifePlayerController::SelectShopTab(bool bOutfit)
+void AMyBondageLifePlayerController::SelectShopTab(bool bOutfit, bool bTicket)
 {
 	ShopTab = bOutfit ? TEXT("outfit") : TEXT("restraint");
+	bShopTicketTab = bTicket;
 	RefreshShopGrid();
 
-	if (ShopPanelWidget && ShopPanelWidget->WidgetTree)
+	if (!ShopPanelWidget || !ShopPanelWidget->WidgetTree) { return; }
+
+	auto UpdateTab = [this](const TCHAR* Name, bool bSelected)
 	{
-		if (UButton* OutfitBtn = Cast<UButton>(ShopPanelWidget->WidgetTree->FindWidget(TEXT("W_Switch_Btn_Outfit"))))
+		if (UButton* Button = Cast<UButton>(ShopPanelWidget->WidgetTree->FindWidget(Name)))
 		{
-			OutfitBtn->SetColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f, bOutfit ? 1.0f : 0.55f));
+			Button->SetColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f, bSelected ? 1.0f : 0.55f));
 		}
-		if (UButton* RestraintBtn = Cast<UButton>(ShopPanelWidget->WidgetTree->FindWidget(TEXT("W_Switch_Btn_Restraint"))))
-		{
-			RestraintBtn->SetColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f, bOutfit ? 0.55f : 1.0f));
-		}
-	}
+	};
+	UpdateTab(TEXT("W_Switch_Btn_Outfit"), bOutfit && !bTicket);
+	UpdateTab(TEXT("W_Switch_Btn_Restraint"), !bOutfit && !bTicket);
+	UpdateTab(TEXT("W_Switch_Btn_Outfit_Ticket"), bOutfit && bTicket);
+	UpdateTab(TEXT("W_Switch_Btn_Restraint_Ticket"), !bOutfit && bTicket);
 }
 
 void AMyBondageLifePlayerController::OpenShop()
@@ -6385,7 +6405,7 @@ void AMyBondageLifePlayerController::OpenShop()
 		ShopPanelWidget->SetVisibility(ESlateVisibility::Visible);
 		bShopOpen = true;
 		RefreshChatInputState();
-		SelectShopTab(ShopTab.IsEmpty() || ShopTab == TEXT("outfit"));
+		SelectShopTab(ShopTab.IsEmpty() || ShopTab == TEXT("outfit"), bShopTicketTab);
 		if (UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
 			? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
 		{
@@ -6425,6 +6445,14 @@ void AMyBondageLifePlayerController::OpenShop()
 	{
 		RestraintBtn->OnClicked.AddUniqueDynamic(this, &AMyBondageLifePlayerController::HandleShopRestraintTab);
 	}
+	if (UButton* TicketOutfit = Cast<UButton>(ShopPanelWidget->WidgetTree->FindWidget(TEXT("W_Switch_Btn_Outfit_Ticket"))))
+	{
+		TicketOutfit->OnClicked.AddUniqueDynamic(this, &AMyBondageLifePlayerController::HandleShopOutfitTicketTab);
+	}
+	if (UButton* TicketRestraint = Cast<UButton>(ShopPanelWidget->WidgetTree->FindWidget(TEXT("W_Switch_Btn_Restraint_Ticket"))))
+	{
+		TicketRestraint->OnClicked.AddUniqueDynamic(this, &AMyBondageLifePlayerController::HandleShopRestraintTicketTab);
+	}
 	if (UButton* CloseBtn = Cast<UButton>(ShopPanelWidget->WidgetTree->FindWidget(TEXT("W_Close"))))
 	{
 		CloseBtn->OnClicked.AddUniqueDynamic(this, &AMyBondageLifePlayerController::HandleShopCloseClicked);
@@ -6442,6 +6470,7 @@ void AMyBondageLifePlayerController::OpenShop()
 
 void AMyBondageLifePlayerController::CloseShop()
 {
+	CloseTicketConfirmation();
 	if (ShopPanelWidget)
 	{
 		ShopPanelWidget->SetVisibility(ESlateVisibility::Collapsed);
@@ -6470,99 +6499,139 @@ void AMyBondageLifePlayerController::HandleShopOutfitTab() { SelectShopTab(true)
 
 void AMyBondageLifePlayerController::HandleShopRestraintTab() { SelectShopTab(false); }
 
-void AMyBondageLifePlayerController::HandleShopPurchase(const FString& ItemType, const FString& ItemId)
-{
-	UE_LOG(LogMyBondageLife, Log, TEXT("Shop: purchase %s/%s"), *ItemType, *ItemId);
+void AMyBondageLifePlayerController::HandleShopOutfitTicketTab() { SelectShopTab(true, true); }
 
-	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
-		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
-	if (!Account)
-	{
-		return;
-	}
-
-	const auto* Offer = Account->FindShopOffer(ItemType, ItemId);
-	if (!Offer)
-	{
-		Account->RefreshShopCatalog();
-		ShowBoardcastText(TEXT("正在同步商品信息，请稍后重试。"));
-		return;
-	}
-	const bool bSupporterCoin = Offer->Value == TEXT("supporter_coin");
-	const int64 Balance = bSupporterCoin ? Account->GetSupporterCoinBalance() : Account->GetMoney();
-	if (Balance < Offer->Key)
-	{
-		ShowBoardcastText(bSupporterCoin ? TEXT("外观币不足，购买失败") : TEXT("金币不足，购买失败"));
-		return;
-	}
-	const FString RequestId = FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphens);
-	Account->PurchaseShopItem(ItemType, ItemId, RequestId, Offer->Value);
-}
+void AMyBondageLifePlayerController::HandleShopRestraintTicketTab() { SelectShopTab(false, true); }
 
 void AMyBondageLifePlayerController::HandleShopPurchaseFromProxy(UMyBondageLifeShopItemProxy* Proxy)
 {
-	UE_LOG(LogMyBondageLife, Log, TEXT("Shop: click proxy=%s"), Proxy ? *Proxy->ItemId : TEXT("null"));
-	if (!Proxy)
+	if (!Proxy || !bShopOpen || bShopPurchasePending || TicketConfirmDialog) { return; }
+	if (Proxy->TicketPrice <= 0)
 	{
+		SubmitShopPurchase(Proxy->ItemType, Proxy->ItemId, Proxy->ItemName, 0, false);
 		return;
 	}
-	HandleShopPurchase(Proxy->ItemType, Proxy->ItemId);
 
-	if (Proxy->Button)
+	auto* Account = GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>();
+	if (!Account) { return; }
+	if (Account->GetSupporterCoinBalance() < Proxy->TicketPrice)
 	{
-		Proxy->Button->SetIsEnabled(false);
-		Proxy->Button->SetColorAndOpacity(FLinearColor(0.6f, 0.6f, 0.6f, 1.0f));
-
-		FTimerHandle Handle;
-		TWeakObjectPtr<UMyBondageLifeShopItemProxy> WeakProxy(Proxy);
-		GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [WeakProxy]()
-		{
-			if (UMyBondageLifeShopItemProxy* P = WeakProxy.Get())
-			{
-				if (P->Button)
-				{
-					P->Button->SetIsEnabled(true);
-					P->Button->SetColorAndOpacity(FLinearColor::White);
-				}
-			}
-		}), 1.5f, false);
+		ShowBoardcastText(TEXT("票根不足，无法购买"));
+		return;
 	}
+
+	const auto* Offer = Account->FindShopOffer(Proxy->ItemType, Proxy->ItemId);
+	if (!Account->SupportsTicketPriceConfirmation() || !Offer ||
+		Offer->Value != TEXT("supporter_coin") || Offer->Key != Proxy->TicketPrice)
+	{
+		Account->RefreshShopCatalog();
+		ShowBoardcastText(TEXT("票根商品价格尚未同步，请稍后重试"));
+		return;
+	}
+
+	UClass* DialogClass = LoadClass<UUserWidget>(nullptr, TEXT("/Game/UI/WBP_ConfirmDialog.WBP_ConfirmDialog_C"));
+	UUserWidget* Dialog = DialogClass ? CreateWidget<UUserWidget>(this, DialogClass) : nullptr;
+	UWidgetTree* Tree = Dialog ? Dialog->WidgetTree.Get() : nullptr;
+	UButton* Confirm = Tree ? Cast<UButton>(Tree->FindWidget(TEXT("Confirm"))) : nullptr;
+	UButton* Cancel = Tree ? Cast<UButton>(Tree->FindWidget(TEXT("Cancel"))) : nullptr;
+	UTextBlock* Prompt = Tree ? Cast<UTextBlock>(Tree->FindWidget(TEXT("TextInfo"))) : nullptr;
+	if (!Confirm || !Cancel || !Prompt)
+	{
+		ShowBoardcastText(TEXT("购买确认窗口不可用"));
+		return;
+	}
+
+	TicketConfirmDialog = Dialog;
+	TicketConfirmItem = Proxy;
+	const FString Name = Proxy->ItemName.IsEmpty() ? Proxy->ItemId : Proxy->ItemName;
+	Prompt->SetText(FText::FromString(FString::Printf(
+		TEXT("确认使用%d时尚票根来购买%s吗？请谨慎确认，购买后无法退还"), Proxy->TicketPrice, *Name)));
+	Confirm->OnClicked.AddUniqueDynamic(this, &AMyBondageLifePlayerController::ConfirmTicketPurchase);
+	Cancel->OnClicked.AddUniqueDynamic(this, &AMyBondageLifePlayerController::CloseTicketConfirmation);
+	ShopPanelWidget->SetIsEnabled(false);
+	Dialog->AddToViewport(300);
+}
+
+void AMyBondageLifePlayerController::ConfirmTicketPurchase()
+{
+	if (!TicketConfirmItem || !TicketConfirmDialog) { return; }
+	const FString Type = TicketConfirmItem->ItemType;
+	const FString Id = TicketConfirmItem->ItemId;
+	const FString Name = TicketConfirmItem->ItemName;
+	const int32 Ticket = TicketConfirmItem->TicketPrice;
+	CloseTicketConfirmation();
+	SubmitShopPurchase(Type, Id, Name, Ticket, true);
+}
+
+void AMyBondageLifePlayerController::CloseTicketConfirmation()
+{
+	if (TicketConfirmDialog)
+	{
+		TicketConfirmDialog->RemoveFromParent();
+		TicketConfirmDialog = nullptr;
+		if (ShopPanelWidget) { ShopPanelWidget->SetIsEnabled(true); }
+	}
+	TicketConfirmItem = nullptr;
+}
+
+void AMyBondageLifePlayerController::SubmitShopPurchase(const FString& ItemType, const FString& ItemId,
+	const FString& Name, int64 TicketPrice, bool bConfirmed)
+{
+	if (!bShopOpen || bShopPurchasePending || (TicketPrice > 0 && !bConfirmed)) { return; }
+	auto* Account = GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>();
+	if (!Account) { return; }
+
+	const bool bTicket = TicketPrice > 0;
+	const FString Currency = bTicket ? TEXT("supporter_coin") : TEXT("money");
+	const auto* Offer = Account->FindShopOffer(ItemType, ItemId);
+	if (!Offer || Offer->Value != Currency ||
+		(bTicket && (!Account->SupportsTicketPriceConfirmation() || Offer->Key != TicketPrice)))
+	{
+		Account->RefreshShopCatalog();
+		ShowBoardcastText(TEXT("商品信息已变动或尚未同步，请稍后重试"));
+		return;
+	}
+	const int64 Balance = bTicket ? Account->GetSupporterCoinBalance() : Account->GetMoney();
+	if (Balance < Offer->Key)
+	{
+		ShowBoardcastText(bTicket ? TEXT("票根不足，无法购买") : TEXT("金币不足，购买失败"));
+		return;
+	}
+
+	const FString RequestId = FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphens);
+	bShopPurchasePending = true;
+	bPendingTicketPurchase = bTicket;
+	PendingShopItemName = Name.IsEmpty() ? ItemId : Name;
+	RefreshShopGrid();
+	Account->PurchaseShopItem(ItemType, ItemId, RequestId, Currency, TicketPrice);
 }
 
 void AMyBondageLifePlayerController::HandleShopPurchaseFinished(bool bSuccess, const FString& ItemId, const FString& ErrorCode)
 {
-	for (UMyBondageLifeShopItemProxy* Proxy : ShopItemProxies)
-	{
-		if (Proxy && Proxy->ItemId == ItemId && Proxy->Button)
-		{
-			Proxy->Button->SetIsEnabled(true);
-			Proxy->Button->SetColorAndOpacity(FLinearColor::White);
-		}
-	}
-
+	const bool bTicket = bPendingTicketPurchase;
+	const FString Name = PendingShopItemName.IsEmpty() ? ItemId : PendingShopItemName;
+	bShopPurchasePending = false;
+	bPendingTicketPurchase = false;
+	PendingShopItemName.Reset();
 	if (bSuccess)
 	{
-		FString ItemName;
-		if (const FMyBondageLifeOutfitItem* Outfit = FMyBondageLifeOutfitCatalog::Find(FName(*ItemId)))
-		{
-			ItemName = Outfit->Name;
-		}
-		else if (const FMyBondageLifeRestraintItem* Restraint = FMyBondageLifeRestraintCatalog::Find(FName(*ItemId)))
-		{
-			ItemName = Restraint->Name;
-		}
-		ShowBoardcastText(FString::Printf(TEXT("\u5DF2\u8D2D\u4E70\u201C%s\u201D"), *ItemName));
-		RefreshShopGrid();
+		ShowBoardcastText(FString::Printf(TEXT("已购买“%s”"), *Name));
 	}
 	else if (ErrorCode == TEXT("INSUFFICIENT_FUNDS"))
 	{
-		ShowBoardcastText(TEXT("余额不足，购买失败"));
+		ShowBoardcastText(bTicket ? TEXT("票根不足，无法购买") : TEXT("余额不足，购买失败"));
+	}
+	else if (ErrorCode == TEXT("PRICE_CHANGED") || ErrorCode == TEXT("CURRENCY_MISMATCH"))
+	{
+		GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>()->RefreshShopCatalog();
+		ShowBoardcastText(TEXT("商品价格或币种已变动，请重新选择"));
 	}
 	else
 	{
-		ShowBoardcastText(FString::Printf(TEXT("\u8D2D\u4E70\u5931\u8D25\uFF08%s\uFF09"), ErrorCode.IsEmpty() ? TEXT("\u672A\u77E5\u9519\u8BEF") : *ErrorCode));
+		ShowBoardcastText(FString::Printf(TEXT("购买失败（%s）"), ErrorCode.IsEmpty() ? TEXT("未知错误") : *ErrorCode));
 	}
 
+	if (bShopOpen) { RefreshShopGrid(); }
 	UpdateShopMoneyText();
 }
 void AMyBondageLifePlayerController::HandleShopChanged()
@@ -6586,34 +6655,41 @@ void AMyBondageLifePlayerController::HandleShopKeyPressed()
 	ToggleShop();
 }
 
-// 导出付费商品清单，供服务端同步 shop_items：mbl.dump_shop_items
+// Exports the client shop catalog for syncing the server's price table.
 static FAutoConsoleCommand GDumpShopItemsCommand(
 	TEXT("mbl.dump_shop_items"),
-	TEXT("Export paid shop items (Price > 0) to Saved/ShopItems.json"),
+	TEXT("Export paid shop items to Saved/ShopItems.json"),
 	FConsoleCommandDelegate::CreateLambda([]()
 	{
-
-		// 重新读取 DataTable，保证改表后 dump 的是最新数据。
 		FMyBondageLifeOutfitCatalog::Refresh();
 		FMyBondageLifeRestraintCatalog::Refresh();
 
-		TArray<FString> Entries;
-		for (const FMyBondageLifeOutfitItem& Item : FMyBondageLifeOutfitCatalog::GetItems())
+		TArray<TSharedPtr<FJsonValue>> Entries;
+		const auto Append = [&Entries](const TCHAR* Type, const auto& Items)
 		{
-			if (Item.Price <= 0.0f) { continue; }
-			Entries.Add(FString::Printf(TEXT("{\"itemType\":\"outfit\",\"itemId\":\"%s\",\"name\":\"%s\",\"price\":%d}"),
-				*Item.ItemId.ToString(), *Item.Name.Replace(TEXT("\\"), TEXT("\\\\")).Replace(TEXT("\""), TEXT("\\\"")), FMath::RoundToInt(Item.Price)));
-		}
-		for (const FMyBondageLifeRestraintItem& Item : FMyBondageLifeRestraintCatalog::GetItems())
-		{
-			if (Item.Price <= 0.0f) { continue; }
-			Entries.Add(FString::Printf(TEXT("{\"itemType\":\"restraint\",\"itemId\":\"%s\",\"name\":\"%s\",\"price\":%d}"),
-				*Item.ItemId.ToString(), *Item.Name.Replace(TEXT("\\"), TEXT("\\\\")).Replace(TEXT("\""), TEXT("\\\"")), FMath::RoundToInt(Item.Price)));
-		}
+			for (const auto& Item : Items)
+			{
+				const bool bTicket = Item.Ticket > 0;
+				const int32 Price = bTicket ? Item.Ticket : FMath::RoundToInt(Item.Price);
+				if (Price <= 0) { continue; }
+				auto Row = MakeShared<FJsonObject>();
+				Row->SetStringField(TEXT("itemType"), Type);
+				Row->SetStringField(TEXT("itemId"), Item.ItemId.ToString());
+				Row->SetStringField(TEXT("name"), Item.Name);
+				Row->SetNumberField(TEXT("price"), Price);
+				Row->SetStringField(TEXT("currency"), bTicket ? TEXT("supporter_coin") : TEXT("money"));
+				Entries.Add(MakeShared<FJsonValueObject>(Row));
+			}
+		};
+		Append(TEXT("outfit"), FMyBondageLifeOutfitCatalog::GetItems());
+		Append(TEXT("restraint"), FMyBondageLifeRestraintCatalog::GetItems());
 
-		const FString Json = FString::Printf(TEXT("{\"items\":[%s]}"), *FString::Join(Entries, TEXT(",")));
+		auto Root = MakeShared<FJsonObject>();
+		Root->SetArrayField(TEXT("items"), Entries);
+		FString Json;
 		const FString FilePath = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("ShopItems.json"));
-		const bool bOk = FFileHelper::SaveStringToFile(Json, *FilePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		const bool bOk = FJsonSerializer::Serialize(Root, TJsonWriterFactory<>::Create(&Json))
+			&& FFileHelper::SaveStringToFile(Json, *FilePath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 		UE_LOG(LogMyBondageLife, Log, TEXT("Shop: dump %d items -> %s (%s)"), Entries.Num(), *FilePath, bOk ? TEXT("ok") : TEXT("failed"));
 	}));
 
