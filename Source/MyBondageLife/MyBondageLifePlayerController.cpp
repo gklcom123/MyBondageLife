@@ -7668,7 +7668,7 @@ void AMyBondageLifePlayerController::ConfirmRoomLight()
 			const bool bLower = Light->ComponentHasTag(LowerTag) || It->ActorHasTag(LowerTag);
 			if (!bUpper && !bLower) { continue; }
 			const float Base = RoomLightBaseIntensities.FindOrAdd(Light, Light->Intensity);
-			const float Intensity = Base * FMath::Lerp(0.3f, 1.0f, static_cast<float>(bUpper ? RoomLightLevels.X : RoomLightLevels.Y));
+			const float Intensity = Base * FMath::Lerp(0.05f, 1.0f, static_cast<float>(bUpper ? RoomLightLevels.X : RoomLightLevels.Y));
 			if (ULightComponent* StandardLight = Cast<ULightComponent>(Light))
 			{
 				StandardLight->SetIntensity(Intensity);
@@ -7691,6 +7691,28 @@ void AMyBondageLifePlayerController::CloseRoomLightPanel()
 		SetMenuInputMode(false);
 		SetGameplayInputBlocked(false);
 	}
+}
+
+void AMyBondageLifePlayerController::UpdateCameraManager(float DeltaSeconds)
+{
+	Super::UpdateCameraManager(DeltaSeconds);
+	if (!IsLocalPlayerController() || !PlayerCameraManager || !GetPawn() || RoomLightWorld.Get() != GetWorld())
+	{
+		return;
+	}
+
+	// Blend between floors at the stairs. The view adjustment keeps exposure
+	// adaptation and emissive materials from washing out the darkest settings.
+	const double UpperWeight = FMath::GetMappedRangeValueClamped(
+		FVector2D(-50.0, 50.0), FVector2D(0.0, 1.0), GetPawn()->GetActorLocation().Z);
+	const double Level = FMath::Lerp(RoomLightLevels.Y, RoomLightLevels.X, UpperWeight);
+	if (Level >= 1.0) { return; }
+
+	const double Gain = FMath::Lerp(0.10, 1.0, FMath::Sqrt(Level));
+	FPostProcessSettings DimRoom;
+	DimRoom.bOverride_ColorGain = true;
+	DimRoom.ColorGain = FVector4(Gain, Gain, Gain, 1.0);
+	PlayerCameraManager->AddCachedPPBlend(DimRoom, 1.0f, VTBlendOrder_Override);
 }
 
 void AMyBondageLifePlayerController::ServerSetRoomBgm_Implementation(int32 BgmId)
