@@ -3559,6 +3559,7 @@ void AMyBondageLifeCharacter::ApplySkinColor()
 	if (!BodyTexture && !HeadTexture) { return; }
 
 	static const FName SkinBaseParam(TEXT("SkinBase"));
+	static const FName EarSlot(TEXT("ear"));
 	TArray<FName> SlotNames = BodyMesh->GetMaterialSlotNames();
 
 	for (int32 MaterialIndex = 0; MaterialIndex < BodyMesh->GetNumMaterials(); ++MaterialIndex)
@@ -3567,7 +3568,7 @@ void AMyBondageLifeCharacter::ApplySkinColor()
 		const FString SlotText = SlotName.ToString().ToLower();
 
 		UTexture2D* Target = nullptr;
-		if (SlotText.Contains(TEXT("head"))) { Target = HeadTexture; }
+		if (SlotText.Contains(TEXT("head")) || SlotName == EarSlot) { Target = HeadTexture; }
 		else if (SlotText.Contains(TEXT("upbody")) || SlotText.Contains(TEXT("leg")) || SlotText.Contains(TEXT("yatoe"))
 			|| SlotText.Contains(TEXT("feet")) || SlotText.Contains(TEXT("hand")))
 		{
