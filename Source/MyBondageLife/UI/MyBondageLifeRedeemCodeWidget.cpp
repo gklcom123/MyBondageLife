@@ -56,7 +56,7 @@ void UMyBondageLifeRedeemCodeWidget::UpdateBalance()
 	const auto* Account = GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>();
 	if (Account)
 	{
-		W_Balance->SetText(FText::FromString(FString::Printf(TEXT("外观币余额  %lld"), Account->GetSupporterCoinBalance())));
+		W_Balance->SetText(FText::FromString(FString::Printf(TEXT("时尚票根余额  %lld"), Account->GetSupporterCoinBalance())));
 	}
 }
 
