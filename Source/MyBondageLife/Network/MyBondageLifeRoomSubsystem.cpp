@@ -79,6 +79,7 @@ void UMyBondageLifeRoomSubsystem::Initialize(FSubsystemCollectionBase& Collectio
 
 void UMyBondageLifeRoomSubsystem::Deinitialize()
 {
+	bShuttingDown = true;
 	UE_LOG(LogMyBondageLife, Log, TEXT("Connect: hide (deinit)"));
 	HideConnectingOverlay();
 	FTSTicker::GetCoreTicker().RemoveTicker(ConnectingTickerHandle);
@@ -463,7 +464,7 @@ void UMyBondageLifeRoomSubsystem::LeaveRoom()
 void UMyBondageLifeRoomSubsystem::SendRequest(const FString& Path, const FString& Verb,
 	const TSharedPtr<FJsonObject>& Body, TFunction<void(bool, int32, const FString&)> OnDone)
 {
-	if (!OnDone)
+	if (!OnDone || bShuttingDown)
 	{
 		return;
 	}
@@ -499,21 +500,25 @@ void UMyBondageLifeRoomSubsystem::SendRequest(const FString& Path, const FString
 
 	Request->SetTimeout(RoomRequestTimeoutSeconds);
 	Request->OnProcessRequestComplete().BindLambda(
-		[OnDone = MoveTemp(OnDone)](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
+		[WeakThis = TWeakObjectPtr(this), OnDone = MoveTemp(OnDone)](
+			FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully) mutable
 		{
+			const UMyBondageLifeRoomSubsystem* Self = WeakThis.Get();
+			if (!Self || Self->bShuttingDown || !OnDone) { return; }
+			TFunction<void(bool, int32, const FString&)> Completion = MoveTemp(OnDone);
 			if (!bConnectedSuccessfully || !HttpResponse.IsValid())
 			{
-				OnDone(false, 0, FString());
+				Completion(false, 0, FString());
 				return;
 			}
 
 			const int32 StatusCode = HttpResponse->GetResponseCode();
-			OnDone(StatusCode >= 200 && StatusCode < 300, StatusCode, HttpResponse->GetContentAsString());
+			Completion(StatusCode >= 200 && StatusCode < 300, StatusCode, HttpResponse->GetContentAsString());
 		});
 
 	if (!Request->ProcessRequest())
 	{
-		OnDone(false, 0, FString());
+		Request->OnProcessRequestComplete().ExecuteIfBound(Request, nullptr, false);
 	}
 }
 

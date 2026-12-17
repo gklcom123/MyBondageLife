@@ -34,6 +34,9 @@
 #include "Misc/Guid.h"
 #include "Components/TextBlock.h"
 #include "Components/Button.h"
+#include "Components/Slider.h"
+#include "Components/LightComponent.h"
+#include "Components/SkyLightComponent.h"
 #include "Components/GridPanel.h"
 #include "Components/PanelSlot.h"
 #include "Components/RichTextBlock.h"
@@ -100,6 +103,7 @@
 #include "Core/MyBondageLifeHairCatalog.h"
 
 #include "Core/MyBondageLifeRoomBgmActor.h"
+#include "Core/MyBondageLifeRoomLightActor.h"
 #include "Core/MyBondageLifeBgmCatalog.h"
 #include "UI/MyBondageLifeBgmListWidget.h"
 
@@ -1895,6 +1899,11 @@ void AMyBondageLifePlayerController::AcknowledgePossession(APawn* InPawn)
 
 void AMyBondageLifePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (UUserWidget* Panel = RoomLightPanel.Get())
+	{
+		Panel->RemoveFromParent();
+		RoomLightPanel.Reset();
+	}
 	CloseTicketConfirmation();
 	ClearTractionChains();
 	// 房主关闭游戏时，尽量先通知所有客机，避免它们进入重连等待。
@@ -3465,6 +3474,11 @@ void AMyBondageLifePlayerController::HandleInteractPressed()
 
 void AMyBondageLifePlayerController::HandleSitKeyPressed()
 {
+	if (TryOpenRoomLightPanel())
+	{
+		return;
+	}
+
 	if (TryOpenBgmPanel())
 	{
 		return;
@@ -4003,6 +4017,12 @@ void AMyBondageLifePlayerController::CloseRuleDetailPanel()
 
 bool AMyBondageLifePlayerController::HandleEscapePanels()
 {
+	if (RoomLightPanel.IsValid())
+	{
+		CloseRoomLightPanel();
+		return true;
+	}
+
 	// 高潮期间忽略所有快捷键（含 ESC）。
 	if (bClimaxLocked)
 	{
@@ -7431,8 +7451,13 @@ void AMyBondageLifePlayerController::UpdateBgmProximity()
 	}
 	if (BgmHintWidget)
 	{
-		BgmHintWidget->SetHintText(CanChangeBgm() ? TEXT("\u6309[R]\u66F4\u6539\u623F\u95F4\u97F3\u4E50") : TEXT("\u65E0\u6CD5\u66F4\u6539BGM"));
-		BgmHintWidget->SetVisibility((Near && !BgmPanel.IsValid()) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		const bool bNearLight = FindNearestRoomLightActor() != nullptr;
+		const bool bCanManage = (Near || bNearLight) && CanManageRoom();
+		BgmHintWidget->SetHintText(bNearLight
+			? (bCanManage ? TEXT("按[R]修改房间灯光亮度") : TEXT("无权修改房间灯光"))
+			: (bCanManage ? TEXT("按[R]更改房间音乐") : TEXT("无法更改BGM")));
+		const bool bShowHint = (Near || bNearLight) && !BgmPanel.IsValid() && !RoomLightPanel.IsValid();
+		BgmHintWidget->SetVisibility(bShowHint ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 }
 
@@ -7442,7 +7467,7 @@ bool AMyBondageLifePlayerController::TryOpenBgmPanel()
 	if (!GetWorld() || !GetWorld()->IsGameWorld()) { return false; }
 	if (!NearBgmActor.IsValid()) { NearBgmActor = FindNearestBgmActor(); }
 	if (!NearBgmActor.IsValid() || BgmPanel.IsValid()) { return BgmPanel.IsValid(); }
-	if (!CanChangeBgm()) { return true; }
+	if (!CanManageRoom()) { return true; }
 
 	UClass* PanelClass = LoadClass<UMyBondageLifeBgmListWidget>(nullptr, TEXT("/Game/UI/WBP_BGMList.WBP_BGMList_C"));
 	if (!PanelClass)
@@ -7491,7 +7516,7 @@ void AMyBondageLifePlayerController::HandleBgmChosen(int32 BgmId)
 		}
 	}
 }
-AMyBondageLifeRoomBgmActor* AMyBondageLifePlayerController::FindNearestBgmActor()
+AMyBondageLifeRoomBgmActor* AMyBondageLifePlayerController::FindNearestBgmActor() const
 {
 	APawn* MyPawn = GetPawn();
 	if (!MyPawn || !GetWorld()) { return nullptr; }
@@ -7511,16 +7536,16 @@ AMyBondageLifeRoomBgmActor* AMyBondageLifePlayerController::FindNearestBgmActor(
 	}
 	return Best;
 }
-bool AMyBondageLifePlayerController::CanChangeBgm() const
+bool AMyBondageLifePlayerController::CanManageRoom() const
 {
 	UGameInstance* GameInstance = GetGameInstance();
 	const UMyBondageLifeAccountSubsystem* Account = GameInstance ? GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
 	const UMyBondageLifeSessionSubsystem* Session = GameInstance ? GameInstance->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr;
 	if (!Account || !Session) { return false; }
+	if (Session->IsHosting()) { return true; }
 
 	const FString Me = Account->GetAccountName();
 	const FString Host = Session->GetRoomHostAccount();
-	UE_LOG(LogMyBondageLife, Log, TEXT("BGM perm: me=%s uid=%s host=%s admins=[%s]"), *Me, *Account->GetOwnUid(), *Host, *Session->GetRoomAdminsCsv());
 	if (!Host.IsEmpty() && Me.Equals(Host, ESearchCase::IgnoreCase)) { return true; }
 
 	TArray<FString> Admins;
@@ -7543,6 +7568,131 @@ void AMyBondageLifePlayerController::CloseBgmPanel()
 	SetMenuInputMode(false);
 	SetGameplayInputBlocked(false);
 }
+
+AMyBondageLifeRoomLightActor* AMyBondageLifePlayerController::FindNearestRoomLightActor() const
+{
+	if (!GetPawn() || !GetWorld()) { return nullptr; }
+
+	AMyBondageLifeRoomLightActor* Nearest = nullptr;
+	double BestDistance = TNumericLimits<double>::Max();
+	const FVector Location = GetPawn()->GetActorLocation();
+	for (TActorIterator<AMyBondageLifeRoomLightActor> It(GetWorld()); It; ++It)
+	{
+		const double Distance = FVector::DistSquared(Location, It->GetInteractionLocation());
+		if (Distance <= FMath::Square(It->InteractionRange) && Distance < BestDistance)
+		{
+			Nearest = *It;
+			BestDistance = Distance;
+		}
+	}
+	const AMyBondageLifeRoomBgmActor* NearbyBgm = Nearest ? FindNearestBgmActor() : nullptr;
+	if (NearbyBgm && FVector::DistSquared(Location, NearbyBgm->GetInteractionLocation()) < BestDistance)
+	{
+		return nullptr;
+	}
+	return Nearest;
+}
+
+bool AMyBondageLifePlayerController::TryOpenRoomLightPanel()
+{
+	if (RoomLightPanel.IsValid()) { return true; }
+	if (bInFurniture) { return false; }
+	if (!IsLocalPlayerController() || !MainHudWidget || !FindNearestRoomLightActor()) { return false; }
+	if (!CanManageRoom() || bGameplayInputBlocked || bChatTextInput) { return true; }
+
+	const TSubclassOf<UUserWidget> PanelClass = LoadClass<UUserWidget>(
+		nullptr, TEXT("/Game/UI/WBP_RoomLightControl.WBP_RoomLightControl_C"));
+	UUserWidget* Panel = PanelClass ? CreateWidget<UUserWidget>(this, PanelClass) : nullptr;
+	if (!Panel || !Panel->WidgetTree) { return true; }
+
+	USlider* Upper = Panel->WidgetTree->FindWidget<USlider>(TEXT("W_ControlSlider_UpRoom"));
+	USlider* Lower = Panel->WidgetTree->FindWidget<USlider>(TEXT("W_ControlSlider_DownRoom"));
+	UButton* Confirm = Panel->WidgetTree->FindWidget<UButton>(TEXT("W_Confirm"));
+	UButton* Cancel = Panel->WidgetTree->FindWidget<UButton>(TEXT("W_Cancel"));
+	if (!Upper || !Lower || !Confirm || !Cancel)
+	{
+		UE_LOG(LogMyBondageLife, Warning, TEXT("WBP_RoomLightControl is missing a slider or button"));
+		return true;
+	}
+
+	if (RoomLightWorld.Get() != GetWorld())
+	{
+		RoomLightWorld = GetWorld();
+		RoomLightLevels = FVector2D(1.0, 1.0);
+		RoomLightBaseIntensities.Reset();
+	}
+	Upper->SetMinValue(0.0f);
+	Upper->SetMaxValue(1.0f);
+	Lower->SetMinValue(0.0f);
+	Lower->SetMaxValue(1.0f);
+	Upper->SetValue(RoomLightLevels.X);
+	Lower->SetValue(RoomLightLevels.Y);
+	Confirm->OnClicked.AddUniqueDynamic(this, &AMyBondageLifePlayerController::ConfirmRoomLight);
+	Cancel->OnClicked.AddUniqueDynamic(this, &AMyBondageLifePlayerController::CloseRoomLightPanel);
+
+	RoomLightPanel = Panel;
+	Panel->AddToViewport(60);
+	SetGameplayInputBlocked(true);
+	FInputModeGameAndUI InputMode;
+	InputMode.SetWidgetToFocus(Panel->TakeWidget());
+	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	InputMode.SetHideCursorDuringCapture(false);
+	SetInputMode(InputMode);
+	SetShowMouseCursor(true);
+	return true;
+}
+
+void AMyBondageLifePlayerController::ConfirmRoomLight()
+{
+	UUserWidget* Panel = RoomLightPanel.Get();
+	if (!Panel) { return; }
+	if (!CanManageRoom() || RoomLightWorld.Get() != GetWorld())
+	{
+		CloseRoomLightPanel();
+		return;
+	}
+
+	const USlider* Upper = Panel->WidgetTree->FindWidget<USlider>(TEXT("W_ControlSlider_UpRoom"));
+	const USlider* Lower = Panel->WidgetTree->FindWidget<USlider>(TEXT("W_ControlSlider_DownRoom"));
+	RoomLightLevels = FVector2D(FMath::Clamp(Upper->GetValue(), 0.0f, 1.0f), FMath::Clamp(Lower->GetValue(), 0.0f, 1.0f));
+
+	// Keep the original intensities so repeated edits always scale the level's authored lighting.
+	const FName UpperTag(TEXT("RoomLight_Upper"));
+	const FName LowerTag(TEXT("RoomLight_Lower"));
+	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
+	{
+		TInlineComponentArray<ULightComponentBase*> Lights(*It);
+		for (ULightComponentBase* Light : Lights)
+		{
+			const bool bUpper = Light->ComponentHasTag(UpperTag) || It->ActorHasTag(UpperTag);
+			const bool bLower = Light->ComponentHasTag(LowerTag) || It->ActorHasTag(LowerTag);
+			if (!bUpper && !bLower) { continue; }
+			const float Base = RoomLightBaseIntensities.FindOrAdd(Light, Light->Intensity);
+			const float Intensity = Base * FMath::Lerp(0.3f, 1.0f, static_cast<float>(bUpper ? RoomLightLevels.X : RoomLightLevels.Y));
+			if (ULightComponent* StandardLight = Cast<ULightComponent>(Light))
+			{
+				StandardLight->SetIntensity(Intensity);
+			}
+			else if (USkyLightComponent* Sky = Cast<USkyLightComponent>(Light))
+			{
+				Sky->SetIntensity(Intensity);
+			}
+		}
+	}
+	CloseRoomLightPanel();
+}
+
+void AMyBondageLifePlayerController::CloseRoomLightPanel()
+{
+	if (UUserWidget* Panel = RoomLightPanel.Get())
+	{
+		RoomLightPanel.Reset();
+		Panel->RemoveFromParent();
+		SetMenuInputMode(false);
+		SetGameplayInputBlocked(false);
+	}
+}
+
 void AMyBondageLifePlayerController::ServerSetRoomBgm_Implementation(int32 BgmId)
 {
 	if (!GetWorld()) { return; }

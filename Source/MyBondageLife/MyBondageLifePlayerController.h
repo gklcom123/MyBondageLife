@@ -141,9 +141,17 @@ public:
 	UFUNCTION(Server, Reliable) void ServerSetRoomBgm(int32 BgmId);
 	void UpdateBgmProximity();
 	bool TryOpenBgmPanel();
-	class AMyBondageLifeRoomBgmActor* FindNearestBgmActor();
-	bool CanChangeBgm() const;
+	class AMyBondageLifeRoomBgmActor* FindNearestBgmActor() const;
+	bool CanManageRoom() const;
 	UFUNCTION() void CloseBgmPanel();
+	class AMyBondageLifeRoomLightActor* FindNearestRoomLightActor() const;
+	bool TryOpenRoomLightPanel();
+	UFUNCTION() void ConfirmRoomLight();
+	UFUNCTION() void CloseRoomLightPanel();
+	TWeakObjectPtr<UUserWidget> RoomLightPanel;
+	TWeakObjectPtr<UWorld> RoomLightWorld;
+	TMap<TWeakObjectPtr<class ULightComponentBase>, float> RoomLightBaseIntensities;
+	FVector2D RoomLightLevels = FVector2D(1.0, 1.0);
 	TObjectPtr<class UMyBondageLifeSitHintWidget> BgmHintWidget;
 	TWeakObjectPtr<class UMyBondageLifeBgmListWidget> BgmPanel;
 	TWeakObjectPtr<class AMyBondageLifeRoomBgmActor> NearBgmActor;
@@ -808,7 +816,7 @@ public:
 	UPROPERTY(Transient)
 	TObjectPtr<class UMyBondageLifeSitHintWidget> SeatHintWidget;
 
-	void HandleSitKeyPressed();
+	UFUNCTION() void HandleSitKeyPressed();
 
 	/** G：靠近好友时打开对方拘束页。 */
 	void HandleFriendInteractKeyPressed();

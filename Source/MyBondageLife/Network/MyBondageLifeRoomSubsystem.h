@@ -143,6 +143,7 @@ protected:
 
 	FTimerHandle HeartbeatTimer;
 	bool bRequestInFlight = false;
+	bool bShuttingDown = false;
 	int32 JoinGeneration = 0;
 
 	/** Persistent Slate overlay: survives ClientTravel, unlike the menu widget. */
