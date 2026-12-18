@@ -104,6 +104,7 @@ protected:
 	UFUNCTION() void HandleDedicatedStop();
 	UFUNCTION() void HandleDedicatedUnbind();
 	UFUNCTION() void HandleDedicatedDownload();
+	UFUNCTION() void HandleDedicatedChecksumDownload();
 	UFUNCTION() void HandleDedicatedSettings();
 	UFUNCTION() void HandleDedicatedStart();
 	UFUNCTION() void HandleExplicitEos();
@@ -119,11 +120,11 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<UButton> DedicatedStopButton;
 	UPROPERTY(Transient) TObjectPtr<UButton> DedicatedUnbindButton;
 	UPROPERTY(Transient) TObjectPtr<UButton> DedicatedDownloadButton;
+	UPROPERTY(Transient) TObjectPtr<UButton> DedicatedChecksumButton;
 	UPROPERTY(Transient) TObjectPtr<UButton> DedicatedSettingsButton;
 	FString DedicatedRoomId;
 	FString DedicatedBindingStatus;
 	FString DedicatedRoomStatus;
-	FString DedicatedBootstrapUrl;
 	FString DedicatedPairingId;
 	FString DedicatedPairingCode;
 	FString DedicatedSettingsRoomId;

@@ -19,6 +19,12 @@
 #include "Network/MyBondageLifeRoomSubsystem.h"
 #include "TimerManager.h"
 
+namespace
+{
+	constexpr TCHAR DedicatedServerDownloadUrl[] = TEXT("https://mega.nz/file/Qrsm3IaZ#1ATpdFUMlcvqNEZrhjdkoe-xWCwODWEW12Ma9YQkPzc");
+	constexpr TCHAR DedicatedServerChecksumUrl[] = TEXT("https://mega.nz/file/c2NXFRoB#r9D0cD54KOILhBeyHzDhHuQwWduSA7RCfnJGglqltWM");
+}
+
 UMyBondageLifeRoomSubsystem* UMainSceneWidget::GetRoomService() const
 {
 	return GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeRoomSubsystem>() : nullptr;
@@ -78,8 +84,10 @@ void UMainSceneWidget::OpenDedicatedPanel(bool bChooseHosting)
 		DedicatedStopButton->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedStop);
 		DedicatedUnbindButton = CreateMenuButton(Column, TEXT("解除服务器绑定"), 45, true);
 		DedicatedUnbindButton->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedUnbind);
-		DedicatedDownloadButton = CreateMenuButton(Column, TEXT("下载服务器程序 BAT"), 45, true);
+		DedicatedDownloadButton = CreateMenuButton(Column, TEXT("下载自建服务器包"), 45, true);
 		DedicatedDownloadButton->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedDownload);
+		DedicatedChecksumButton = CreateMenuButton(Column, TEXT("下载 SHA256 校验文件"), 45, true);
+		DedicatedChecksumButton->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedChecksumDownload);
 		CreateMenuButton(Column, TEXT("刷新状态"), 45, true)->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedRefresh);
 		CreateMenuButton(Column, TEXT("关闭"), 45, true)->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedPanelClose);
 	}
@@ -90,11 +98,13 @@ void UMainSceneWidget::OpenDedicatedPanel(bool bChooseHosting)
 	DedicatedEosButton->SetIsEnabled(false);
 	DedicatedStartButton->SetVisibility(bChooseHosting ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	for (UButton* ManagementButton : { DedicatedPairButton.Get(), DedicatedConfirmButton.Get(), DedicatedSettingsButton.Get(),
-		DedicatedStopButton.Get(), DedicatedUnbindButton.Get(), DedicatedDownloadButton.Get() })
+		DedicatedStopButton.Get(), DedicatedUnbindButton.Get() })
 	{
 		ManagementButton->SetVisibility(bChooseHosting ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 		ManagementButton->SetIsEnabled(false);
 	}
+	DedicatedDownloadButton->SetVisibility(bChooseHosting ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	DedicatedChecksumButton->SetVisibility(bChooseHosting ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 	DedicatedStartButton->SetIsEnabled(false);
 	ShowDedicatedMessage(FText::GetEmpty());
 	DedicatedStatusLabel->SetText(FText::FromString(TEXT("正在查询服务器状态…")));
@@ -149,8 +159,6 @@ void UMainSceneWidget::ApplyDedicatedStatus(const FJsonObject& Result)
 	Result.TryGetStringField(TEXT("bindingStatus"), DedicatedBindingStatus);
 	Result.TryGetStringField(TEXT("status"), DedicatedRoomStatus);
 	Result.TryGetBoolField(TEXT("deviceOnline"), bDedicatedDeviceOnline);
-	DedicatedBootstrapUrl.Reset();
-	Result.TryGetStringField(TEXT("bootstrapUrl"), DedicatedBootstrapUrl);
 	const bool bBound = DedicatedBindingStatus == TEXT("bound");
 	if (bBound)
 	{
@@ -177,10 +185,7 @@ void UMainSceneWidget::ApplyDedicatedStatus(const FJsonObject& Result)
 	DedicatedSettingsButton->SetIsEnabled(!DedicatedRoomId.IsEmpty());
 	DedicatedStopButton->SetIsEnabled(bBound && HostingMode == TEXT("dedicated"));
 	DedicatedUnbindButton->SetIsEnabled(bBound);
-	DedicatedDownloadButton->SetIsEnabled(DedicatedBootstrapUrl.StartsWith(TEXT("https://")));
 	DedicatedEosButton->SetIsEnabled(!bDedicatedWaitingForRoom);
-	DedicatedDownloadButton->SetToolTipText(DedicatedBootstrapUrl.StartsWith(TEXT("https://")) ? FText::GetEmpty()
-		: FText::FromString(TEXT("官方服务器程序尚未开放下载")));
 	DedicatedStartButton->SetIsEnabled(bBound && !bDedicatedWaitingForRoom);
 	bDedicatedSettingsMapLocked = bRunning;
 	if (bDedicatedChooseHosting && bRunning && !bDedicatedWaitingForRoom)
@@ -299,12 +304,12 @@ void UMainSceneWidget::HandleDedicatedUnbind()
 
 void UMainSceneWidget::HandleDedicatedDownload()
 {
-	if (DedicatedBootstrapUrl.StartsWith(TEXT("https://")))
-	{
-		const FString FileUrl = DedicatedBootstrapUrl.EndsWith(TEXT("/"))
-			? DedicatedBootstrapUrl + TEXT("StartServer.bat") : DedicatedBootstrapUrl;
-		FPlatformProcess::LaunchURL(*FileUrl, nullptr, nullptr);
-	}
+	FPlatformProcess::LaunchURL(DedicatedServerDownloadUrl, nullptr, nullptr);
+}
+
+void UMainSceneWidget::HandleDedicatedChecksumDownload()
+{
+	FPlatformProcess::LaunchURL(DedicatedServerChecksumUrl, nullptr, nullptr);
 }
 
 void UMainSceneWidget::HandleDedicatedSettings()
