@@ -1,24 +1,35 @@
 #Requires -Version 7.2
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)]
     [uri]$ApiBase,
 
     [Parameter(Mandatory)]
     [string]$ServerExecutable,
 
-    [Parameter(Mandatory)]
     [System.Net.IPAddress]$PublicAddress,
 
     [ValidateRange(1024,65535)]
     [int]$Port = 43771,
 
+    [uint32]$CompatibleEngineChangelist = 55116800,
+
     [string]$StateDirectory = (Join-Path $env:LOCALAPPDATA 'MyBondageLife/DedicatedDevice')
 )
 
 $ErrorActionPreference = 'Stop'
+if (!$ApiBase) {
+    $apiFile = Join-Path $PSScriptRoot 'OfficialApi.txt'
+    $ApiBase = if (Test-Path -LiteralPath $apiFile -PathType Leaf) {
+        [uri](Get-Content -LiteralPath $apiFile -Raw).Trim()
+    } else {
+        [uri](Read-Host '请输入官方 HTTPS API 基础地址')
+    }
+}
+if (!$PublicAddress) {
+    $PublicAddress = [System.Net.IPAddress]::Parse((Read-Host '请输入服务器公网 IPv4 地址'))
+}
 $baseUrl = $ApiBase.AbsoluteUri.TrimEnd('/')
-if ($ApiBase.UserInfo -or $ApiBase.Query -or $ApiBase.Fragment -or
+if (!$ApiBase.IsAbsoluteUri -or $ApiBase.UserInfo -or $ApiBase.Query -or $ApiBase.Fragment -or
     ($ApiBase.Scheme -ne 'https' -and !($ApiBase.Scheme -eq 'http' -and $ApiBase.Host -eq '127.0.0.1'))) {
     throw 'Use an official HTTPS API URL, or http://127.0.0.1 for a local test.'
 }
@@ -49,13 +60,14 @@ function Invoke-RoomApi([string]$Method, [string]$Path, $Payload, [string]$Crede
         TimeoutSec = 5
         SkipHttpErrorCheck = $true
         MaximumRedirection = 0
+        Headers = @{ 'ngrok-skip-browser-warning' = '1' }
     }
     if ($Payload) {
         $parameters.ContentType = 'application/json'
         $parameters.Body = ConvertTo-Json -InputObject $Payload -Compress
     }
     if ($Credential) {
-        $parameters.Headers = @{ Authorization = "Bearer $Credential" }
+        $parameters.Headers['Authorization'] = "Bearer $Credential"
     }
     $response = Invoke-WebRequest @parameters
     return @{
@@ -100,6 +112,9 @@ function Start-RoomProcess($Configuration) {
     if (!$ApiBase.IsLoopback) {
         $processInfo.ArgumentList.Add('-MBLRequireEncryption')
     }
+    if ($CompatibleEngineChangelist) {
+        $processInfo.ArgumentList.Add("-networkversionoverride=$CompatibleEngineChangelist")
+    }
     $processInfo.Environment['MBL_DEVICE_CREDENTIAL'] = $deviceCredential
     $processInfo.Environment['MBL_OFFICIAL_API'] = $baseUrl
     $script:child = [System.Diagnostics.Process]::Start($processInfo)
@@ -117,7 +132,7 @@ try {
         $deviceCredential = ConvertFrom-SecureString (ConvertTo-SecureString $binding.credential) -AsPlainText
     }
     else {
-        $code = ConvertFrom-SecureString (Read-Host 'Enter the one-time pairing code' -AsSecureString) -AsPlainText
+        $code = ConvertFrom-SecureString (Read-Host '请输入游戏中生成的一次性绑定码' -AsSecureString) -AsPlainText
         $deviceId = [guid]::NewGuid().ToString('D')
         $challenge = [Convert]::ToHexString([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
         $claim = Invoke-RoomApi 'POST' '/dedicated/pairing/claim' @{
@@ -178,6 +193,8 @@ try {
                 endpoint = "${PublicAddress}:$Port"
                 playerCount = if ($ready) { [int]$gameStatus.playerCount } else { 0 }
                 ready = $ready
+                buildVersion = if ($ready) { [string]$gameStatus.buildVersion } else { $null }
+                networkCompatibility = if ($ready) { [string]$gameStatus.networkCompatibility } else { $null }
             } $deviceCredential
         }
         catch {

@@ -142,6 +142,7 @@ void UMyBondageLifeGameInstance::ReceivedNetworkEncryptionToken(const FString& E
 	FString Payload;
 	FJsonSerializer::Serialize(Body, TJsonWriterFactory<>::Create(&Payload));
 	const FHttpRequestRef Request = FHttpModule::Get().CreateRequest();
+	Request->SetHeader(TEXT("ngrok-skip-browser-warning"), TEXT("1"));
 	Request->SetURL(Api + TEXT("/dedicated/admissions/transport-key"));
 	Request->SetVerb(TEXT("POST"));
 	Request->SetHeader(TEXT("Authorization"), TEXT("Bearer ") + Credential);

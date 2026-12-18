@@ -16,6 +16,7 @@
 #include "Interfaces/IHttpResponse.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/NetworkVersion.h"
 #include "Misc/Parse.h"
 #include "MyBondageLife.h"
 #include "Network/MyBondageLifeSessionSubsystem.h"
@@ -322,6 +323,8 @@ void UMyBondageLifeRoomSubsystem::JoinRoom(const FString& RoomId, const FString&
 	if (!Challenge.IsEmpty())
 	{
 		JoinBody->SetStringField(TEXT("challenge"), Challenge);
+		JoinBody->SetStringField(TEXT("networkCompatibility"), FString::Printf(TEXT("%u"), FNetworkVersion::GetLocalNetworkVersion()));
+		JoinBody->SetStringField(TEXT("buildVersion"), FNetworkVersion::GetProjectVersion());
 	}
 	SendRequest(FString::Printf(TEXT("/rooms/%s/join"), *RoomId), TEXT("POST"), JoinBody,
 		[this, Generation, Challenge](bool bSuccess, int32 StatusCode, const FString& Body)
@@ -555,6 +558,7 @@ void UMyBondageLifeRoomSubsystem::SendRequest(const FString& Path, const FString
 	const FString Url = FString::Printf(TEXT("%s%s"), *UMyBondageLifeAccountSubsystem::GetServerUrl(), *Path);
 
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Request = FHttpModule::Get().CreateRequest();
+	Request->SetHeader(TEXT("ngrok-skip-browser-warning"), TEXT("1"));
 	Request->SetURL(Url);
 	Request->SetVerb(Verb);
 	Request->SetHeader(TEXT("Accept"), TEXT("application/json"));
@@ -976,6 +980,7 @@ FText UMyBondageLifeRoomSubsystem::MakeErrorText(int32 StatusCode, const FString
 
 	if (ErrorCode == TEXT("DEVICE_OFFLINE")) { return FText::FromString(TEXT("服务器设备离线，请先启动服务器程序")); }
 	if (ErrorCode == TEXT("ROOM_STARTING")) { return FText::FromString(TEXT("服务器房间正在启动")); }
+	if (ErrorCode == TEXT("VERSION_MISMATCH")) { return FText::FromString(TEXT("游戏与自建服务器版本不匹配，请更新到同一发行版本后重试")); }
 	if (ErrorCode == TEXT("ROOM_STOPPED")) { return FText::FromString(TEXT("服务器房间已关闭或尚未就绪")); }
 	if (ErrorCode == TEXT("ROOM_FULL")) { return FText::FromString(TEXT("房间已满")); }
 	if (ErrorCode == TEXT("ROOM_RUNNING")) { return FText::FromString(TEXT("房间运行中，关停后才能更换地图")); }

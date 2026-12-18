@@ -88,6 +88,15 @@ void UMainSceneWidget::OpenDedicatedPanel(bool bChooseHosting)
 		DedicatedDownloadButton->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedDownload);
 		DedicatedChecksumButton = CreateMenuButton(Column, TEXT("下载 SHA256 校验文件"), 45, true);
 		DedicatedChecksumButton->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedChecksumDownload);
+		DedicatedInstallHelpButton = CreateMenuButton(Column, TEXT("安装说明"), 45, true);
+		DedicatedInstallHelpButton->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedInstallHelp);
+		DedicatedInstallHelpText = AddText(
+			TEXT("1. 下载服务器 ZIP 和校验文件，核对 SHA256 后解压到 Windows 服务器。\n")
+			TEXT("2. 安装 PowerShell 7.2 或更新版本，在防火墙放行入站 UDP 43771。通过路由器上网时，把 UDP 43771 转发到这台设备。\n")
+			TEXT("3. 在游戏生成服务器绑定码，双击解压目录里的 StartServer.bat，按提示填公网 IPv4 和绑定码，再回游戏点「确认绑定」。\n")
+			TEXT("4. 保持启动窗口运行。在主菜单点「创建房间」→「进入自建服务器房间」。要停房时，在「我的服务器」点「关闭服务器房间」。\n")
+			TEXT("更新时下载与游戏同一发行版本的服务器包，新旧版本分别解压。详细步骤见压缩包中的《安装说明》。"), 19);
+		DedicatedInstallHelpText->SetJustification(ETextJustify::Left);
 		CreateMenuButton(Column, TEXT("刷新状态"), 45, true)->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedRefresh);
 		CreateMenuButton(Column, TEXT("关闭"), 45, true)->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedPanelClose);
 	}
@@ -105,6 +114,8 @@ void UMainSceneWidget::OpenDedicatedPanel(bool bChooseHosting)
 	}
 	DedicatedDownloadButton->SetVisibility(bChooseHosting ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 	DedicatedChecksumButton->SetVisibility(bChooseHosting ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	DedicatedInstallHelpButton->SetVisibility(bChooseHosting ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+	DedicatedInstallHelpText->SetVisibility(ESlateVisibility::Collapsed);
 	DedicatedStartButton->SetIsEnabled(false);
 	ShowDedicatedMessage(FText::GetEmpty());
 	DedicatedStatusLabel->SetText(FText::FromString(TEXT("正在查询服务器状态…")));
@@ -310,6 +321,12 @@ void UMainSceneWidget::HandleDedicatedDownload()
 void UMainSceneWidget::HandleDedicatedChecksumDownload()
 {
 	FPlatformProcess::LaunchURL(DedicatedServerChecksumUrl, nullptr, nullptr);
+}
+
+void UMainSceneWidget::HandleDedicatedInstallHelp()
+{
+	DedicatedInstallHelpText->SetVisibility(DedicatedInstallHelpText->IsVisible()
+		? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 }
 
 void UMainSceneWidget::HandleDedicatedSettings()

@@ -6,6 +6,8 @@
 #include "GameFramework/GameModeBase.h"
 #include "MyBondageLifeGameMode.generated.h"
 
+class FJsonObject;
+
 /**
  *  Simple GameMode for a third person game
  */
@@ -27,9 +29,9 @@ public:
 	virtual FString InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId,
 		const FString& Options, const FString& Portal = TEXT("")) override;
 
-private:
 	bool IsManagedDedicatedRoom() const;
 
+private:
 	struct FAdmission
 	{
 		FString Account;
@@ -38,16 +40,27 @@ private:
 	};
 
 	void PublishDedicatedStatus();
+	void RefreshDedicatedRoomState();
+	bool ApplyDedicatedRoomState(const FJsonObject& Snapshot, bool bFull);
+	void PreLoginWhenRoomStateReady(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId,
+		const FOnPreLoginCompleteDelegate& OnComplete, double Deadline);
 
 	FString DeviceCredential;
 	FString OfficialApi;
 	FString RoomId;
 	FString InstanceId;
 	FString StatusFile;
+	FString MapName;
+	FDateTime RoomStateVersion;
+	double LastFullRoomState = 0.0;
+	bool bRoomStateReady = false;
+	bool bRoomStateRequestPending = false;
+	TMap<FString, FString> DedicatedFurnitureOccupants;
 	int32 Generation = 0;
 	uint32 SupervisorPid = 0;
 	TMap<FString, FAdmission> PendingAdmissions;
 	FTimerHandle DedicatedStatusTimer;
+	FTimerHandle DedicatedRoomStateTimer;
 };
 
 

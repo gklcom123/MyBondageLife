@@ -91,6 +91,7 @@ public:
 	bool IsDedicatedRoomOwner() const;
 	bool IsDedicatedConnection() const { return bInSession && bDedicatedConnection; }
 	bool GetDedicatedWriteContext(FString& OutInstanceId, int32& OutGeneration, uint64& OutJoinSerial) const;
+	const FString& GetDedicatedMapName() const { return DedicatedMapName; }
 	void HandleStaleDedicatedWrite(uint64 RequestJoinSerial);
 	const FString& GetCurrentRoomId() const { return RoomId; }
 
@@ -185,6 +186,7 @@ private:
 	bool bHosting = false;
 	bool bDedicatedConnection = false;
 	FString DedicatedInstanceId;
+	FString DedicatedMapName;
 	int32 DedicatedGeneration = 0;
 	uint64 DedicatedJoinSerial = 0;
 	bool bHostingEOS = false;

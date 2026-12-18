@@ -151,6 +151,7 @@ void UMyBondageLifeAccountSubsystem::SendAuthRequest(const FString& Path, const 
 	const FString Url = FString::Printf(TEXT("%s/auth/%s"), *GetServerUrl(), *Path);
 
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Request = FHttpModule::Get().CreateRequest();
+	Request->SetHeader(TEXT("ngrok-skip-browser-warning"), TEXT("1"));
 	Request->SetURL(Url);
 	Request->SetVerb(TEXT("POST"));
 	Request->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
@@ -698,8 +699,9 @@ void UMyBondageLifeAccountSubsystem::SendFriendApiRequest(
 	}
 
 	auto* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr;
-	const bool bDedicatedRoomWrite = Session && Session->IsDedicatedConnection() && Verb == TEXT("POST")
+	const bool bDedicatedStateRequest = Session && Session->IsDedicatedConnection()
 		&& (Path.StartsWith(TEXT("/door/")) || Path.StartsWith(TEXT("/furniture/")));
+	const bool bDedicatedRoomWrite = bDedicatedStateRequest && Verb == TEXT("POST");
 	FString InstanceId;
 	int32 RoomGeneration = 0;
 	uint64 JoinSerial = 0;
@@ -719,12 +721,27 @@ void UMyBondageLifeAccountSubsystem::SendFriendApiRequest(
 	if (Body.IsValid())
 	{
 		const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&BodyString);
-		FJsonSerializer::Serialize(Body.ToSharedRef(), Writer);
+		if (bDedicatedRoomWrite)
+		{
+			auto DedicatedBody = MakeShared<FJsonObject>(*Body);
+			DedicatedBody->SetStringField(TEXT("mapName"), Session->GetDedicatedMapName());
+			FJsonSerializer::Serialize(DedicatedBody, Writer);
+		}
+		else
+		{
+			FJsonSerializer::Serialize(Body.ToSharedRef(), Writer);
+		}
 	}
 
-	const FString Url = FString::Printf(TEXT("%s%s"), *GetServerUrl(), *Path);
+	FString Url = FString::Printf(TEXT("%s%s"), *GetServerUrl(), *Path);
+	if (bDedicatedStateRequest && Verb == TEXT("GET"))
+	{
+		Url += Path.Contains(TEXT("?")) ? TEXT("&mapName=") : TEXT("?mapName=");
+		Url += Session->GetDedicatedMapName();
+	}
 
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Request = FHttpModule::Get().CreateRequest();
+	Request->SetHeader(TEXT("ngrok-skip-browser-warning"), TEXT("1"));
 	Request->SetURL(Url);
 	Request->SetVerb(Verb);
 	// Only announce a JSON body when one is actually sent: Fastify rejects a request
@@ -3967,6 +3984,7 @@ void UMyBondageLifeAccountSubsystem::RequestOnlineCount(TFunction<void(int32)> O
 {
 	// 登录界面还没有 Token，不能用带鉴权的 SendFriendApiRequest，这里直接发公共请求。
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> Request = FHttpModule::Get().CreateRequest();
+	Request->SetHeader(TEXT("ngrok-skip-browser-warning"), TEXT("1"));
 	const FString OnlineUrl = GetServerUrl().TrimEnd() + TEXT("/stats/online");
 	Request->SetURL(OnlineUrl);
 	UE_LOG(LogMyBondageLife, Log, TEXT("Online: GET %s"), *OnlineUrl);

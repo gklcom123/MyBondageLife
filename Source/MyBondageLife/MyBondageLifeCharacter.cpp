@@ -2,6 +2,7 @@
 
 #pragma warning(disable : 4702)
 #include "MyBondageLifeCharacter.h"
+#include "MyBondageLifeGameMode.h"
 
 
 #include "Components/ExponentialHeightFogComponent.h"
@@ -3025,12 +3026,12 @@ void AMyBondageLifeCharacter::MulticastStopFurnitureMontage_Implementation()
 
 void AMyBondageLifeCharacter::ServerPlayFurnitureMontage_Implementation(UAnimMontage* Montage)
 {
-	MulticastPlayFurnitureMontage(Montage);
+	if (!UsesDedicatedFurnitureState()) { MulticastPlayFurnitureMontage(Montage); }
 }
 
 void AMyBondageLifeCharacter::ServerStopFurnitureMontage_Implementation()
 {
-	MulticastStopFurnitureMontage();
+	if (!UsesDedicatedFurnitureState()) { MulticastStopFurnitureMontage(); }
 }
 
 void AMyBondageLifeCharacter::ApplyFullAnmi(bool bEnabled)
@@ -3053,7 +3054,7 @@ void AMyBondageLifeCharacter::ApplyFullAnmi(bool bEnabled)
 
 void AMyBondageLifeCharacter::ServerSetFullAnmi_Implementation(bool bEnabled)
 {
-	MulticastSetFullAnmi(bEnabled);
+	if (!UsesDedicatedFurnitureState()) { MulticastSetFullAnmi(bEnabled); }
 }
 
 void AMyBondageLifeCharacter::MulticastSetFullAnmi_Implementation(bool bEnabled)
@@ -3062,6 +3063,37 @@ void AMyBondageLifeCharacter::MulticastSetFullAnmi_Implementation(bool bEnabled)
 }
 
 void AMyBondageLifeCharacter::ServerTeleportToFurniture_Implementation(const FString& FurnitureKey)
+{
+	if (!UsesDedicatedFurnitureState()) { MoveToFurniture(FurnitureKey); }
+}
+
+bool AMyBondageLifeCharacter::UsesDedicatedFurnitureState() const
+{
+	const auto* Mode = GetWorld() ? GetWorld()->GetAuthGameMode<AMyBondageLifeGameMode>() : nullptr;
+	return Mode && Mode->IsManagedDedicatedRoom();
+}
+
+void AMyBondageLifeCharacter::ApplyDedicatedFurnitureState(const FString& FurnitureKey)
+{
+	if (!HasAuthority() || FurnitureKey == HangingCableFurnitureKey) { return; }
+
+	if (!HangingCableFurnitureKey.IsEmpty())
+	{
+		MoveOutOfFurniture(true);
+		SetFurnitureIgnoredRestraintSlots({});
+		MulticastSetFullAnmi(false);
+		MulticastStopFurnitureMontage();
+	}
+	if (const auto* Furniture = AMyBondageLifeFurnitureBase::FindByKey(GetWorld(), FurnitureKey))
+	{
+		MoveToFurniture(FurnitureKey);
+		SetFurnitureIgnoredRestraintSlots(Furniture->GetIgnoredRestraintSlots());
+		MulticastSetFullAnmi(true);
+		if (auto* Montage = Furniture->GetInteractionMontage()) { MulticastPlayFurnitureMontage(Montage); }
+	}
+}
+
+void AMyBondageLifeCharacter::MoveToFurniture(const FString& FurnitureKey)
 {
 	const auto* Furniture = AMyBondageLifeFurnitureBase::FindByKey(GetWorld(), FurnitureKey);
 	if (!Furniture)
@@ -3089,6 +3121,11 @@ void AMyBondageLifeCharacter::ServerTeleportToFurniture_Implementation(const FSt
 }
 
 void AMyBondageLifeCharacter::ServerLeaveFurniture_Implementation(bool bMoveForwardIfNoExitPoint)
+{
+	if (!UsesDedicatedFurnitureState()) { MoveOutOfFurniture(bMoveForwardIfNoExitPoint); }
+}
+
+void AMyBondageLifeCharacter::MoveOutOfFurniture(bool bMoveForwardIfNoExitPoint)
 {
 	if (HangingCableFurnitureKey.IsEmpty())
 	{

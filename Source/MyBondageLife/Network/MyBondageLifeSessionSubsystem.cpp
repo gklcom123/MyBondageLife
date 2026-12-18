@@ -467,6 +467,7 @@ bool UMyBondageLifeSessionSubsystem::JoinServerRoom(const FMyBondageLifeServerRo
 	bHosting = false;
 	bDedicatedConnection = Room.bDedicated;
 	DedicatedInstanceId = Room.DedicatedInstanceId;
+	DedicatedMapName = Room.bDedicated && Room.MapName.IsEmpty() ? DefaultRoomMapName() : Room.MapName;
 	DedicatedGeneration = Room.DedicatedGeneration;
 	++DedicatedJoinSerial;
 	if (Room.bDedicated)
@@ -602,6 +603,7 @@ void UMyBondageLifeSessionSubsystem::LeaveRoom()
 	bHosting = false;
 	bDedicatedConnection = false;
 	DedicatedInstanceId.Reset();
+	DedicatedMapName.Reset();
 	DedicatedGeneration = 0;
 	RoomId.Reset();
 	RoomName.Reset();

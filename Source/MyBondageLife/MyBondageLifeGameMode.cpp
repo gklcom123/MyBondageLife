@@ -16,6 +16,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Misc/NetworkVersion.h"
 #include "Misc/Parse.h"
 #include "Serialization/JsonSerializer.h"
 #include "TimerManager.h"
@@ -64,6 +65,7 @@ void AMyBondageLifeGameMode::StartPlay()
 	FParse::Value(FCommandLine::Get(), TEXT("MBLGeneration="), Generation);
 	FParse::Value(FCommandLine::Get(), TEXT("MBLSupervisorPid="), SupervisorPid);
 	FParse::Value(FCommandLine::Get(), TEXT("MBLStatusFile="), StatusFile);
+	MapName = GetWorld()->GetMapName();
 	const bool bValidApi = OfficialApi.StartsWith(TEXT("https://"))
 		|| OfficialApi.StartsWith(TEXT("http://127.0.0.1:"));
 	if (!bValidApi || DeviceCredential.IsEmpty() || RoomId.IsEmpty() || InstanceId.IsEmpty()
@@ -76,6 +78,7 @@ void AMyBondageLifeGameMode::StartPlay()
 
 	PublishDedicatedStatus();
 	GetWorldTimerManager().SetTimer(DedicatedStatusTimer, this, &ThisClass::PublishDedicatedStatus, 1.0f, true);
+	GetWorldTimerManager().SetTimer(DedicatedRoomStateTimer, this, &ThisClass::RefreshDedicatedRoomState, 1.0f, true);
 }
 
 void AMyBondageLifeGameMode::PublishDedicatedStatus()
@@ -100,7 +103,13 @@ void AMyBondageLifeGameMode::PublishDedicatedStatus()
 		return;
 	}
 
-	const FString Payload = FString::Printf(TEXT("{\"generation\":%d,\"playerCount\":%d}"), Generation, GetNumPlayers());
+	const auto Status = MakeShared<FJsonObject>();
+	Status->SetNumberField(TEXT("generation"), Generation);
+	Status->SetNumberField(TEXT("playerCount"), GetNumPlayers());
+	Status->SetStringField(TEXT("networkCompatibility"), FString::Printf(TEXT("%u"), FNetworkVersion::GetLocalNetworkVersion()));
+	Status->SetStringField(TEXT("buildVersion"), FNetworkVersion::GetProjectVersion());
+	FString Payload;
+	FJsonSerializer::Serialize(Status, TJsonWriterFactory<>::Create(&Payload));
 	const FString Temporary = StatusFile + TEXT(".tmp");
 	if (FFileHelper::SaveStringToFile(Payload, *Temporary, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{
@@ -161,6 +170,28 @@ void AMyBondageLifeGameMode::PreLoginAsync(const FString& Options, const FString
 		return;
 	}
 
+	PreLoginWhenRoomStateReady(Options, Address, UniqueId, OnComplete, FPlatformTime::Seconds() + 5.0);
+}
+
+void AMyBondageLifeGameMode::PreLoginWhenRoomStateReady(const FString& Options, const FString& Address,
+	const FUniqueNetIdRepl& UniqueId, const FOnPreLoginCompleteDelegate& OnComplete, double Deadline)
+{
+	if (!bRoomStateReady)
+	{
+		if (FPlatformTime::Seconds() >= Deadline)
+		{
+			OnComplete.ExecuteIfBound(TEXT("DEDICATED_ROOM_STATE_UNAVAILABLE"));
+			return;
+		}
+		FTimerHandle Retry;
+		GetWorldTimerManager().SetTimer(Retry, FTimerDelegate::CreateWeakLambda(this,
+			[this, Options, Address, UniqueId, OnComplete, Deadline]()
+			{
+				PreLoginWhenRoomStateReady(Options, Address, UniqueId, OnComplete, Deadline);
+			}), 0.25f, false);
+		return;
+	}
+
 	FString EngineError;
 	PreLogin(Options, Address, UniqueId, EngineError);
 	if (!EngineError.IsEmpty())
@@ -170,8 +201,9 @@ void AMyBondageLifeGameMode::PreLoginAsync(const FString& Options, const FString
 	}
 
 	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	const FString Ticket = UGameplayStatics::ParseOption(Options, TEXT("MBLTicket"));
 	Body->SetStringField(TEXT("ticket"), Ticket);
-	Body->SetStringField(TEXT("challenge"), Challenge);
+	Body->SetStringField(TEXT("challenge"), UGameplayStatics::ParseOption(Options, TEXT("MBLChallenge")));
 	Body->SetStringField(TEXT("instanceId"), InstanceId);
 	Body->SetNumberField(TEXT("generation"), Generation);
 	if (FParse::Param(FCommandLine::Get(), TEXT("MBLRequireEncryption")))
@@ -188,7 +220,9 @@ void AMyBondageLifeGameMode::PreLoginAsync(const FString& Options, const FString
 	FJsonSerializer::Serialize(Body, TJsonWriterFactory<>::Create(&Json));
 
 	const FHttpRequestRef Request = FHttpModule::Get().CreateRequest();
+	Request->SetHeader(TEXT("ngrok-skip-browser-warning"), TEXT("1"));
 	Request->SetURL(OfficialApi + TEXT("/dedicated/admissions/consume"));
+	Request->SetHeader(TEXT("ngrok-skip-browser-warning"), TEXT("1"));
 	Request->SetVerb(TEXT("POST"));
 	Request->SetHeader(TEXT("Authorization"), TEXT("Bearer ") + DeviceCredential);
 	Request->SetHeader(TEXT("Content-Type"), TEXT("application/json"));

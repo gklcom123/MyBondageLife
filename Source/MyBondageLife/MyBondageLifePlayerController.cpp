@@ -5451,6 +5451,8 @@ void AMyBondageLifePlayerController::HandleDoorLockKeyPressed()
 
 void AMyBondageLifePlayerController::ApplyDoorStates()
 {
+	const auto* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr;
+	if (Session && Session->IsDedicatedConnection()) { return; }
 	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
 	if (!Account || !GetWorld())
@@ -5474,7 +5476,7 @@ void AMyBondageLifePlayerController::ApplyDoorStates()
 
 void AMyBondageLifePlayerController::ServerRequestDoorOpen_Implementation(AMyBondageLifeDoor* Door, bool bOpen)
 {
-	if (!IsValid(Door) || Door->IsLocked())
+	if (!IsValid(Door) || Door->IsLocked() || GetNetMode() == NM_DedicatedServer)
 	{
 		return;
 	}
@@ -5483,7 +5485,7 @@ void AMyBondageLifePlayerController::ServerRequestDoorOpen_Implementation(AMyBon
 
 void AMyBondageLifePlayerController::ServerRequestDoorLock_Implementation(AMyBondageLifeDoor* Door, bool bLock)
 {
-	if (!IsValid(Door) || Door->IsOpen())
+	if (!IsValid(Door) || Door->IsOpen() || GetNetMode() == NM_DedicatedServer)
 	{
 		return;
 	}

@@ -802,6 +802,7 @@ public:
 
 	UFUNCTION(Server, Reliable)
 	void ServerLeaveFurniture(bool bMoveForwardIfNoExitPoint);
+	void ApplyDedicatedFurnitureState(const FString& FurnitureKey);
 
 	UFUNCTION(Server, Reliable)
 	void ServerSetTractionLeaderAccount(const FString& LeaderAccount);
@@ -809,6 +810,9 @@ public:
 	const FString& GetTractionLeaderAccount() const { return ReplicatedTractionLeaderAccount; }
 
 private:
+	bool UsesDedicatedFurnitureState() const;
+	void MoveToFurniture(const FString& FurnitureKey);
+	void MoveOutOfFurniture(bool bMoveForwardIfNoExitPoint);
 	UFUNCTION(Client, Reliable)
 	void ClientLeaveFurnitureAt(FVector Location, FRotator Rotation);
 
