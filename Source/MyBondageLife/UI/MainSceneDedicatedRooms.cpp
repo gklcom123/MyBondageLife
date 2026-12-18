@@ -21,8 +21,8 @@
 
 namespace
 {
-	constexpr TCHAR DedicatedServerDownloadUrl[] = TEXT("https://mega.nz/file/Qrsm3IaZ#1ATpdFUMlcvqNEZrhjdkoe-xWCwODWEW12Ma9YQkPzc");
-	constexpr TCHAR DedicatedServerChecksumUrl[] = TEXT("https://mega.nz/file/c2NXFRoB#r9D0cD54KOILhBeyHzDhHuQwWduSA7RCfnJGglqltWM");
+	constexpr TCHAR DedicatedServerDownloadUrl[] = TEXT("https://mega.nz/file/trNzTCIY#58iRmRWxu33aQvnv89_ure_TWwR3_1f5uD182Rn_lUw");
+	constexpr TCHAR DedicatedServerChecksumUrl[] = TEXT("https://mega.nz/file/RqVRVLpC#k0X2n_YacaV1UcrJRF7g3FhdTulIN-Djc7itz8b2jb0");
 }
 
 UMyBondageLifeRoomSubsystem* UMainSceneWidget::GetRoomService() const
