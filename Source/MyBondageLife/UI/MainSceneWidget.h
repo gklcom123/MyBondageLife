@@ -17,6 +17,7 @@ class UTextBlock;
 class UVerticalBox;
 class UMyBondageLifeRoomRowAction;
 class UMyBondageLifeMapAction;
+class UMyBondageLifeRoomSubsystem;
 
 /** Which room list the browser is showing. */
 enum class ERoomBrowserMode : uint8
@@ -85,6 +86,57 @@ protected:
 	void ShowConnecting();
 	void HideConnecting();
 	void RefreshAccountLabel();
+	void JoinOnlineRoom(const FMyBondageLifeServerRoom& Room, int32 RoomIndex = INDEX_NONE);
+	void OpenDedicatedPanel(bool bChooseHosting);
+	void RefreshDedicatedPanel();
+	void StartDedicatedStatusPolling();
+	void StopDedicatedStatusPolling();
+	void RunDedicatedAction(const FString& Path, const TSharedPtr<class FJsonObject>& Body);
+	void ApplyDedicatedStatus(const FJsonObject& Result);
+	void ShowDedicatedMessage(const FText& Message);
+	UMyBondageLifeRoomSubsystem* GetRoomService() const;
+
+	UFUNCTION() void HandleMyServersClicked();
+	UFUNCTION() void HandleDedicatedPanelClose();
+	UFUNCTION() void HandleDedicatedRefresh();
+	UFUNCTION() void HandleDedicatedPair();
+	UFUNCTION() void HandleDedicatedConfirm();
+	UFUNCTION() void HandleDedicatedStop();
+	UFUNCTION() void HandleDedicatedUnbind();
+	UFUNCTION() void HandleDedicatedDownload();
+	UFUNCTION() void HandleDedicatedSettings();
+	UFUNCTION() void HandleDedicatedStart();
+	UFUNCTION() void HandleExplicitEos();
+	UFUNCTION() void HandleDedicatedRoomDetails(const FMyBondageLifeServerRoom& Room);
+
+	UPROPERTY(Transient) TObjectPtr<UBorder> DedicatedPanel;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> DedicatedStatusLabel;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> DedicatedMessageLabel;
+	UPROPERTY(Transient) TObjectPtr<UButton> DedicatedEosButton;
+	UPROPERTY(Transient) TObjectPtr<UButton> DedicatedStartButton;
+	UPROPERTY(Transient) TObjectPtr<UButton> DedicatedPairButton;
+	UPROPERTY(Transient) TObjectPtr<UButton> DedicatedConfirmButton;
+	UPROPERTY(Transient) TObjectPtr<UButton> DedicatedStopButton;
+	UPROPERTY(Transient) TObjectPtr<UButton> DedicatedUnbindButton;
+	UPROPERTY(Transient) TObjectPtr<UButton> DedicatedDownloadButton;
+	UPROPERTY(Transient) TObjectPtr<UButton> DedicatedSettingsButton;
+	FString DedicatedRoomId;
+	FString DedicatedBindingStatus;
+	FString DedicatedRoomStatus;
+	FString DedicatedBootstrapUrl;
+	FString DedicatedPairingId;
+	FString DedicatedPairingCode;
+	FString DedicatedSettingsRoomId;
+	bool bDedicatedSettingsMapLocked = false;
+	bool bDedicatedChooseHosting = false;
+	bool bDedicatedRequestPending = false;
+	bool bDedicatedWaitingForRoom = false;
+	bool bDedicatedDeviceOnline = false;
+	bool bConfirmEosOnCreate = false;
+	bool bEosSettingsLoaded = false;
+	bool bEosSavedPassword = false;
+	double DedicatedStartDeadline = 0.0;
+	FTimerHandle DedicatedStatusTimer;
 
 	/** Recreates one row per displayed room, for the current browser mode. */
 	void RebuildRoomRows();

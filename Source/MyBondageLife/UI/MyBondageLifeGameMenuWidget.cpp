@@ -92,7 +92,7 @@ void UMyBondageLifeGameMenuWidget::BuildLayout()
 	SettingsButton->OnClicked.AddDynamic(this, &UMyBondageLifeGameMenuWidget::HandleSettingsClicked);
 
 	const auto* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr;
-	const bool bCanEditRoom = Session && Session->IsInSession() && Session->IsHosting();
+	const bool bCanEditRoom = Session && Session->IsInSession() && (Session->IsHosting() || Session->IsDedicatedRoomOwner());
 	UButton* RoomInfoButton = CreateMenuButton(CenterBox, TEXT("房间信息"), MenuButtonHeight, bCanEditRoom);
 	RoomInfoButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeGameMenuWidget::HandleRoomInfoClicked);
 
@@ -189,7 +189,7 @@ void UMyBondageLifeGameMenuWidget::HandleSettingsClicked()
 void UMyBondageLifeGameMenuWidget::HandleRoomInfoClicked()
 {
 	const auto* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr;
-	if (!Session || !Session->IsInSession() || !Session->IsHosting())
+	if (!Session || !Session->IsInSession() || (!Session->IsHosting() && !Session->IsDedicatedRoomOwner()))
 	{
 		return;
 	}

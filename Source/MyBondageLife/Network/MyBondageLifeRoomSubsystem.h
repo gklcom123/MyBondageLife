@@ -34,6 +34,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Rooms")
 	void RefreshRooms();
 
+	static bool IsDedicatedPreviewEnabled();
+	void RequestDedicated(const FString& Path, const FString& Verb, const TSharedPtr<class FJsonObject>& Body,
+		TFunction<void(const FText& Error, const TSharedPtr<FJsonObject>& Result)> OnDone);
+	void ConfirmEosHosting() { bExplicitEos = true; }
+	void UpdateDedicatedSettings(const FString& RoomId, const FMyBondageLifeRoomSettings& Settings, bool bChangePassword,
+		TFunction<void(const FText& Error)> OnDone);
+
 	/** POST /rooms and start the heartbeat once it succeeds. */
 	UFUNCTION(BlueprintCallable, Category = "Rooms")
 	void CreateRoom(const FString& InRoomName, const FString& InHostPuid, const FString& InMapName, int32 InMaxPlayers, const struct FMyBondageLifeRoomSettings& InSettings);
@@ -88,7 +95,7 @@ private:
 
 	void HandleRoomsResponse(int32 StatusCode, const FString& Body);
 	void HandleCreateResponse(int32 StatusCode, const FString& Body);
-	void HandleJoinResponse(int32 StatusCode, const FString& Body);
+	void HandleJoinResponse(const FString& Body, const FString& Challenge);
 
 	void StartHeartbeat();
 	void StopHeartbeat();
@@ -123,6 +130,8 @@ private:
 	FString HostedRoomMap;
 	int32 HostedRoomMaxPlayers = 8;
 	FString JoiningRoomId;
+	bool bExplicitEos = false;
+	bool bJoiningDedicated = false;
 
 	/** 加入成功后所在的房间（房主关闭/失效时用来退回主菜单）。 */
 	FString CurrentRoomId;

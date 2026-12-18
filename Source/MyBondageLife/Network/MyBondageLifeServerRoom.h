@@ -26,6 +26,12 @@ struct FMyBondageLifeServerRoom
 
 	FString HostCharacterName;
 
+	bool bDedicated = false;
+	FString DedicatedEndpoint;
+	// One-use connection data. Keep these out of Blueprint, caching and logs.
+	FString JoinTicket;
+	FString JoinChallenge;
+
 	UPROPERTY(BlueprintReadOnly, Category = "Room")
 	FString Description;
 
@@ -96,6 +102,10 @@ struct FMyBondageLifeServerRoom
 			MaxPlayers,
 			*ModeText);
 
+		if (bDedicated)
+		{
+			Line1 = TEXT("自建服  ") + Line1;
+		}
 		if (!Description.IsEmpty())
 		{
 			Line1 += TEXT("\n") + Description;

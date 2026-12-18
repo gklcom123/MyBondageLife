@@ -192,6 +192,12 @@ void UMainSceneWidget::BuildLayout()
 	UButton* CreateRoomButton = CreateMenuButton(CenterBox, TEXT("\u521B\u5EFA\u623F\u95F4"), MenuButtonHeight, true);
 	CreateRoomButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandleCreateRoomClicked);
 
+	if (UMyBondageLifeRoomSubsystem::IsDedicatedPreviewEnabled())
+	{
+		UButton* MyServersButton = CreateMenuButton(CenterBox, TEXT("我的服务器"), MenuButtonHeight, true);
+		MyServersButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandleMyServersClicked);
+	}
+
 	// 加入游戏
 	UButton* JoinGameButton = CreateMenuButton(CenterBox, TEXT("\u52A0\u5165\u6E38\u620F"), MenuButtonHeight, true);
 	JoinGameButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandleJoinGameClicked);
@@ -658,6 +664,11 @@ void UMainSceneWidget::NativeConstruct()
 
 void UMainSceneWidget::NativeDestruct()
 {
+	StopDedicatedStatusPolling();
+	if (auto* Rooms = GetRoomService())
+	{
+		Rooms->OnRoomDetails.RemoveDynamic(this, &UMainSceneWidget::HandleDedicatedRoomDetails);
+	}
 	if (GiftCardPanel)
 	{
 		GiftCardPanel->RemoveFromParent();
@@ -994,7 +1005,12 @@ void UMainSceneWidget::JoinRoomByIndex(int32 RoomIndex)
 	}
 
 	const FMyBondageLifeServerRoom Room = DisplayedRooms[RoomIndex];
+	JoinOnlineRoom(Room, RoomIndex);
+}
 
+void UMainSceneWidget::JoinOnlineRoom(const FMyBondageLifeServerRoom& Room, int32 RoomIndex)
+{
+	if (bJoinInProgress) { return; }
 	UGameInstance* GameInstance = GetGameInstance();
 	UMyBondageLifeRoomSubsystem* Rooms = GameInstance
 		? GameInstance->GetSubsystem<UMyBondageLifeRoomSubsystem>()
@@ -1011,7 +1027,12 @@ void UMainSceneWidget::JoinRoomByIndex(int32 RoomIndex)
 	bJoinInProgress = true;
 	CloseRoomBrowser();
 
-	if (Room.bIsFull) { if (GEngine) { GEngine->AddOnScreenDebugMessage(-1, 4.0f, FColor::Red, TEXT("[房间] 房间已满")); } return; }
+	if (Room.bIsFull)
+	{
+		bJoinInProgress = false;
+		if (GEngine) { GEngine->AddOnScreenDebugMessage(-1, 4.0f, FColor::Red, TEXT("[房间] 房间已满")); }
+		return;
+	}
 	if (Room.bHasPassword)
 	{
 		PendingOnlineRoomIndex = RoomIndex;
@@ -1023,13 +1044,16 @@ void UMainSceneWidget::JoinRoomByIndex(int32 RoomIndex)
 		if (!IsValid(OnlineRoomPasswordDialog))
 		{
 			OnlineRoomPasswordDialog = CreateWidget<UMyBondageLifePasswordDialog>(this, UMyBondageLifePasswordDialog::StaticClass());
-			if (OnlineRoomPasswordDialog)
-		if (OnlineRoomPasswordDialog) { OnlineRoomPasswordDialog->AddToViewport(120); }
-			{
-				OnlineRoomPasswordDialog->OnConfirmed.AddUniqueDynamic(this, &UMainSceneWidget::HandleOnlineRoomPasswordConfirmed);
-				OnlineRoomPasswordDialog->OnCancelled.AddUniqueDynamic(this, &UMainSceneWidget::HandleOnlineRoomPasswordCancelled);
-				OnlineRoomPasswordDialog->AddToViewport(120);
-			}
+		}
+		if (OnlineRoomPasswordDialog)
+		{
+			OnlineRoomPasswordDialog->OnConfirmed.AddUniqueDynamic(this, &UMainSceneWidget::HandleOnlineRoomPasswordConfirmed);
+			OnlineRoomPasswordDialog->OnCancelled.AddUniqueDynamic(this, &UMainSceneWidget::HandleOnlineRoomPasswordCancelled);
+			if (!OnlineRoomPasswordDialog->IsInViewport()) { OnlineRoomPasswordDialog->AddToViewport(120); }
+		}
+		else
+		{
+			bJoinInProgress = false;
 		}
 		return;
 	}
@@ -1044,6 +1068,11 @@ void UMainSceneWidget::JoinRoomByIndex(int32 RoomIndex)
 
 void UMainSceneWidget::HandleCreateRoomClicked()
 {
+	if (UMyBondageLifeRoomSubsystem::IsDedicatedPreviewEnabled())
+	{
+		OpenDedicatedPanel(true);
+		return;
+	}
 	OpenRoomInfoPanel(false);
 }
 
@@ -1225,6 +1254,8 @@ void UMainSceneWidget::HandleRoomJoined(const FMyBondageLifeServerRoom& Room)
 	if (!Session->JoinServerRoom(Room))
 	{
 		bJoinInProgress = false;
+		if (auto* Rooms = GetRoomService()) { Rooms->CancelJoin(); }
+		ShowRoomInfoError(TEXT("无法开始房间连接"));
 		UE_LOG(LogMyBondageLife, Error, TEXT("MainScene: JoinServerRoom rejected the travel."));
 	}
 }
@@ -1615,11 +1646,16 @@ void UMainSceneWidget::SelectRoomMap(const FString& MapName)
 
 void UMainSceneWidget::HandleRoomDetailsForInfo(const FMyBondageLifeServerRoom& Room)
 {
-	if (bEditingHostedRoom || !RoomInfoWidget || !RoomInfoWidget->IsVisible())
+	if ((bEditingHostedRoom && DedicatedSettingsRoomId.IsEmpty()) || !RoomInfoWidget || !RoomInfoWidget->IsVisible())
 	{
 		return;
 	}
 	FillRoomInfoFromRoom(Room);
+	if (bConfirmEosOnCreate)
+	{
+		bEosSettingsLoaded = true;
+		bEosSavedPassword = Room.bHasPassword;
+	}
 	if (!bRoomMapPickedByPlayer && RoomMapActions.ContainsByPredicate(
 		[&Room](const UMyBondageLifeMapAction* Action) { return Action->MapName == Room.MapName; }))
 	{
@@ -1819,7 +1855,7 @@ bool UMainSceneWidget::ReadRoomInfoSettings(FMyBondageLifeRoomSettings& OutSetti
 	if (OutSettings.Description.Len() > 40) { OutError = TEXT("房间描述不能超过 40 个字符"); return false; }
 
 	OutSettings.Password = GetText(TEXT("W_Room_Input_RoomSecretWord"));
-	if (bEditingHostedRoom && OutSettings.Password == TEXT("清除"))
+	if ((bEditingHostedRoom || bConfirmEosOnCreate || !DedicatedSettingsRoomId.IsEmpty()) && OutSettings.Password == TEXT("清除"))
 	{
 		OutSettings.Password.Reset();
 	}
@@ -1919,13 +1955,25 @@ bool UMainSceneWidget::EnsureRoomInfoPanel(int32 ZOrder)
 bool UMainSceneWidget::OpenHostedRoomInfo(TFunction<void()> OnClosed)
 {
 	const auto* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr;
-	if (!Session || !Session->IsHosting() || !Session->IsInSession() || !EnsureRoomInfoPanel(160))
+	if (!Session || (!Session->IsHosting() && !Session->IsDedicatedRoomOwner()) || !Session->IsInSession() || !EnsureRoomInfoPanel(160))
 	{
 		return false;
 	}
 
 	SetRoomInfoMode(true);
 	OnHostedRoomInfoClosed = MoveTemp(OnClosed);
+	if (Session->IsDedicatedRoomOwner())
+	{
+		DedicatedSettingsRoomId = Session->GetCurrentRoomId();
+		bDedicatedSettingsMapLocked = true;
+		FillRoomInfoDefaults();
+		if (auto* Rooms = GetRoomService())
+		{
+			Rooms->OnMyRoomSettings.AddUniqueDynamic(this, &ThisClass::HandleRoomDetailsForInfo);
+			Rooms->FetchMyRoomSettings();
+		}
+		return true;
+	}
 	const FMyBondageLifeRoomSettings& Settings = Session->GetRoomSettings();
 	FMyBondageLifeServerRoom Room;
 	Room.RoomName = Session->GetRoomName();
@@ -2008,6 +2056,8 @@ void UMainSceneWidget::HandleRoomInfoCloseClicked()
 	{
 		RoomInfoWidget->SetVisibility(ESlateVisibility::Collapsed);
 	}
+	DedicatedSettingsRoomId.Reset();
+	bConfirmEosOnCreate = false;
 }
 
 void UMainSceneWidget::HandleRoomInfoConfirmClicked()
@@ -2021,6 +2071,40 @@ void UMainSceneWidget::HandleRoomInfoConfirmClicked()
 	if (!ReadRoomInfoSettings(Settings, Error))
 	{
 		ShowRoomInfoError(Error);
+		return;
+	}
+
+	if (!DedicatedSettingsRoomId.IsEmpty())
+	{
+		if (auto* Rooms = GetRoomService())
+		{
+			Settings.MapName = bDedicatedSettingsMapLocked ? FString() : SelectedRoomMap;
+			if (!Settings.MapName.IsEmpty() && UMyBondageLifeSessionSubsystem::FindRoomMapPackage(Settings.MapName).IsEmpty())
+			{
+				ShowRoomInfoError(TEXT("所选地图不可用"));
+				return;
+			}
+			bRoomInfoUpdatePending = true;
+			RoomInfoWidget->SetIsEnabled(false);
+			const bool bChangePassword = !TrimField(ReadInputText(
+				FindWidgetDeep(RoomInfoWidget->WidgetTree, TEXT("W_Room_Input_RoomSecretWord")))).IsEmpty();
+			Rooms->UpdateDedicatedSettings(DedicatedSettingsRoomId, Settings, bChangePassword,
+				[WeakThis = TWeakObjectPtr(this)](const FText& SaveError)
+				{
+					if (auto* Self = WeakThis.Get())
+					{
+						Self->bRoomInfoUpdatePending = false;
+						if (Self->RoomInfoWidget) { Self->RoomInfoWidget->SetIsEnabled(true); }
+						if (SaveError.IsEmpty())
+						{
+							const bool bOpenedFromGame = Self->bEditingHostedRoom;
+							Self->HandleRoomInfoCloseClicked();
+							if (!bOpenedFromGame) { Self->OpenDedicatedPanel(false); }
+						}
+						else { Self->ShowRoomInfoError(SaveError.ToString()); }
+					}
+				});
+		}
 		return;
 	}
 
@@ -2073,6 +2157,27 @@ void UMainSceneWidget::HandleRoomInfoConfirmClicked()
 	}
 
 	const bool bLocal = bPendingLocalRoom;
+	if (!bLocal && bConfirmEosOnCreate)
+	{
+		if (!bEosSettingsLoaded)
+		{
+			ShowRoomInfoError(TEXT("正在读取账号保存的房间设置，请稍后确认"));
+			return;
+		}
+		const auto* EOS = GetGameInstance()->GetSubsystem<UMyBondageLifeEOSSubsystem>();
+		if (!EOS || !EOS->IsLoggedIn() || EOS->GetProductUserId().IsEmpty())
+		{
+			ShowRoomInfoError(TEXT("EOS 尚未就绪，请稍后再次确认"));
+			return;
+		}
+		const FString PasswordInput = TrimField(ReadInputText(
+			FindWidgetDeep(RoomInfoWidget->WidgetTree, TEXT("W_Room_Input_RoomSecretWord"))));
+		if (bEosSavedPassword && PasswordInput.IsEmpty())
+		{
+			ShowRoomInfoError(TEXT("原房间设有密码，请输入房间密码，或输入“清除”确认取消密码"));
+			return;
+		}
+	}
 	if (RoomInfoWidget) { RoomInfoWidget->SetVisibility(ESlateVisibility::Collapsed); }
 
 	if (UMyBondageLifeSessionSubsystem* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr)
@@ -2081,7 +2186,16 @@ void UMainSceneWidget::HandleRoomInfoConfirmClicked()
 	}
 
 	UE_LOG(LogMyBondageLife, Log, TEXT("RoomInfo: confirm %s room name=%s max=%d mode=%d"), bLocal ? TEXT("local") : TEXT("online"), *Settings.Name, Settings.MaxPlayers, Settings.VisitMode);
-	if (bLocal) { CreateLocalRoom(); } else { CreateRoom(); }
+	if (bLocal) { CreateLocalRoom(); }
+	else
+	{
+		if (bConfirmEosOnCreate)
+		{
+			if (auto* Rooms = GetRoomService()) { Rooms->ConfirmEosHosting(); }
+		}
+		bConfirmEosOnCreate = false;
+		CreateRoom();
+	}
 }
 
 void UMainSceneWidget::HandleOnlineRoomPasswordConfirmed(const FString& Password)

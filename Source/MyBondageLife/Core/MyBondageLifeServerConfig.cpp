@@ -3,7 +3,9 @@
 #include "MyBondageLifeServerConfig.h"
 
 #include "HAL/FileManager.h"
+#include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "MyBondageLife.h"
 
@@ -67,6 +69,13 @@ void FMyBondageLifeServerConfig::ReadConfig(FString& OutHost, int32& OutPort, bo
 
 FString FMyBondageLifeServerConfig::GetBaseUrl()
 {
+#if !UE_BUILD_SHIPPING
+	int32 PreviewPort = 0;
+	if (FParse::Value(FCommandLine::Get(), TEXT("MBLLocalRoomApiPort="), PreviewPort) && PreviewPort > 0 && PreviewPort <= 65535)
+	{
+		return FString::Printf(TEXT("http://127.0.0.1:%d"), PreviewPort);
+	}
+#endif
 	FString Host;
 	int32 Port = DefaultPort;
 	bool bUseHttps = false;

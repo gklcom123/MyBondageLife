@@ -1,0 +1,345 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MainSceneWidget.h"
+
+#include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
+#include "Components/Button.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/ScrollBox.h"
+#include "Components/SizeBox.h"
+#include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Dom/JsonObject.h"
+#include "Engine/GameInstance.h"
+#include "HAL/PlatformProcess.h"
+#include "MyBondageLifeUIStyle.h"
+#include "Network/MyBondageLifeRoomSubsystem.h"
+#include "TimerManager.h"
+
+UMyBondageLifeRoomSubsystem* UMainSceneWidget::GetRoomService() const
+{
+	return GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeRoomSubsystem>() : nullptr;
+}
+
+void UMainSceneWidget::OpenDedicatedPanel(bool bChooseHosting)
+{
+	if (!RootCanvas || !GetRoomService()) { return; }
+	if (!DedicatedPanel)
+	{
+		DedicatedPanel = WidgetTree->ConstructWidget<UBorder>();
+		DedicatedPanel->SetBrushColor(FLinearColor(0.018f, 0.025f, 0.036f, 0.98f));
+		DedicatedPanel->SetHorizontalAlignment(HAlign_Center);
+		DedicatedPanel->SetVerticalAlignment(VAlign_Center);
+		DedicatedPanel->SetPadding(FMargin(24));
+		if (auto* CanvasSlot = RootCanvas->AddChildToCanvas(DedicatedPanel))
+		{
+			CanvasSlot->SetAnchors(FAnchors(0, 0, 1, 1));
+			CanvasSlot->SetOffsets(FMargin(0));
+			CanvasSlot->SetZOrder(20);
+		}
+		auto* Size = WidgetTree->ConstructWidget<USizeBox>();
+		Size->SetWidthOverride(580);
+		Size->SetMaxDesiredHeight(825);
+		DedicatedPanel->SetContent(Size);
+		auto* Scroll = WidgetTree->ConstructWidget<UScrollBox>();
+		Size->SetContent(Scroll);
+		auto* Column = WidgetTree->ConstructWidget<UVerticalBox>();
+		Scroll->AddChild(Column);
+		auto AddText = [&](const FString& Text, int32 FontSize)
+		{
+			auto* Label = WidgetTree->ConstructWidget<UTextBlock>();
+			Label->SetText(FText::FromString(Text));
+			Label->SetAutoWrapText(true);
+			Label->SetJustification(ETextJustify::Center);
+			FSlateFontInfo Font = Label->GetFont();
+			Font.Size = FontSize;
+			Font.FontObject = MyBondageLifeUI::LoadUIFont();
+			Label->SetFont(Font);
+			Column->AddChildToVerticalBox(Label)->SetPadding(FMargin(16, 6, 16, 12));
+			return Label;
+		};
+		AddText(TEXT("我的服务器"), 34);
+		DedicatedStatusLabel = AddText(FString(), 21);
+		DedicatedMessageLabel = AddText(FString(), 19);
+		DedicatedEosButton = CreateMenuButton(Column, TEXT("创建普通 EOS 房间"), 45, true);
+		DedicatedEosButton->OnClicked.AddDynamic(this, &ThisClass::HandleExplicitEos);
+		DedicatedStartButton = CreateMenuButton(Column, TEXT("进入自建服务器房间"), 45, true);
+		DedicatedStartButton->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedStart);
+		DedicatedPairButton = CreateMenuButton(Column, TEXT("生成服务器绑定码"), 45, true);
+		DedicatedPairButton->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedPair);
+		DedicatedConfirmButton = CreateMenuButton(Column, TEXT("确认绑定"), 45, true);
+		DedicatedConfirmButton->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedConfirm);
+		DedicatedSettingsButton = CreateMenuButton(Column, TEXT("房间信息"), 45, true);
+		DedicatedSettingsButton->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedSettings);
+		DedicatedStopButton = CreateMenuButton(Column, TEXT("关闭服务器房间"), 45, true);
+		DedicatedStopButton->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedStop);
+		DedicatedUnbindButton = CreateMenuButton(Column, TEXT("解除服务器绑定"), 45, true);
+		DedicatedUnbindButton->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedUnbind);
+		DedicatedDownloadButton = CreateMenuButton(Column, TEXT("下载服务器程序 BAT"), 45, true);
+		DedicatedDownloadButton->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedDownload);
+		CreateMenuButton(Column, TEXT("刷新状态"), 45, true)->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedRefresh);
+		CreateMenuButton(Column, TEXT("关闭"), 45, true)->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedPanelClose);
+	}
+
+	bDedicatedChooseHosting = bChooseHosting;
+	DedicatedPanel->SetVisibility(ESlateVisibility::Visible);
+	DedicatedEosButton->SetVisibility(bChooseHosting ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	DedicatedEosButton->SetIsEnabled(false);
+	DedicatedStartButton->SetVisibility(bChooseHosting ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	for (UButton* ManagementButton : { DedicatedPairButton.Get(), DedicatedConfirmButton.Get(), DedicatedSettingsButton.Get(),
+		DedicatedStopButton.Get(), DedicatedUnbindButton.Get(), DedicatedDownloadButton.Get() })
+	{
+		ManagementButton->SetVisibility(bChooseHosting ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+		ManagementButton->SetIsEnabled(false);
+	}
+	DedicatedStartButton->SetIsEnabled(false);
+	ShowDedicatedMessage(FText::GetEmpty());
+	DedicatedStatusLabel->SetText(FText::FromString(TEXT("正在查询服务器状态…")));
+	RefreshDedicatedPanel();
+}
+
+void UMainSceneWidget::HandleMyServersClicked() { OpenDedicatedPanel(false); }
+
+void UMainSceneWidget::HandleDedicatedPanelClose()
+{
+	StopDedicatedStatusPolling();
+	if (DedicatedPanel) { DedicatedPanel->SetVisibility(ESlateVisibility::Collapsed); }
+}
+
+void UMainSceneWidget::ShowDedicatedMessage(const FText& Message)
+{
+	if (DedicatedMessageLabel) { DedicatedMessageLabel->SetText(Message); }
+}
+
+void UMainSceneWidget::HandleDedicatedRefresh() { RefreshDedicatedPanel(); }
+
+void UMainSceneWidget::RefreshDedicatedPanel()
+{
+	auto* Rooms = GetRoomService();
+	if (!Rooms || bDedicatedRequestPending) { return; }
+	if (bDedicatedWaitingForRoom && FPlatformTime::Seconds() >= DedicatedStartDeadline)
+	{
+		StopDedicatedStatusPolling();
+		ShowDedicatedMessage(FText::FromString(TEXT("等待服务器启动超时，请检查设备日志后重试")));
+	}
+	bDedicatedRequestPending = true;
+	Rooms->RequestDedicated(TEXT("mine"), TEXT("GET"), nullptr,
+		[WeakThis = TWeakObjectPtr(this)](const FText& Error, const TSharedPtr<FJsonObject>& Result)
+		{
+			auto* Self = WeakThis.Get();
+			if (!Self) { return; }
+			Self->bDedicatedRequestPending = false;
+			if (!Self->DedicatedPanel || !Self->DedicatedPanel->IsVisible()) { return; }
+			if (!Error.IsEmpty() || !Result)
+			{
+				Self->DedicatedEosButton->SetIsEnabled(Self->bDedicatedChooseHosting);
+				Self->ShowDedicatedMessage(Error);
+				return;
+			}
+			Self->ApplyDedicatedStatus(*Result);
+		});
+}
+
+void UMainSceneWidget::ApplyDedicatedStatus(const FJsonObject& Result)
+{
+	Result.TryGetStringField(TEXT("roomId"), DedicatedRoomId);
+	Result.TryGetStringField(TEXT("bindingStatus"), DedicatedBindingStatus);
+	Result.TryGetStringField(TEXT("status"), DedicatedRoomStatus);
+	Result.TryGetBoolField(TEXT("deviceOnline"), bDedicatedDeviceOnline);
+	DedicatedBootstrapUrl.Reset();
+	Result.TryGetStringField(TEXT("bootstrapUrl"), DedicatedBootstrapUrl);
+	const bool bBound = DedicatedBindingStatus == TEXT("bound");
+	if (bBound)
+	{
+		DedicatedPairingCode.Reset();
+		DedicatedPairingId.Reset();
+	}
+
+	FString HostingMode;
+	Result.TryGetStringField(TEXT("hostingMode"), HostingMode);
+	const bool bRunning = HostingMode == TEXT("dedicated") &&
+		(DedicatedRoomStatus == TEXT("online") || DedicatedRoomStatus == TEXT("starting"));
+	const FString RoomStatus = DedicatedRoomStatus == TEXT("online") ? TEXT("在线")
+		: DedicatedRoomStatus == TEXT("starting") ? TEXT("启动中")
+		: DedicatedRoomStatus == TEXT("stopping") ? TEXT("关闭中") : TEXT("已停止");
+	FString Status = FString::Printf(TEXT("设备%s · 房间%s"),
+		bBound ? (bDedicatedDeviceOnline ? TEXT("已绑定，在线") : TEXT("已绑定，离线")) : TEXT("未绑定"), *RoomStatus);
+	if (!DedicatedPairingCode.IsEmpty())
+	{
+		Status += TEXT("\n绑定码  ") + DedicatedPairingCode + TEXT("\n请在服务器设备上输入绑定码，再回来确认。");
+	}
+	DedicatedStatusLabel->SetText(FText::FromString(Status));
+	DedicatedConfirmButton->SetIsEnabled(!DedicatedPairingId.IsEmpty());
+	DedicatedPairButton->SetIsEnabled(!bBound);
+	DedicatedSettingsButton->SetIsEnabled(!DedicatedRoomId.IsEmpty());
+	DedicatedStopButton->SetIsEnabled(bBound && HostingMode == TEXT("dedicated"));
+	DedicatedUnbindButton->SetIsEnabled(bBound);
+	DedicatedDownloadButton->SetIsEnabled(DedicatedBootstrapUrl.StartsWith(TEXT("https://")));
+	DedicatedEosButton->SetIsEnabled(!bDedicatedWaitingForRoom);
+	DedicatedDownloadButton->SetToolTipText(DedicatedBootstrapUrl.StartsWith(TEXT("https://")) ? FText::GetEmpty()
+		: FText::FromString(TEXT("官方服务器程序尚未开放下载")));
+	DedicatedStartButton->SetIsEnabled(bBound && !bDedicatedWaitingForRoom);
+	bDedicatedSettingsMapLocked = bRunning;
+	if (bDedicatedChooseHosting && bRunning && !bDedicatedWaitingForRoom)
+	{
+		ShowDedicatedMessage(FText::FromString(TEXT("确认创建普通 EOS 房间后，当前自建房间将关闭。")));
+	}
+
+	if (bDedicatedChooseHosting && !bBound)
+	{
+		HandleDedicatedPanelClose();
+		bConfirmEosOnCreate = false;
+		OpenRoomInfoPanel(false);
+	}
+	else if (bDedicatedWaitingForRoom && HostingMode == TEXT("dedicated") && DedicatedRoomStatus == TEXT("online"))
+	{
+		if (auto* Rooms = GetRoomService()) { Rooms->FetchRoomDetails(DedicatedRoomId); }
+	}
+	else if (bDedicatedWaitingForRoom && (DedicatedRoomStatus == TEXT("failed") || !bDedicatedDeviceOnline))
+	{
+		StopDedicatedStatusPolling();
+		ShowDedicatedMessage(FText::FromString(TEXT("设备离线或启动失败，请查看服务器日志")));
+	}
+}
+
+void UMainSceneWidget::StartDedicatedStatusPolling()
+{
+	bDedicatedWaitingForRoom = true;
+	DedicatedStartDeadline = FPlatformTime::Seconds() + 75.0;
+	if (auto* Rooms = GetRoomService())
+	{
+		Rooms->OnRoomDetails.AddUniqueDynamic(this, &ThisClass::HandleDedicatedRoomDetails);
+	}
+	GetWorld()->GetTimerManager().SetTimer(DedicatedStatusTimer, this, &ThisClass::RefreshDedicatedPanel, 2.0f, true);
+}
+
+void UMainSceneWidget::StopDedicatedStatusPolling()
+{
+	bDedicatedWaitingForRoom = false;
+	if (UWorld* World = GetWorld()) { World->GetTimerManager().ClearTimer(DedicatedStatusTimer); }
+}
+
+void UMainSceneWidget::HandleDedicatedRoomDetails(const FMyBondageLifeServerRoom& Room)
+{
+	if (!bDedicatedWaitingForRoom || !Room.bDedicated || Room.RoomId != DedicatedRoomId) { return; }
+	HandleDedicatedPanelClose();
+	JoinOnlineRoom(Room);
+}
+
+void UMainSceneWidget::RunDedicatedAction(const FString& Path, const TSharedPtr<FJsonObject>& Body)
+{
+	auto* Rooms = GetRoomService();
+	if (!Rooms || bDedicatedRequestPending) { return; }
+	bDedicatedRequestPending = true;
+	ShowDedicatedMessage(FText::FromString(TEXT("正在处理…")));
+	Rooms->RequestDedicated(Path, TEXT("POST"), Body,
+		[WeakThis = TWeakObjectPtr(this), Path](const FText& Error, const TSharedPtr<FJsonObject>& Result)
+		{
+			auto* Self = WeakThis.Get();
+			if (!Self) { return; }
+			Self->bDedicatedRequestPending = false;
+			if (!Error.IsEmpty() || !Result)
+			{
+				Self->ShowDedicatedMessage(Error);
+				Self->RefreshDedicatedPanel();
+				return;
+			}
+			if (Path == TEXT("pairing"))
+			{
+				Result->TryGetStringField(TEXT("pairingRequestId"), Self->DedicatedPairingId);
+				Result->TryGetStringField(TEXT("pairingCode"), Self->DedicatedPairingCode);
+				Self->ShowDedicatedMessage(FText::FromString(TEXT("绑定码 10 分钟内有效")));
+			}
+			else if (Path == TEXT("start"))
+			{
+				if (Self->DedicatedPanel->IsVisible())
+				{
+					Self->ShowDedicatedMessage(FText::FromString(TEXT("等待服务器就绪…")));
+					Self->StartDedicatedStatusPolling();
+				}
+			}
+			else if (Path == TEXT("pairing/confirm"))
+			{
+				Self->DedicatedPairingCode.Reset();
+				Self->DedicatedPairingId.Reset();
+				Self->ShowDedicatedMessage(FText::FromString(TEXT("已确认，设备完成配对后可启动房间")));
+			}
+			else
+			{
+				Self->ShowDedicatedMessage(FText::FromString(Path == TEXT("stop") ? TEXT("已请求关闭房间") : TEXT("已解除绑定")));
+			}
+			if (Self->DedicatedPanel->IsVisible()) { Self->RefreshDedicatedPanel(); }
+		});
+}
+
+void UMainSceneWidget::HandleDedicatedPair() { RunDedicatedAction(TEXT("pairing"), nullptr); }
+
+void UMainSceneWidget::HandleDedicatedConfirm()
+{
+	if (DedicatedPairingId.IsEmpty()) { return; }
+	auto Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("pairingRequestId"), DedicatedPairingId);
+	RunDedicatedAction(TEXT("pairing/confirm"), Body);
+}
+
+void UMainSceneWidget::HandleDedicatedStop()
+{
+	StopDedicatedStatusPolling();
+	RunDedicatedAction(TEXT("stop"), nullptr);
+}
+
+void UMainSceneWidget::HandleDedicatedUnbind()
+{
+	StopDedicatedStatusPolling();
+	RunDedicatedAction(TEXT("unbind"), nullptr);
+}
+
+void UMainSceneWidget::HandleDedicatedDownload()
+{
+	if (DedicatedBootstrapUrl.StartsWith(TEXT("https://")))
+	{
+		const FString FileUrl = DedicatedBootstrapUrl.EndsWith(TEXT("/"))
+			? DedicatedBootstrapUrl + TEXT("StartServer.bat") : DedicatedBootstrapUrl;
+		FPlatformProcess::LaunchURL(*FileUrl, nullptr, nullptr);
+	}
+}
+
+void UMainSceneWidget::HandleDedicatedSettings()
+{
+	if (DedicatedRoomId.IsEmpty() || bDedicatedRequestPending) { return; }
+	HandleDedicatedPanelClose();
+	OpenRoomInfoPanel(false);
+	DedicatedSettingsRoomId = DedicatedRoomId;
+	if (RoomInfoWidget)
+	{
+		if (UWidget* MapPanel = RoomInfoWidget->GetWidgetFromName(TEXT("W_Panel_Map")))
+		{
+			MapPanel->SetVisibility(bDedicatedSettingsMapLocked ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+		}
+		if (auto* Confirm = Cast<UTextBlock>(RoomInfoWidget->GetWidgetFromName(TEXT("W_Confirm_Label"))))
+		{
+			Confirm->SetText(FText::FromString(TEXT("保存房间设置")));
+		}
+	}
+}
+
+void UMainSceneWidget::HandleDedicatedStart()
+{
+	if (bDedicatedWaitingForRoom) { return; }
+	auto Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("idempotencyKey"), FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	RunDedicatedAction(TEXT("start"), Body);
+}
+
+void UMainSceneWidget::HandleExplicitEos()
+{
+	if (bDedicatedRequestPending || bDedicatedWaitingForRoom) { return; }
+	HandleDedicatedPanelClose();
+	bConfirmEosOnCreate = true;
+	bEosSettingsLoaded = false;
+	bEosSavedPassword = false;
+	OpenRoomInfoPanel(false);
+}

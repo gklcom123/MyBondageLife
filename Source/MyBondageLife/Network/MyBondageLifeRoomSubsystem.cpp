@@ -14,6 +14,8 @@
 #include "GenericPlatform/GenericPlatformHttp.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpResponse.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "MyBondageLife.h"
 #include "Network/MyBondageLifeSessionSubsystem.h"
 #include "Serialization/JsonReader.h"
@@ -98,7 +100,7 @@ void UMyBondageLifeRoomSubsystem::Deinitialize()
 
 void UMyBondageLifeRoomSubsystem::RefreshRooms()
 {
-	SendRequest(TEXT("/rooms"), TEXT("GET"), nullptr,
+	SendRequest(IsDedicatedPreviewEnabled() ? TEXT("/rooms?capabilities=dedicated") : TEXT("/rooms"), TEXT("GET"), nullptr,
 		[this](bool bSuccess, int32 StatusCode, const FString& Body)
 		{
 			if (bSuccess)
@@ -109,6 +111,67 @@ void UMyBondageLifeRoomSubsystem::RefreshRooms()
 			{
 				OnRoomsFailed.Broadcast(MakeErrorText(StatusCode, Body));
 			}
+		});
+}
+
+bool UMyBondageLifeRoomSubsystem::IsDedicatedPreviewEnabled()
+{
+#if UE_BUILD_SHIPPING
+	return false;
+#else
+	int32 Port = 0;
+	return FParse::Value(FCommandLine::Get(), TEXT("MBLLocalRoomApiPort="), Port) && Port > 0 && Port <= 65535;
+#endif
+}
+
+void UMyBondageLifeRoomSubsystem::RequestDedicated(const FString& Path, const FString& Verb,
+	const TSharedPtr<FJsonObject>& Body, TFunction<void(const FText&, const TSharedPtr<FJsonObject>&)> OnDone)
+{
+	if (!IsDedicatedPreviewEnabled())
+	{
+		OnDone(FText::FromString(TEXT("自建服联调入口未启用")), nullptr);
+		return;
+	}
+	SendRequest(TEXT("/dedicated-rooms/") + Path, Verb, Body,
+		[OnDone = MoveTemp(OnDone)](bool bSuccess, int32 StatusCode, const FString& Response)
+		{
+			TSharedPtr<FJsonObject> Result;
+			if (!bSuccess)
+			{
+				OnDone(MakeErrorText(StatusCode, Response), nullptr);
+			}
+			else if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Response), Result) || !Result)
+			{
+				OnDone(FText::FromString(TEXT("无法读取服务器响应")), nullptr);
+			}
+			else
+			{
+				OnDone(FText::GetEmpty(), Result);
+			}
+		});
+}
+
+void UMyBondageLifeRoomSubsystem::UpdateDedicatedSettings(const FString& RoomId,
+	const FMyBondageLifeRoomSettings& Settings, bool bChangePassword, TFunction<void(const FText&)> OnDone)
+{
+	FGuid ParsedId;
+	if (!IsDedicatedPreviewEnabled() || !FGuid::Parse(RoomId, ParsedId))
+	{
+		OnDone(FText::FromString(TEXT("无法修改该自建房间的设置")));
+		return;
+	}
+	const TSharedRef<FJsonObject> Payload = MakeShared<FJsonObject>();
+	Payload->SetStringField(TEXT("name"), Settings.Name);
+	if (!Settings.MapName.IsEmpty())
+	{
+		Payload->SetStringField(TEXT("mapName"), Settings.MapName);
+	}
+	Payload->SetNumberField(TEXT("maxPlayers"), Settings.MaxPlayers);
+	WriteRoomSettings(*Payload, Settings, bChangePassword);
+	SendRequest(TEXT("/rooms/") + RoomId, TEXT("PATCH"), Payload,
+		[OnDone = MoveTemp(OnDone)](bool bSuccess, int32 StatusCode, const FString& Response)
+		{
+			OnDone(bSuccess ? FText::GetEmpty() : MakeErrorText(StatusCode, Response));
 		});
 }
 
@@ -130,6 +193,11 @@ void UMyBondageLifeRoomSubsystem::CreateRoom(const FString& InRoomName, const FS
 	Payload->SetStringField(TEXT("hostPuid"), InHostPuid);
 	Payload->SetStringField(TEXT("socketName"), TEXT("GameSocket"));
 	Payload->SetStringField(TEXT("mapName"), InMapName);
+	if (bExplicitEos)
+	{
+		Payload->SetStringField(TEXT("hostingMode"), TEXT("eos"));
+		bExplicitEos = false;
+	}
 	Payload->SetNumberField(TEXT("playerCount"), 1);
 	Payload->SetNumberField(TEXT("maxPlayers"), InSettings.MaxPlayers > 0 ? InSettings.MaxPlayers : InMaxPlayers);
 	WriteRoomSettings(*Payload, InSettings, !InSettings.Password.IsEmpty());
@@ -226,6 +294,7 @@ void UMyBondageLifeRoomSubsystem::JoinRoom(const FString& RoomId, const FString&
 	const int32 Generation = ++JoinGeneration;
 	bRequestInFlight = true;
 	JoiningRoomId = RoomId;
+	bJoiningDedicated = false;
 
 	bTravelStarted = false;
 	ConnectStartedSeconds = FPlatformTime::Seconds();
@@ -240,8 +309,13 @@ void UMyBondageLifeRoomSubsystem::JoinRoom(const FString& RoomId, const FString&
 
 	TSharedPtr<FJsonObject> JoinBody = MakeShared<FJsonObject>();
 	if (!Password.IsEmpty()) { JoinBody->SetStringField(TEXT("password"), Password); }
+	const FString Challenge = IsDedicatedPreviewEnabled() ? FGuid::NewGuid().ToString(EGuidFormats::Digits) : FString();
+	if (!Challenge.IsEmpty())
+	{
+		JoinBody->SetStringField(TEXT("challenge"), Challenge);
+	}
 	SendRequest(FString::Printf(TEXT("/rooms/%s/join"), *RoomId), TEXT("POST"), JoinBody,
-		[this, Generation](bool bSuccess, int32 StatusCode, const FString& Body)
+		[this, Generation, Challenge](bool bSuccess, int32 StatusCode, const FString& Body)
 		{
 			if (Generation != JoinGeneration)
 			{
@@ -257,7 +331,7 @@ void UMyBondageLifeRoomSubsystem::JoinRoom(const FString& RoomId, const FString&
 				OnRoomsFailed.Broadcast(MakeErrorText(StatusCode, Body));
 				return;
 			}
-			HandleJoinResponse(StatusCode, Body);
+			HandleJoinResponse(Body, Challenge);
 		});
 }
 
@@ -598,9 +672,8 @@ void UMyBondageLifeRoomSubsystem::HandleCreateResponse(int32 StatusCode, const F
 	RefreshRooms();
 }
 
-void UMyBondageLifeRoomSubsystem::HandleJoinResponse(int32 StatusCode, const FString& Body)
+void UMyBondageLifeRoomSubsystem::HandleJoinResponse(const FString& Body, const FString& Challenge)
 {
-	UE_LOG(LogMyBondageLife, Log, TEXT("Rooms: join body=%s"), *Body.Left(600));
 	TSharedPtr<FJsonObject> Root;
 	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Body);
 	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
@@ -624,6 +697,20 @@ void UMyBondageLifeRoomSubsystem::HandleJoinResponse(int32 StatusCode, const FSt
 		HideConnectingOverlay();
 		OnRoomsFailed.Broadcast(FText::FromString(TEXT("\u52A0\u5165\u623F\u95F4\u54CD\u5E94\u7F3A\u5C11\u5B57\u6BB5")));
 		return;
+	}
+
+	bJoiningDedicated = Room.bDedicated;
+	if (Room.bDedicated)
+	{
+		Root->TryGetStringField(TEXT("endpoint"), Room.DedicatedEndpoint);
+		Root->TryGetStringField(TEXT("ticket"), Room.JoinTicket);
+		Room.JoinChallenge = Challenge;
+		if (Room.JoinTicket.IsEmpty() || Room.JoinChallenge.IsEmpty())
+		{
+			HideConnectingOverlay();
+			OnRoomsFailed.Broadcast(FText::FromString(TEXT("自建房间未返回有效入场凭证")));
+			return;
+		}
 	}
 
 	// Keep the overlay up through ClientTravel and the map load; it is hidden
@@ -711,6 +798,10 @@ void UMyBondageLifeRoomSubsystem::ReopenHostedRoom()
 
 void UMyBondageLifeRoomSubsystem::ReportUnreachable(const FString& RoomId)
 {
+	if (bJoiningDedicated)
+	{
+		return;
+	}
 	if (RoomId.IsEmpty())
 	{
 		return;
@@ -729,6 +820,16 @@ void UMyBondageLifeRoomSubsystem::HandleRoomClosed(const FString& RoomId, const 
 {
 	if (!HostedRoomId.IsEmpty() && RoomId == HostedRoomId)
 	{
+		if (Reason == TEXT("dedicated_start"))
+		{
+			StopHeartbeat();
+			HostedRoomId.Reset();
+			if (auto* Session = GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>())
+			{
+				Session->LeaveRoom();
+			}
+			return;
+		}
 		UE_LOG(LogMyBondageLife, Warning, TEXT("Rooms: 服务端关闭房间（%s），自动重开"), *Reason);
 		ReopenHostedRoom();
 	}
@@ -790,6 +891,10 @@ bool UMyBondageLifeRoomSubsystem::ParseRoom(const TSharedPtr<FJsonObject>& Objec
 
 	Object->TryGetStringField(TEXT("name"), OutRoom.RoomName);
 	Object->TryGetStringField(TEXT("hostPuid"), OutRoom.HostPuid);
+	FString HostingMode;
+	Object->TryGetStringField(TEXT("hostingMode"), HostingMode);
+	OutRoom.bDedicated = HostingMode == TEXT("dedicated");
+	Object->TryGetStringField(TEXT("endpoint"), OutRoom.DedicatedEndpoint);
 	Object->TryGetStringField(TEXT("socketName"), OutRoom.SocketName);
 	Object->TryGetStringField(TEXT("mapName"), OutRoom.MapName);
 	Object->TryGetStringField(TEXT("version"), OutRoom.Version);
@@ -831,12 +936,13 @@ bool UMyBondageLifeRoomSubsystem::ParseRoom(const TSharedPtr<FJsonObject>& Objec
 		(*HostObject)->TryGetStringField(TEXT("accountName"), OutRoom.HostAccount);
 	}
 
-	return !OutRoom.HostPuid.IsEmpty();
+	return OutRoom.bDedicated ? IsDedicatedPreviewEnabled() : !OutRoom.HostPuid.IsEmpty();
 }
 
 FText UMyBondageLifeRoomSubsystem::MakeErrorText(int32 StatusCode, const FString& Body)
 {
 	FString ServerMessage;
+	FString ErrorCode;
 
 	TSharedPtr<FJsonObject> Root;
 	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Body);
@@ -846,8 +952,16 @@ FText UMyBondageLifeRoomSubsystem::MakeErrorText(int32 StatusCode, const FString
 		if (Root->TryGetObjectField(TEXT("error"), ErrorObject) && ErrorObject && ErrorObject->IsValid())
 		{
 			(*ErrorObject)->TryGetStringField(TEXT("message"), ServerMessage);
+			(*ErrorObject)->TryGetStringField(TEXT("code"), ErrorCode);
 		}
 	}
+
+	if (ErrorCode == TEXT("DEVICE_OFFLINE")) { return FText::FromString(TEXT("服务器设备离线，请先启动服务器程序")); }
+	if (ErrorCode == TEXT("ROOM_STARTING")) { return FText::FromString(TEXT("服务器房间正在启动")); }
+	if (ErrorCode == TEXT("ROOM_STOPPED")) { return FText::FromString(TEXT("服务器房间已关闭或尚未就绪")); }
+	if (ErrorCode == TEXT("ROOM_FULL")) { return FText::FromString(TEXT("房间已满")); }
+	if (ErrorCode == TEXT("ROOM_RUNNING")) { return FText::FromString(TEXT("房间运行中，关停后才能更换地图")); }
+	if (ErrorCode == TEXT("PAIRING_NOT_CLAIMED")) { return FText::FromString(TEXT("设备尚未提交配对请求，请先在服务器电脑输入绑定码")); }
 
 	if (StatusCode == 0)
 	{

@@ -406,7 +406,31 @@ bool UMyBondageLifeSessionSubsystem::JoinServerRoom(const FMyBondageLifeServerRo
 	}
 
 	APlayerController* PlayerController = GameInstance->GetFirstLocalPlayerController();
-	if (!PlayerController || Room.HostPuid.IsEmpty())
+	FString DedicatedAddress;
+	if (Room.bDedicated && UMyBondageLifeRoomSubsystem::IsDedicatedPreviewEnabled())
+	{
+		FString Host;
+		FString PortText;
+		auto IsSafeOption = [](const FString& Value)
+		{
+			if (Value.Len() < 8 || Value.Len() > 256) { return false; }
+			for (const TCHAR C : Value)
+			{
+				const bool bAsciiAlnum = (C >= 'a' && C <= 'z') || (C >= 'A' && C <= 'Z') || (C >= '0' && C <= '9');
+				if (!bAsciiAlnum && C != '-' && C != '_') { return false; }
+			}
+			return true;
+		};
+		int32 Port = 0;
+		if (Room.DedicatedEndpoint.Split(TEXT(":"), &Host, &PortText)
+			&& Host == TEXT("127.0.0.1") && LexTryParseString(Port, *PortText) && Port > 0 && Port <= 65535
+			&& IsSafeOption(Room.JoinTicket) && IsSafeOption(Room.JoinChallenge))
+		{
+			DedicatedAddress = FString::Printf(TEXT("127.0.0.1:%d?MBLTicket=%s?MBLChallenge=%s"),
+				Port, *Room.JoinTicket, *Room.JoinChallenge);
+		}
+	}
+	if (!PlayerController || (Room.bDedicated ? DedicatedAddress.IsEmpty() : Room.HostPuid.IsEmpty()))
 	{
 		UE_LOG(LogMyBondageLife, Error, TEXT("JoinServerRoom: no local player controller or empty host PUID."));
 		return false;
@@ -420,17 +444,26 @@ bool UMyBondageLifeSessionSubsystem::JoinServerRoom(const FMyBondageLifeServerRo
 		Rooms->SetCurrentRoomHostAccount(Room.HostAccount);
 		UE_LOG(LogMyBondageLife, Log, TEXT("LAN join: hostAccount=[%s]"), *Room.HostAccount);
 	}
-	HostIp = Room.HostPuid;
-	ReconnectAddress = Room.GetEOSAddress();
+	HostIp = Room.bDedicated ? Room.DedicatedEndpoint : Room.HostPuid;
+	// Rejoining a dedicated room requires a fresh grant from the menu.
+	ReconnectAddress = Room.bDedicated ? FString() : Room.GetEOSAddress();
 	MaxPlayers = Room.MaxPlayers > 0 ? Room.MaxPlayers : DefaultMaxPlayers;
 	bInSession = true;
 	bHosting = false;
+	bDedicatedConnection = Room.bDedicated;
 
 	StartClientWatchdog();
 
 	if (UMyBondageLifeLanDiscoverySubsystem* Discovery = GameInstance->GetSubsystem<UMyBondageLifeLanDiscoverySubsystem>())
 	{
 		Discovery->StopAnnouncing();
+	}
+
+	if (Room.bDedicated)
+	{
+		ForceGameNetDriverClass(IpNetDriverClass);
+		PlayerController->ClientTravel(DedicatedAddress, ETravelType::TRAVEL_Absolute);
+		return true;
 	}
 
 	ForceGameNetDriverClass(EOSNetDriverClass);
@@ -452,8 +485,18 @@ bool UMyBondageLifeSessionSubsystem::JoinServerRoom(const FMyBondageLifeServerRo
 	return true;
 }
 
+bool UMyBondageLifeSessionSubsystem::IsDedicatedRoomOwner() const
+{
+	if (!bInSession || !bDedicatedConnection || RoomId.IsEmpty() || !GetGameInstance()) { return false; }
+	const auto* Rooms = GetGameInstance()->GetSubsystem<UMyBondageLifeRoomSubsystem>();
+	const auto* Account = GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>();
+	return Rooms && Account && !Account->GetAccountName().IsEmpty()
+		&& Account->GetAccountName().Equals(Rooms->GetCurrentRoomHostAccount(), ESearchCase::IgnoreCase);
+}
+
 void UMyBondageLifeSessionSubsystem::LeaveRoom()
 {
+	const bool bLeavingDedicated = bDedicatedConnection;
 	if (bReconnecting || ReconnectOverlay.IsValid())
 	{
 		EndReconnect(false);
@@ -499,11 +542,18 @@ void UMyBondageLifeSessionSubsystem::LeaveRoom()
 
 	bInSession = false;
 	bHosting = false;
+	bDedicatedConnection = false;
 	RoomId.Reset();
 	RoomName.Reset();
 
 	if (!World)
 	{
+		return;
+	}
+
+	if (bLeavingDedicated && GEngine && World->GetNetMode() == NM_Client)
+	{
+		GEngine->HandleDisconnect(World, World->GetNetDriver());
 		return;
 	}
 

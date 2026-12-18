@@ -88,6 +88,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "LAN|Session")
 	bool IsHosting() const { return bHosting; }
+	bool IsDedicatedRoomOwner() const;
+	const FString& GetCurrentRoomId() const { return RoomId; }
 
 	/** 客户端发现房主长时间无响应时调用：进入 30 秒自动重连。 */
 	void NotifyConnectionLost();
@@ -178,6 +180,7 @@ private:
 
 	bool bInSession = false;
 	bool bHosting = false;
+	bool bDedicatedConnection = false;
 	bool bHostingEOS = false;
 	uint32 RoomInfoRevision = 1;
 	FString RoomDescription;
