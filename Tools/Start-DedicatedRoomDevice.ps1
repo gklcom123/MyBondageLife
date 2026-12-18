@@ -1,22 +1,57 @@
 #Requires -Version 7.2
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Run')]
 param(
+    [Parameter(Mandatory, ParameterSetName = 'Stop')]
+    [switch]$Stop,
+
+    [Parameter(ParameterSetName = 'Run')]
     [uri]$ApiBase,
 
-    [Parameter(Mandatory)]
+    [Parameter(Mandatory, ParameterSetName = 'Run')]
     [string]$ServerExecutable,
 
+    [Parameter(ParameterSetName = 'Run')]
     [System.Net.IPAddress]$PublicAddress,
 
+    [Parameter(ParameterSetName = 'Run')]
     [ValidateRange(1024,65535)]
     [int]$Port = 43771,
 
+    [Parameter(ParameterSetName = 'Run')]
     [uint32]$CompatibleEngineChangelist = 55116800,
 
     [string]$StateDirectory = (Join-Path $env:LOCALAPPDATA 'MyBondageLife/DedicatedDevice')
 )
 
 $ErrorActionPreference = 'Stop'
+$controlFile = Join-Path $StateDirectory 'runner-control.json'
+$runnerPath = $PSCommandPath
+if ($Stop) {
+    if (!(Test-Path -LiteralPath $controlFile -PathType Leaf)) {
+        Write-Output '当前没有可停止的自建服启动器。'
+        return
+    }
+
+    $control = Get-Content -LiteralPath $controlFile -Raw | ConvertFrom-Json
+    $token = [guid]::Empty
+    if ($control.runnerPath -ne $runnerPath -or ![guid]::TryParseExact([string]$control.token, 'N', [ref]$token)) {
+        throw '请运行与当前自建服 StartServer.bat 位于同一目录的 StopServer.bat。'
+    }
+    $running = Get-Process -Id ([int]$control.processId) -ErrorAction SilentlyContinue
+    if (!$running -or [string]$running.StartTime.ToUniversalTime().Ticks -ne $control.processStarted) {
+        Write-Output '自建服启动器已经停止。'
+        return
+    }
+
+    $request = Join-Path $StateDirectory ("stop-" + $token.ToString('N') + '.request')
+    [IO.File]::WriteAllText($request, '')
+    if (!$running.WaitForExit(15000)) {
+        throw '已请求停止，启动器正在等待当前操作结束。'
+    }
+    Write-Output '自建服和启动器已停止。'
+    return
+}
+
 if (!$ApiBase) {
     $apiFile = Join-Path $PSScriptRoot 'OfficialApi.txt'
     $ApiBase = if (Test-Path -LiteralPath $apiFile -PathType Leaf) {
@@ -56,6 +91,17 @@ $roomId = $null
 $generation = 0
 $deviceCredential = $null
 $preferDirect = $false
+$stopToken = [guid]::NewGuid().ToString('N')
+$stopRequest = Join-Path $stateRoot ("stop-$stopToken.request")
+
+function Wait-DevicePause([double]$Seconds) {
+    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($Seconds)
+    while (!(Test-Path -LiteralPath $stopRequest)) {
+        $remaining = ($deadline - [DateTimeOffset]::UtcNow).TotalMilliseconds
+        if ($remaining -le 0) { break }
+        Start-Sleep -Milliseconds ([int][Math]::Min($remaining, 250))
+    }
+}
 
 function Invoke-RoomApi([string]$Method, [string]$Path, $Payload, [string]$Credential, [switch]$RetryTransport) {
     $parameters = @{
@@ -173,6 +219,7 @@ function Start-RoomProcess($Configuration) {
 }
 
 $lock = [System.IO.File]::Open((Join-Path $stateRoot 'device.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+$controlTemporary = "$controlFile.$stopToken.tmp"
 try {
     if (Test-Path -LiteralPath $bindingFile) {
         $binding = Get-Content -LiteralPath $bindingFile -Raw | ConvertFrom-Json
@@ -219,13 +266,20 @@ try {
     }
 
     Stop-RoomProcess
+    @{
+        token = $stopToken
+        processId = $PID
+        processStarted = [string](Get-Process -Id $PID).StartTime.ToUniversalTime().Ticks
+        runnerPath = $runnerPath
+    } | ConvertTo-Json -Compress | Set-Content -LiteralPath $controlTemporary -Encoding utf8
+    [IO.File]::Move($controlTemporary, $controlFile, $true)
     $lease = [DateTimeOffset]::MinValue
     $bootDeadline = [DateTimeOffset]::MinValue
     $lastHeartbeatWarning = [DateTimeOffset]::MinValue
     $heartbeatDegraded = $false
     $lastLiveStatus = $null
     Write-Output 'Device online. Waiting for an official room start request.'
-    while ($true) {
+    while (!(Test-Path -LiteralPath $stopRequest)) {
         $now = [DateTimeOffset]::UtcNow
         if ($child -and ($child.HasExited -or ($now -ge $lease -and $now -ge $bootDeadline))) {
             if ($child.HasExited) { Write-Warning "Game server exited with code $($child.ExitCode)." }
@@ -264,6 +318,7 @@ try {
                 buildVersion = if ($ready) { [string]$gameStatus.buildVersion } else { $null }
                 networkCompatibility = if ($ready) { [string]$gameStatus.networkCompatibility } else { $null }
             } $deviceCredential -RetryTransport
+            if (Test-Path -LiteralPath $stopRequest) { break }
             if ($beat.Code -eq 429) {
                 $seconds = 0
                 if ([int]::TryParse([string]$beat.RetryAfter, [ref]$seconds)) {
@@ -287,7 +342,7 @@ try {
                 $remaining = [Math]::Max(0, ($expires - [DateTimeOffset]::UtcNow).TotalSeconds)
                 $retrySeconds = [Math]::Min($retrySeconds, $remaining)
             }
-            Start-Sleep -Seconds $retrySeconds
+            Wait-DevicePause $retrySeconds
             continue
         }
 
@@ -316,9 +371,10 @@ try {
                             $configuration = Invoke-RoomApi 'GET' "/dedicated/config?generation=$generation" $null $deviceCredential -RetryTransport
                         } catch {
                             Write-Warning 'Could not read room configuration. The device will retry.'
-                            Start-Sleep -Seconds 2
+                            Wait-DevicePause 2
                             continue
                         }
+                        if (Test-Path -LiteralPath $stopRequest) { break }
                         if ($configuration.Code -eq 200) {
                             Start-RoomProcess $configuration.Body
                             $lease = [DateTimeOffset]::MinValue
@@ -337,10 +393,17 @@ try {
                 }
             }
         }
-        Start-Sleep -Seconds $(if ($child) { 5 } else { 10 })
+        Wait-DevicePause $(if ($child) { 5 } else { 10 })
     }
 }
 finally {
-    Stop-RoomProcess
-    $lock.Dispose()
+    try {
+        Stop-RoomProcess
+        foreach ($file in @($controlFile, $controlTemporary, $stopRequest)) {
+            if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
+        }
+    }
+    finally {
+        $lock.Dispose()
+    }
 }
