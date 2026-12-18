@@ -38,6 +38,7 @@ public class MyBondageLife : ModuleRules
 
 		PrivateDependencyModuleNames.Add("AnimGraphRuntime");
 		PrivateDependencyModuleNames.Add("CoreOnline");
+		PrivateDependencyModuleNames.Add("Networking");
 
 		PublicIncludePaths.AddRange(new string[] {
 			"MyBondageLife",

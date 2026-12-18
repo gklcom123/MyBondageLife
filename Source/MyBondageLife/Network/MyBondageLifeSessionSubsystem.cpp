@@ -3,6 +3,7 @@
 #include "MyBondageLifeSessionSubsystem.h"
 
 #include "MyBondageLifePlayerController.h"
+#include "Network/MyBondageLifeGameInstance.h"
 #include "Core/MyBondageLifeAudioSubsystem.h"
 #include "CoreGlobals.h"
 #include "Engine/Engine.h"
@@ -26,6 +27,7 @@
 #include "GameFramework/GameSession.h"
 #include "GameFramework/PlayerController.h"
 #include "IPAddress.h"
+#include "Interfaces/IPv4/IPv4Address.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/PackageName.h"
 #include "MyBondageLife.h"
@@ -406,6 +408,7 @@ bool UMyBondageLifeSessionSubsystem::JoinServerRoom(const FMyBondageLifeServerRo
 	}
 
 	APlayerController* PlayerController = GameInstance->GetFirstLocalPlayerController();
+	if (!PlayerController) { return false; }
 	FString DedicatedAddress;
 	if (Room.bDedicated && UMyBondageLifeRoomSubsystem::IsDedicatedPreviewEnabled())
 	{
@@ -422,15 +425,27 @@ bool UMyBondageLifeSessionSubsystem::JoinServerRoom(const FMyBondageLifeServerRo
 			return true;
 		};
 		int32 Port = 0;
+		const bool bLocalPreview = UMyBondageLifeRoomSubsystem::IsDedicatedLocalPreviewEnabled();
+		FIPv4Address HostAddress;
 		if (Room.DedicatedEndpoint.Split(TEXT(":"), &Host, &PortText)
-			&& Host == TEXT("127.0.0.1") && LexTryParseString(Port, *PortText) && Port > 0 && Port <= 65535
+			&& FIPv4Address::Parse(Host, HostAddress) && (!bLocalPreview || Host == TEXT("127.0.0.1"))
+			&& LexTryParseString(Port, *PortText) && Port > 0 && Port <= 65535
 			&& IsSafeOption(Room.JoinTicket) && IsSafeOption(Room.JoinChallenge))
 		{
-			DedicatedAddress = FString::Printf(TEXT("127.0.0.1:%d?MBLTicket=%s?MBLChallenge=%s"),
-				Port, *Room.JoinTicket, *Room.JoinChallenge);
+			DedicatedAddress = FString::Printf(TEXT("%s:%d?MBLTicket=%s?MBLChallenge=%s"),
+				*HostAddress.ToString(), Port, *Room.JoinTicket, *Room.JoinChallenge);
+			if (!bLocalPreview || !Room.TransportKeyId.IsEmpty() || !Room.TransportKey.IsEmpty())
+			{
+				auto* Transport = Cast<UMyBondageLifeGameInstance>(GameInstance);
+				if (!Transport || !IsSafeOption(Room.TransportKeyId) || !Transport->PrepareDedicatedEncryption(Room.TransportKey))
+				{
+					return false;
+				}
+				DedicatedAddress += TEXT("?EncryptionToken=") + Room.TransportKeyId;
+			}
 		}
 	}
-	if (!PlayerController || (Room.bDedicated ? DedicatedAddress.IsEmpty() : Room.HostPuid.IsEmpty()))
+	if (Room.bDedicated ? DedicatedAddress.IsEmpty() : Room.HostPuid.IsEmpty())
 	{
 		UE_LOG(LogMyBondageLife, Error, TEXT("JoinServerRoom: no local player controller or empty host PUID."));
 		return false;
@@ -451,6 +466,13 @@ bool UMyBondageLifeSessionSubsystem::JoinServerRoom(const FMyBondageLifeServerRo
 	bInSession = true;
 	bHosting = false;
 	bDedicatedConnection = Room.bDedicated;
+	DedicatedInstanceId = Room.DedicatedInstanceId;
+	DedicatedGeneration = Room.DedicatedGeneration;
+	++DedicatedJoinSerial;
+	if (Room.bDedicated)
+	{
+		SetRoomOwnerInfo(Room.HostAccount, FString::Join(Room.Admins, TEXT(",")));
+	}
 
 	StartClientWatchdog();
 
@@ -494,6 +516,35 @@ bool UMyBondageLifeSessionSubsystem::IsDedicatedRoomOwner() const
 		&& Account->GetAccountName().Equals(Rooms->GetCurrentRoomHostAccount(), ESearchCase::IgnoreCase);
 }
 
+bool UMyBondageLifeSessionSubsystem::GetDedicatedWriteContext(FString& OutInstanceId, int32& OutGeneration,
+	uint64& OutJoinSerial) const
+{
+	if (!IsDedicatedConnection() || DedicatedInstanceId.IsEmpty() || DedicatedGeneration <= 0)
+	{
+		return false;
+	}
+	OutInstanceId = DedicatedInstanceId;
+	OutGeneration = DedicatedGeneration;
+	OutJoinSerial = DedicatedJoinSerial;
+	return true;
+}
+
+void UMyBondageLifeSessionSubsystem::HandleStaleDedicatedWrite(uint64 RequestJoinSerial)
+{
+	if (!IsDedicatedConnection() || RequestJoinSerial != DedicatedJoinSerial || DedicatedInstanceId.IsEmpty())
+	{
+		return;
+	}
+	DedicatedInstanceId.Reset();
+	DedicatedGeneration = 0;
+	bLeavePending = true;
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(-1, 6.0f, FColor::Yellow,
+			TEXT("自建服务器房间已更新，请从房间列表重新加入"));
+	}
+}
+
 void UMyBondageLifeSessionSubsystem::LeaveRoom()
 {
 	const bool bLeavingDedicated = bDedicatedConnection;
@@ -507,6 +558,13 @@ void UMyBondageLifeSessionSubsystem::LeaveRoom()
 
 	if (GameInstance)
 	{
+		if (bLeavingDedicated)
+		{
+			if (auto* Transport = Cast<UMyBondageLifeGameInstance>(GameInstance))
+			{
+				Transport->ClearDedicatedEncryption();
+			}
+		}
 		GameInstance->GetTimerManager().ClearTimer(PendingRoomTimer);
 
 		if (UMyBondageLifeLanDiscoverySubsystem* Discovery = GameInstance->GetSubsystem<UMyBondageLifeLanDiscoverySubsystem>())
@@ -543,6 +601,8 @@ void UMyBondageLifeSessionSubsystem::LeaveRoom()
 	bInSession = false;
 	bHosting = false;
 	bDedicatedConnection = false;
+	DedicatedInstanceId.Reset();
+	DedicatedGeneration = 0;
 	RoomId.Reset();
 	RoomName.Reset();
 

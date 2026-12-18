@@ -17,6 +17,7 @@
 #include "MyBondageLifeCharacter.h"
 #include "MyBondageLifePlayerController.h"
 #include "GameFramework/PlayerController.h"
+#include "Network/MyBondageLifeSessionSubsystem.h"
 
 namespace
 {
@@ -696,6 +697,24 @@ void UMyBondageLifeAccountSubsystem::SendFriendApiRequest(
 		return;
 	}
 
+	auto* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr;
+	const bool bDedicatedRoomWrite = Session && Session->IsDedicatedConnection() && Verb == TEXT("POST")
+		&& (Path.StartsWith(TEXT("/door/")) || Path.StartsWith(TEXT("/furniture/")));
+	FString InstanceId;
+	int32 RoomGeneration = 0;
+	uint64 JoinSerial = 0;
+	if (bDedicatedRoomWrite)
+	{
+		FString HostAccount;
+		if (!Session->GetDedicatedWriteContext(InstanceId, RoomGeneration, JoinSerial)
+			|| !Body || !Body->TryGetStringField(TEXT("hostAccount"), HostAccount)
+			|| !HostAccount.Equals(Session->GetRoomHostAccount(), ESearchCase::IgnoreCase))
+		{
+			if (OnDone) { OnDone(false, 409, nullptr); }
+			return;
+		}
+	}
+
 	FString BodyString;
 	if (Body.IsValid())
 	{
@@ -722,16 +741,36 @@ void UMyBondageLifeAccountSubsystem::SendFriendApiRequest(
 		Request->SetContentAsString(BodyString);
 	}
 	Request->SetHeader(TEXT("Authorization"), FString::Printf(TEXT("Bearer %s"), *Token));
+	if (bDedicatedRoomWrite)
+	{
+		Request->SetHeader(TEXT("x-dedicated-generation"), FString::FromInt(RoomGeneration));
+		Request->SetHeader(TEXT("x-dedicated-instance-id"), InstanceId);
+	}
 	Request->SetTimeout(AuthRequestTimeoutSeconds);
 
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 	Request->OnProcessRequestComplete().BindLambda(
-		[WeakThis, Generation = AccountSessionGeneration, Verb, Path, OnDone](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnectedSuccessfully)
+		[WeakThis, Generation = AccountSessionGeneration, Verb, Path, OnDone,
+			WeakSession = TWeakObjectPtr(Session), bDedicatedRoomWrite, JoinSerial](
+				FHttpRequestPtr, FHttpResponsePtr Response, bool bConnectedSuccessfully)
 		{
 			const UMyBondageLifeAccountSubsystem* Account = WeakThis.Get();
 			if (!Account || Account->AccountSessionGeneration != Generation)
 			{
 				return;
+			}
+
+			auto* ActiveSession = WeakSession.Get();
+			if (bDedicatedRoomWrite)
+			{
+				FString ActiveInstance;
+				int32 ActiveGeneration = 0;
+				uint64 ActiveSerial = 0;
+				if (!ActiveSession || !ActiveSession->GetDedicatedWriteContext(ActiveInstance, ActiveGeneration, ActiveSerial)
+					|| ActiveSerial != JoinSerial)
+				{
+					return;
+				}
 			}
 
 			if (!bConnectedSuccessfully || !Response.IsValid())
@@ -778,6 +817,13 @@ void UMyBondageLifeAccountSubsystem::SendFriendApiRequest(
 
 			UE_LOG(LogMyBondageLife, Warning, TEXT("Friends: %s %s -> %d %s %s"),
 				*Verb, *Path, StatusCode, *ErrorCode, *ErrorMessage);
+
+			if (bDedicatedRoomWrite && StatusCode == 409
+				&& (ErrorCode == TEXT("STALE_GENERATION") || ErrorCode == TEXT("ROOM_STOPPED")))
+			{
+				ActiveSession->HandleStaleDedicatedWrite(JoinSerial);
+				return;
+			}
 
 			if (OnDone)
 			{

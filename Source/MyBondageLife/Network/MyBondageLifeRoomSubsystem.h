@@ -35,6 +35,7 @@ public:
 	void RefreshRooms();
 
 	static bool IsDedicatedPreviewEnabled();
+	static bool IsDedicatedLocalPreviewEnabled();
 	void RequestDedicated(const FString& Path, const FString& Verb, const TSharedPtr<class FJsonObject>& Body,
 		TFunction<void(const FText& Error, const TSharedPtr<FJsonObject>& Result)> OnDone);
 	void ConfirmEosHosting() { bExplicitEos = true; }

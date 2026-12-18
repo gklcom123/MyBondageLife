@@ -28,9 +28,13 @@ struct FMyBondageLifeServerRoom
 
 	bool bDedicated = false;
 	FString DedicatedEndpoint;
+	FString DedicatedInstanceId;
+	int32 DedicatedGeneration = 0;
 	// One-use connection data. Keep these out of Blueprint, caching and logs.
 	FString JoinTicket;
 	FString JoinChallenge;
+	FString TransportKeyId;
+	FString TransportKey;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Room")
 	FString Description;

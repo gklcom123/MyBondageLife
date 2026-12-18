@@ -93,9 +93,12 @@ function Start-RoomProcess($Configuration) {
         "/Game/ThirdPerson/$($Configuration.mapName)", "-Port=$Port", "-MULTIHOME=$bindAddress",
         '-unattended', '-MBLManaged', "-MBLRoomId=$roomGuid", "-MBLInstanceId=$instanceId",
         "-MBLGeneration=$generation", "-MBLSupervisorPid=$PID", "-MBLStatusFile=$statusFile",
-        '-LogCmds=LogNet off,LogGlobalStatus off,LogNetTraffic off,LogHandshake off'
+        '-LogCmds=LogNet off,LogGlobalStatus off,LogNetTraffic off,LogHandshake off,LogLoad off,LogWorld off'
     )) {
         $processInfo.ArgumentList.Add($argument)
+    }
+    if (!$ApiBase.IsLoopback) {
+        $processInfo.ArgumentList.Add('-MBLRequireEncryption')
     }
     $processInfo.Environment['MBL_DEVICE_CREDENTIAL'] = $deviceCredential
     $processInfo.Environment['MBL_OFFICIAL_API'] = $baseUrl

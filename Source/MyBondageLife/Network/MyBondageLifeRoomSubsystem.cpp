@@ -15,6 +15,7 @@
 #include "HttpModule.h"
 #include "Interfaces/IHttpResponse.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
 #include "MyBondageLife.h"
 #include "Network/MyBondageLifeSessionSubsystem.h"
@@ -115,6 +116,14 @@ void UMyBondageLifeRoomSubsystem::RefreshRooms()
 }
 
 bool UMyBondageLifeRoomSubsystem::IsDedicatedPreviewEnabled()
+{
+	if (IsDedicatedLocalPreviewEnabled()) { return true; }
+	bool bPublicEnabled = false;
+	GConfig->GetBool(TEXT("MyBondageLifeDedicated"), TEXT("bPublicEnabled"), bPublicEnabled, GGameIni);
+	return bPublicEnabled && UMyBondageLifeAccountSubsystem::GetServerUrl().StartsWith(TEXT("https://"));
+}
+
+bool UMyBondageLifeRoomSubsystem::IsDedicatedLocalPreviewEnabled()
 {
 #if UE_BUILD_SHIPPING
 	return false;
@@ -704,8 +713,17 @@ void UMyBondageLifeRoomSubsystem::HandleJoinResponse(const FString& Body, const 
 	{
 		Root->TryGetStringField(TEXT("endpoint"), Room.DedicatedEndpoint);
 		Root->TryGetStringField(TEXT("ticket"), Room.JoinTicket);
+		Root->TryGetStringField(TEXT("instanceId"), Room.DedicatedInstanceId);
+		Root->TryGetNumberField(TEXT("generation"), Room.DedicatedGeneration);
+		const TSharedPtr<FJsonObject>* Transport = nullptr;
+		if (Root->TryGetObjectField(TEXT("transport"), Transport) && Transport && *Transport)
+		{
+			(*Transport)->TryGetStringField(TEXT("keyId"), Room.TransportKeyId);
+			(*Transport)->TryGetStringField(TEXT("key"), Room.TransportKey);
+		}
 		Room.JoinChallenge = Challenge;
-		if (Room.JoinTicket.IsEmpty() || Room.JoinChallenge.IsEmpty())
+		if (Room.JoinTicket.IsEmpty() || Room.JoinChallenge.IsEmpty()
+			|| Room.DedicatedInstanceId.IsEmpty() || Room.DedicatedGeneration <= 0)
 		{
 			HideConnectingOverlay();
 			OnRoomsFailed.Broadcast(FText::FromString(TEXT("自建房间未返回有效入场凭证")));

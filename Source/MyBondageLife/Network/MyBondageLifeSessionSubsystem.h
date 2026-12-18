@@ -89,6 +89,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "LAN|Session")
 	bool IsHosting() const { return bHosting; }
 	bool IsDedicatedRoomOwner() const;
+	bool IsDedicatedConnection() const { return bInSession && bDedicatedConnection; }
+	bool GetDedicatedWriteContext(FString& OutInstanceId, int32& OutGeneration, uint64& OutJoinSerial) const;
+	void HandleStaleDedicatedWrite(uint64 RequestJoinSerial);
 	const FString& GetCurrentRoomId() const { return RoomId; }
 
 	/** 客户端发现房主长时间无响应时调用：进入 30 秒自动重连。 */
@@ -181,6 +184,9 @@ private:
 	bool bInSession = false;
 	bool bHosting = false;
 	bool bDedicatedConnection = false;
+	FString DedicatedInstanceId;
+	int32 DedicatedGeneration = 0;
+	uint64 DedicatedJoinSerial = 0;
 	bool bHostingEOS = false;
 	uint32 RoomInfoRevision = 1;
 	FString RoomDescription;

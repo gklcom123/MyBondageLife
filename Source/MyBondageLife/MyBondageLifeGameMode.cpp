@@ -174,6 +174,16 @@ void AMyBondageLifeGameMode::PreLoginAsync(const FString& Options, const FString
 	Body->SetStringField(TEXT("challenge"), Challenge);
 	Body->SetStringField(TEXT("instanceId"), InstanceId);
 	Body->SetNumberField(TEXT("generation"), Generation);
+	if (FParse::Param(FCommandLine::Get(), TEXT("MBLRequireEncryption")))
+	{
+		const FString TransportKeyId = UGameplayStatics::ParseOption(Options, TEXT("EncryptionToken"));
+		if (!IsAdmissionValue(TransportKeyId))
+		{
+			OnComplete.ExecuteIfBound(TEXT("DEDICATED_ADMISSION_REQUIRED"));
+			return;
+		}
+		Body->SetStringField(TEXT("transportKeyId"), TransportKeyId);
+	}
 	FString Json;
 	FJsonSerializer::Serialize(Body, TJsonWriterFactory<>::Create(&Json));
 
