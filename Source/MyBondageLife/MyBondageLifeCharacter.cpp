@@ -1446,6 +1446,15 @@ void AMyBondageLifeCharacter::ApplyBodyPartHiding()
 		HairComponent->SetHiddenInGame(bHairHiddenByOutfit, true);
 	}
 
+	// 皮肤只隐藏身体自带的内衣，不影响独立穿戴的衣物。
+	TSet<FName> AllPartsForOutfits = AllParts;
+	if (const FMyBondageLifeSkinItem* Skin = FMyBondageLifeSkinCatalog::Find(SkinId);
+		Skin && Skin->bIgnoreUnderwear)
+	{
+		AllParts.Add(TEXT("body_bra"));
+		AllParts.Add(TEXT("body_underwear"));
+	}
+
 	for (const FName& PartName : AllParts)
 	{
 		const int32 MaterialIndex = MeshComponent->GetMaterialIndex(PartName);
@@ -1468,7 +1477,6 @@ void AMyBondageLifeCharacter::ApplyBodyPartHiding()
 	// 对所有衣物网格：同名材质槽（如 socks 的 sock1/sock2）也一起隐藏/恢复。
 	{
 		// 衣物材质槽同样要排除被 IgnoreOutfitHide 的衣物槽（AllParts 已完成过滤）。
-		TSet<FName> AllPartsForOutfits = AllParts;
 		if (HiddenBodyMaterial)
 		{
 			for (const TPair<int32, TObjectPtr<USkeletalMeshComponent>>& OutfitPair : OutfitComponents)

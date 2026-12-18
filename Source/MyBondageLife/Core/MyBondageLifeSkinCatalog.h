@@ -11,6 +11,7 @@ struct FMyBondageLifeSkinItem
 {
 	int32 Id = 1;
 	FString Name;
+	bool bIgnoreUnderwear = false;
 	TSoftObjectPtr<UMaterialInterface> BodyMaterial;
 	TSoftObjectPtr<UMaterialInterface> YatoeMaterial;
 };
