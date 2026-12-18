@@ -4586,6 +4586,11 @@ void AMyBondageLifePlayerController::CloseWardrobeForBondage()
 
 void AMyBondageLifePlayerController::ServerAssignAccount_Implementation(const FString& InAccount)
 {
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
 	if (InAccount.IsEmpty())
 	{
 		return;

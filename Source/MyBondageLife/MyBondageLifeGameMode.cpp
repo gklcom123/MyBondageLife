@@ -1,8 +1,241 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MyBondageLifeGameMode.h"
+#include "MyBondageLifeCharacter.h"
+
+#include "Dom/JsonObject.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerState.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
+#include "HAL/PlatformProcess.h"
+#include "HttpModule.h"
+#include "Interfaces/IHttpRequest.h"
+#include "Interfaces/IHttpResponse.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Serialization/JsonSerializer.h"
+#include "TimerManager.h"
+
+namespace
+{
+	bool IsLocalAddress(const FString& Address)
+	{
+		return Address == TEXT("127.0.0.1") || Address.StartsWith(TEXT("127.0.0.1:"))
+			|| Address == TEXT("::1") || Address.StartsWith(TEXT("[::1]:"));
+	}
+
+	bool IsAdmissionValue(const FString& Value)
+	{
+		if (Value.Len() < 8 || Value.Len() > 256)
+		{
+			return false;
+		}
+		for (const TCHAR Character : Value)
+		{
+			if (!FChar::IsAlnum(Character) && Character != TEXT('-') && Character != TEXT('_'))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+}
 
 AMyBondageLifeGameMode::AMyBondageLifeGameMode()
 {
-	// stub
+}
+
+void AMyBondageLifeGameMode::StartPlay()
+{
+	Super::StartPlay();
+	if (!IsManagedDedicatedRoom())
+	{
+		return;
+	}
+
+	DeviceCredential = FPlatformMisc::GetEnvironmentVariable(TEXT("MBL_DEVICE_CREDENTIAL"));
+	OfficialApi = FPlatformMisc::GetEnvironmentVariable(TEXT("MBL_OFFICIAL_API"));
+	FParse::Value(FCommandLine::Get(), TEXT("MBLRoomId="), RoomId);
+	FParse::Value(FCommandLine::Get(), TEXT("MBLInstanceId="), InstanceId);
+	FParse::Value(FCommandLine::Get(), TEXT("MBLGeneration="), Generation);
+	FParse::Value(FCommandLine::Get(), TEXT("MBLSupervisorPid="), SupervisorPid);
+	FParse::Value(FCommandLine::Get(), TEXT("MBLStatusFile="), StatusFile);
+	const bool bValidApi = OfficialApi.StartsWith(TEXT("https://"))
+		|| OfficialApi.StartsWith(TEXT("http://127.0.0.1:"));
+	if (!bValidApi || DeviceCredential.IsEmpty() || RoomId.IsEmpty() || InstanceId.IsEmpty()
+		|| StatusFile.IsEmpty() || Generation <= 0 || !SupervisorPid)
+	{
+		StatusFile.Reset();
+		FPlatformMisc::RequestExit(false);
+		return;
+	}
+
+	PublishDedicatedStatus();
+	GetWorldTimerManager().SetTimer(DedicatedStatusTimer, this, &ThisClass::PublishDedicatedStatus, 1.0f, true);
+}
+
+void AMyBondageLifeGameMode::PublishDedicatedStatus()
+{
+	if (!FPlatformProcess::IsApplicationRunning(SupervisorPid))
+	{
+		FPlatformMisc::RequestExit(false);
+		return;
+	}
+
+	const double Now = FPlatformTime::Seconds();
+	for (auto It = PendingAdmissions.CreateIterator(); It; ++It)
+	{
+		if (It.Value().ExpiresAt <= Now)
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	if (!GetWorld()->GetNetDriver())
+	{
+		return;
+	}
+
+	const FString Payload = FString::Printf(TEXT("{\"generation\":%d,\"playerCount\":%d}"), Generation, GetNumPlayers());
+	const FString Temporary = StatusFile + TEXT(".tmp");
+	if (FFileHelper::SaveStringToFile(Payload, *Temporary, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		IFileManager::Get().Move(*StatusFile, *Temporary, true, true, false, true);
+	}
+}
+
+void AMyBondageLifeGameMode::RestartPlayer(AController* NewPlayer)
+{
+	Super::RestartPlayer(NewPlayer);
+	if (IsManagedDedicatedRoom() && NewPlayer)
+	{
+		const APlayerState* State = NewPlayer->GetPlayerState<APlayerState>();
+		if (AMyBondageLifeCharacter* Character = Cast<AMyBondageLifeCharacter>(NewPlayer->GetPawn()); Character && State)
+		{
+			Character->SetAccountNameFree(State->GetPlayerName());
+		}
+	}
+}
+
+bool AMyBondageLifeGameMode::IsManagedDedicatedRoom() const
+{
+	return GetNetMode() == NM_DedicatedServer && FParse::Param(FCommandLine::Get(), TEXT("MBLManaged"));
+}
+
+void AMyBondageLifeGameMode::ChangeName(AController* Controller, const FString& Name, bool bNameChange)
+{
+	if (!IsManagedDedicatedRoom())
+	{
+		Super::ChangeName(Controller, Name, bNameChange);
+	}
+}
+
+void AMyBondageLifeGameMode::PreLoginAsync(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId,
+	const FOnPreLoginCompleteDelegate& OnComplete)
+{
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		Super::PreLoginAsync(Options, Address, UniqueId, OnComplete);
+		return;
+	}
+	if (!IsManagedDedicatedRoom())
+	{
+		if (IsLocalAddress(Address))
+		{
+			Super::PreLoginAsync(Options, Address, UniqueId, OnComplete);
+			return;
+		}
+		OnComplete.ExecuteIfBound(TEXT("DEDICATED_ADMISSION_REQUIRED"));
+		return;
+	}
+
+	const FString Ticket = UGameplayStatics::ParseOption(Options, TEXT("MBLTicket"));
+	const FString Challenge = UGameplayStatics::ParseOption(Options, TEXT("MBLChallenge"));
+	if (StatusFile.IsEmpty() || !IsAdmissionValue(Ticket) || !IsAdmissionValue(Challenge))
+	{
+		OnComplete.ExecuteIfBound(TEXT("DEDICATED_ADMISSION_REQUIRED"));
+		return;
+	}
+
+	FString EngineError;
+	PreLogin(Options, Address, UniqueId, EngineError);
+	if (!EngineError.IsEmpty())
+	{
+		OnComplete.ExecuteIfBound(EngineError);
+		return;
+	}
+
+	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("ticket"), Ticket);
+	Body->SetStringField(TEXT("challenge"), Challenge);
+	Body->SetStringField(TEXT("instanceId"), InstanceId);
+	Body->SetNumberField(TEXT("generation"), Generation);
+	FString Json;
+	FJsonSerializer::Serialize(Body, TJsonWriterFactory<>::Create(&Json));
+
+	const FHttpRequestRef Request = FHttpModule::Get().CreateRequest();
+	Request->SetURL(OfficialApi + TEXT("/dedicated/admissions/consume"));
+	Request->SetVerb(TEXT("POST"));
+	Request->SetHeader(TEXT("Authorization"), TEXT("Bearer ") + DeviceCredential);
+	Request->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+	Request->SetContentAsString(Json);
+	Request->SetTimeout(8.0f);
+	const TWeakObjectPtr<AMyBondageLifeGameMode> WeakThis(this);
+	Request->OnProcessRequestComplete().BindLambda(
+		[WeakThis, Ticket, NetId = UniqueId.ToString(), OnComplete](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+		{
+			AMyBondageLifeGameMode* Mode = WeakThis.Get();
+			TSharedPtr<FJsonObject> Result;
+			FString Account;
+			FString VerifiedRoom;
+			FString VerifiedInstance;
+			int32 VerifiedGeneration = 0;
+			bool bAccepted = false;
+			if (!Mode || !bConnected || !Response || Response->GetResponseCode() != 200
+				|| !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Response->GetContentAsString()), Result)
+				|| !Result || !Result->TryGetBoolField(TEXT("ok"), bAccepted) || !bAccepted
+				|| !Result->TryGetStringField(TEXT("account"), Account) || Account.IsEmpty()
+				|| !Result->TryGetStringField(TEXT("roomId"), VerifiedRoom) || VerifiedRoom != Mode->RoomId
+				|| !Result->TryGetStringField(TEXT("instanceId"), VerifiedInstance) || VerifiedInstance != Mode->InstanceId
+				|| !Result->TryGetNumberField(TEXT("generation"), VerifiedGeneration) || VerifiedGeneration != Mode->Generation)
+			{
+				OnComplete.ExecuteIfBound(TEXT("DEDICATED_ADMISSION_FAILED"));
+				return;
+			}
+
+			Mode->PendingAdmissions.Add(Ticket, { MoveTemp(Account), NetId, FPlatformTime::Seconds() + 20.0 });
+			OnComplete.ExecuteIfBound(FString());
+		});
+	if (!Request->ProcessRequest())
+	{
+		Request->OnProcessRequestComplete().Unbind();
+		OnComplete.ExecuteIfBound(TEXT("DEDICATED_ADMISSION_FAILED"));
+	}
+}
+
+FString AMyBondageLifeGameMode::InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId,
+	const FString& Options, const FString& Portal)
+{
+	FAdmission Admission;
+	const bool bManaged = IsManagedDedicatedRoom();
+	if (bManaged)
+	{
+		const FString Ticket = UGameplayStatics::ParseOption(Options, TEXT("MBLTicket"));
+		if (!PendingAdmissions.RemoveAndCopyValue(Ticket, Admission)
+			|| Admission.UniqueId != UniqueId.ToString() || Admission.ExpiresAt <= FPlatformTime::Seconds())
+		{
+			return TEXT("DEDICATED_ADMISSION_FAILED");
+		}
+	}
+
+	const FString Error = Super::InitNewPlayer(NewPlayerController, UniqueId, Options, Portal);
+	if (bManaged && Error.IsEmpty() && NewPlayerController->PlayerState)
+	{
+		Super::ChangeName(NewPlayerController, Admission.Account, false);
+	}
+	return Error;
 }

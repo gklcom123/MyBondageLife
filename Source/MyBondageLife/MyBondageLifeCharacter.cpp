@@ -1741,6 +1741,10 @@ void AMyBondageLifeCharacter::ApplyOutfits()
 }
 void AMyBondageLifeCharacter::ServerSetAccountName_Implementation(const FString& InAccount)
 {
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
 	AccountName = InAccount;
 }
 void AMyBondageLifeCharacter::RefreshMeshPlacement()
