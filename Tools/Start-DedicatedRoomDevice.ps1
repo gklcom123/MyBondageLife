@@ -48,16 +48,20 @@ if ($PublicAddress.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNe
 $stateRoot = (New-Item -ItemType Directory -Path $StateDirectory -Force).FullName
 $bindingFile = Join-Path $stateRoot 'binding.json'
 $statusFile = Join-Path $stateRoot 'status.json'
+$localRouteFile = Join-Path $stateRoot 'local-route.json'
+$endpoint = "${PublicAddress}:$Port"
 $child = $null
 $instance = $null
+$roomId = $null
 $generation = 0
 $deviceCredential = $null
+$preferDirect = $false
 
-function Invoke-RoomApi([string]$Method, [string]$Path, $Payload, [string]$Credential) {
+function Invoke-RoomApi([string]$Method, [string]$Path, $Payload, [string]$Credential, [switch]$RetryTransport) {
     $parameters = @{
         Method = $Method
         Uri = $baseUrl + $Path
-        TimeoutSec = 5
+        TimeoutSec = 4
         SkipHttpErrorCheck = $true
         MaximumRedirection = 0
         Headers = @{ 'ngrok-skip-browser-warning' = '1' }
@@ -69,11 +73,55 @@ function Invoke-RoomApi([string]$Method, [string]$Path, $Payload, [string]$Crede
     if ($Credential) {
         $parameters.Headers['Authorization'] = "Bearer $Credential"
     }
-    $response = Invoke-WebRequest @parameters
-    return @{
-        Code = [int]$response.StatusCode
-        Body = $response.Content | ConvertFrom-Json
+    $routes = if ($RetryTransport -and !$ApiBase.IsLoopback) {
+        @($script:preferDirect, !$script:preferDirect)
+    } else {
+        @($script:preferDirect)
     }
+    $failure = 'No usable API response'
+    foreach ($direct in $routes) {
+        $parameters.NoProxy = $direct
+        try {
+            $response = Invoke-WebRequest @parameters
+            $code = [int]$response.StatusCode
+            if ($code -eq 429) {
+                return @{ Code = $code; Body = $null; RetryAfter = $response.Headers['Retry-After'] | Select-Object -First 1 }
+            }
+            if ($code -eq 408 -or $code -ge 500) {
+                $failure = "HTTP $code"
+                continue
+            }
+            $result = @{ Code = $code; Body = $null }
+            if ($response.Content) {
+                try { $result.Body = $response.Content | ConvertFrom-Json -ErrorAction Stop }
+                catch {
+                    if ($code -eq 200) {
+                        $failure = 'HTTP 200 without a JSON response'
+                        continue
+                    }
+                }
+            }
+            if ($RetryTransport) { $script:preferDirect = $direct }
+            return $result
+        }
+        catch {
+            $failure = $_.Exception.GetType().Name
+        }
+    }
+    throw "Official API request failed ($Path, $failure)."
+}
+
+function Publish-LocalRoute {
+    if (!$child -or $child.HasExited -or !$roomId -or !$instance) { return }
+    $temporary = "$localRouteFile.tmp"
+    @{
+        roomId = [string]$roomId
+        instanceId = [string]$instance
+        generation = $generation
+        endpoint = $endpoint
+        pid = $child.Id
+    } | ConvertTo-Json -Compress | Set-Content -LiteralPath $temporary -Encoding utf8
+    [IO.File]::Move($temporary, $localRouteFile, $true)
 }
 
 function Stop-RoomProcess {
@@ -83,8 +131,9 @@ function Stop-RoomProcess {
     }
     $script:child = $null
     $script:instance = $null
-    if (Test-Path -LiteralPath $statusFile) {
-        Remove-Item -LiteralPath $statusFile
+    $script:roomId = $null
+    foreach ($file in @($statusFile, $localRouteFile)) {
+        if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
     }
 }
 
@@ -119,6 +168,7 @@ function Start-RoomProcess($Configuration) {
     $processInfo.Environment['MBL_OFFICIAL_API'] = $baseUrl
     $script:child = [System.Diagnostics.Process]::Start($processInfo)
     $script:instance = $instanceId
+    $script:roomId = $roomGuid.ToString('D')
     Write-Output "Started the game process for $($Configuration.mapName) on UDP $Port."
 }
 
@@ -171,35 +221,73 @@ try {
     Stop-RoomProcess
     $lease = [DateTimeOffset]::MinValue
     $bootDeadline = [DateTimeOffset]::MinValue
+    $lastHeartbeatWarning = [DateTimeOffset]::MinValue
+    $heartbeatDegraded = $false
+    $lastLiveStatus = $null
     Write-Output 'Device online. Waiting for an official room start request.'
     while ($true) {
         $now = [DateTimeOffset]::UtcNow
         if ($child -and ($child.HasExited -or ($now -ge $lease -and $now -ge $bootDeadline))) {
+            if ($child.HasExited) { Write-Warning "Game server exited with code $($child.ExitCode)." }
+            else { Write-Warning 'The official room lease expired. Restarting waits for an official start command.' }
             Stop-RoomProcess
+            $lastLiveStatus = $null
         }
         $gameStatus = $null
         if ($child -and (Test-Path -LiteralPath $statusFile)) {
             $statusItem = Get-Item -LiteralPath $statusFile -ErrorAction SilentlyContinue
             if ($statusItem -and ($now.UtcDateTime - $statusItem.LastWriteTimeUtc).TotalSeconds -lt 5) {
-                try { $gameStatus = Get-Content -LiteralPath $statusFile -Raw | ConvertFrom-Json }
-                catch { $gameStatus = $null }
+                try {
+                    $gameStatus = Get-Content -LiteralPath $statusFile -Raw | ConvertFrom-Json
+                    if ($gameStatus.generation -eq $generation) {
+                        $lastLiveStatus = @{ Body = $gameStatus; Observed = $statusItem.LastWriteTimeUtc }
+                    }
+                }
+                catch {
+                    # The server updates the file atomically. A brief sharing failure may race the rename.
+                }
             }
         }
+        if (!$gameStatus -and $child -and $lastLiveStatus -and
+            ($now.UtcDateTime - $lastLiveStatus.Observed).TotalSeconds -lt 10) {
+            $gameStatus = $lastLiveStatus.Body
+        }
         $ready = $null -ne $gameStatus -and $gameStatus.generation -eq $generation
+        $retrySeconds = 2
         try {
             $beat = Invoke-RoomApi 'POST' '/dedicated/heartbeat' @{
                 generation = $generation
                 instanceId = $instance
-                endpoint = "${PublicAddress}:$Port"
+                endpoint = $endpoint
                 playerCount = if ($ready) { [int]$gameStatus.playerCount } else { 0 }
                 ready = $ready
                 buildVersion = if ($ready) { [string]$gameStatus.buildVersion } else { $null }
                 networkCompatibility = if ($ready) { [string]$gameStatus.networkCompatibility } else { $null }
-            } $deviceCredential
+            } $deviceCredential -RetryTransport
+            if ($beat.Code -eq 429) {
+                $seconds = 0
+                if ([int]::TryParse([string]$beat.RetryAfter, [ref]$seconds)) {
+                    $retrySeconds = [Math]::Clamp($seconds, 2, 30)
+                }
+                throw 'Official API rate limit (HTTP 429).'
+            }
+            if ($beat.Code -notin @(200, 401, 403) -and
+                !($beat.Code -eq 409 -and $beat.Body.error.code -eq 'STALE_GENERATION')) {
+                throw "Unexpected official heartbeat response (HTTP $($beat.Code))."
+            }
         }
         catch {
-            Write-Warning 'Heartbeat unavailable. The game process will stop when its current authorization expires.'
-            Start-Sleep -Seconds 3
+            if (!$heartbeatDegraded -or ($now - $lastHeartbeatWarning).TotalSeconds -ge 30) {
+                Write-Warning "Heartbeat unavailable ($($_.Exception.Message)). Retrying while the current lease is valid."
+                $lastHeartbeatWarning = $now
+            }
+            $heartbeatDegraded = $true
+            if ($child) {
+                $expires = if ($lease -gt $bootDeadline) { $lease } else { $bootDeadline }
+                $remaining = [Math]::Max(0, ($expires - [DateTimeOffset]::UtcNow).TotalSeconds)
+                $retrySeconds = [Math]::Min($retrySeconds, $remaining)
+            }
+            Start-Sleep -Seconds $retrySeconds
             continue
         }
 
@@ -208,17 +296,29 @@ try {
         }
         if ($beat.Code -eq 409 -and $beat.Body.error.code -eq 'STALE_GENERATION') {
             Stop-RoomProcess
+            $lastLiveStatus = $null
             $generation = [int]$beat.Body.generation
             continue
         }
         if ($beat.Code -eq 200) {
+            if ($heartbeatDegraded) {
+                Write-Output 'Heartbeat recovered.'
+                $heartbeatDegraded = $false
+            }
             switch ($beat.Body.action) {
                 { $_ -in @('stop', 'idle') } {
                     Stop-RoomProcess
+                    $lastLiveStatus = $null
                 }
                 'start' {
                     if (!$child) {
-                        $configuration = Invoke-RoomApi 'GET' "/dedicated/config?generation=$generation" $null $deviceCredential
+                        try {
+                            $configuration = Invoke-RoomApi 'GET' "/dedicated/config?generation=$generation" $null $deviceCredential -RetryTransport
+                        } catch {
+                            Write-Warning 'Could not read room configuration. The device will retry.'
+                            Start-Sleep -Seconds 2
+                            continue
+                        }
                         if ($configuration.Code -eq 200) {
                             Start-RoomProcess $configuration.Body
                             $lease = [DateTimeOffset]::MinValue
@@ -232,10 +332,12 @@ try {
                 'keep' {
                     $lease = [DateTimeOffset]$beat.Body.leaseExpiresAt
                     $bootDeadline = [DateTimeOffset]::MinValue
+                    try { Publish-LocalRoute }
+                    catch { Write-Warning 'Could not publish the local route. Public joining remains available.' }
                 }
             }
         }
-        Start-Sleep -Seconds 10
+        Start-Sleep -Seconds $(if ($child) { 5 } else { 10 })
     }
 }
 finally {

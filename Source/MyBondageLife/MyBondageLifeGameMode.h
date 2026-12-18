@@ -53,6 +53,7 @@ private:
 	FString MapName;
 	FDateTime RoomStateVersion;
 	double LastFullRoomState = 0.0;
+	double NextRoomStateRequest = 0.0;
 	bool bRoomStateReady = false;
 	bool bRoomStateRequestPending = false;
 	TMap<FString, FString> DedicatedFurnitureOccupants;

@@ -3,6 +3,7 @@
 #include "MyBondageLifeSessionSubsystem.h"
 
 #include "MyBondageLifePlayerController.h"
+#include "Core/MyBondageLifeAccountSubsystem.h"
 #include "Network/MyBondageLifeGameInstance.h"
 #include "Core/MyBondageLifeAudioSubsystem.h"
 #include "CoreGlobals.h"
@@ -22,18 +23,25 @@
 #include "Engine/Texture2D.h"
 #include "Engine/NetConnection.h"
 #include "Engine/PendingNetGame.h"
+#include "Dom/JsonObject.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/GameSession.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
+#include "HAL/PlatformProcess.h"
 #include "IPAddress.h"
 #include "Interfaces/IPv4/IPv4Address.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
+#include "Misc/Paths.h"
 #include "MyBondageLife.h"
 #include "MyBondageLifeLanDiscoverySubsystem.h"
 #include "MyBondageLifeRoomSubsystem.h"
 #include "Core/MyBondageLifeEOSSubsystem.h"
+#include "Serialization/JsonSerializer.h"
 #include "SocketSubsystem.h"
 #include "Sockets.h"
 
@@ -41,6 +49,39 @@ namespace
 {
 	const TCHAR* IpNetDriverClass = TEXT("/Script/OnlineSubsystemUtils.IpNetDriver");
 	const TCHAR* EOSNetDriverClass = TEXT("/Script/SocketSubsystemEOS.NetDriverEOS");
+
+	bool IsLocalDedicatedHost(const UGameInstance* GameInstance, const FMyBondageLifeServerRoom& Room)
+	{
+		const auto* Account = GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>();
+		if (!Account || Room.HostAccount.IsEmpty() || Room.DedicatedInstanceId.IsEmpty()
+			|| !Room.HostAccount.Equals(Account->GetAccountName(), ESearchCase::IgnoreCase))
+		{
+			return false;
+		}
+
+		const FString LocalAppData = FPlatformMisc::GetEnvironmentVariable(TEXT("LOCALAPPDATA"));
+		if (LocalAppData.IsEmpty()) { return false; }
+		const FString RouteFile = FPaths::Combine(LocalAppData, TEXT("MyBondageLife/DedicatedDevice/local-route.json"));
+		const FFileStatData Stat = IFileManager::Get().GetStatData(*RouteFile);
+		const double Age = (FDateTime::UtcNow() - Stat.ModificationTime).GetTotalSeconds();
+		if (!Stat.bIsValid || Stat.FileSize <= 0 || Stat.FileSize > 2048 || Age < -2.0 || Age > 25.0)
+		{
+			return false;
+		}
+
+		FString Text, RoomId, InstanceId, PublicEndpoint;
+		int32 Generation = 0;
+		int32 ProcessId = 0;
+		TSharedPtr<FJsonObject> Route;
+		return FFileHelper::LoadFileToString(Text, *RouteFile)
+			&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Route) && Route
+			&& Route->TryGetStringField(TEXT("roomId"), RoomId) && RoomId.Equals(Room.RoomId, ESearchCase::IgnoreCase)
+			&& Route->TryGetStringField(TEXT("instanceId"), InstanceId) && InstanceId == Room.DedicatedInstanceId
+			&& Route->TryGetNumberField(TEXT("generation"), Generation) && Generation == Room.DedicatedGeneration
+			&& Route->TryGetStringField(TEXT("endpoint"), PublicEndpoint) && PublicEndpoint == Room.DedicatedEndpoint
+			&& Route->TryGetNumberField(TEXT("pid"), ProcessId) && ProcessId > 0
+			&& FPlatformProcess::IsApplicationRunning(static_cast<uint32>(ProcessId));
+	}
 
 	/**
 	 *  Picks the transport used for the next travel.
@@ -432,8 +473,13 @@ bool UMyBondageLifeSessionSubsystem::JoinServerRoom(const FMyBondageLifeServerRo
 			&& LexTryParseString(Port, *PortText) && Port > 0 && Port <= 65535
 			&& IsSafeOption(Room.JoinTicket) && IsSafeOption(Room.JoinChallenge))
 		{
+			const bool bUseLoopback = !bLocalPreview && IsLocalDedicatedHost(GameInstance, Room);
 			DedicatedAddress = FString::Printf(TEXT("%s:%d?MBLTicket=%s?MBLChallenge=%s"),
-				*HostAddress.ToString(), Port, *Room.JoinTicket, *Room.JoinChallenge);
+				bUseLoopback ? TEXT("127.0.0.1") : *HostAddress.ToString(), Port, *Room.JoinTicket, *Room.JoinChallenge);
+			if (bUseLoopback)
+			{
+				UE_LOG(LogMyBondageLife, Log, TEXT("Dedicated room: connecting to the verified local instance."));
+			}
 			if (!bLocalPreview || !Room.TransportKeyId.IsEmpty() || !Room.TransportKey.IsEmpty())
 			{
 				auto* Transport = Cast<UMyBondageLifeGameInstance>(GameInstance);

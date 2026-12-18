@@ -16,9 +16,10 @@
 
 void AMyBondageLifeGameMode::RefreshDedicatedRoomState()
 {
-	if (bRoomStateRequestPending) { return; }
+	const double Now = FPlatformTime::Seconds();
+	if (bRoomStateRequestPending || Now < NextRoomStateRequest) { return; }
 
-	const bool bFull = !bRoomStateReady || FPlatformTime::Seconds() - LastFullRoomState >= 25.0;
+	const bool bFull = !bRoomStateReady || Now - LastFullRoomState >= 25.0;
 	FString Url = OfficialApi + TEXT("/dedicated/room-state?mapName=") + FGenericPlatformHttp::UrlEncode(MapName);
 	if (!bFull)
 	{
@@ -28,7 +29,6 @@ void AMyBondageLifeGameMode::RefreshDedicatedRoomState()
 	}
 
 	const auto Request = FHttpModule::Get().CreateRequest();
-	Request->SetHeader(TEXT("ngrok-skip-browser-warning"), TEXT("1"));
 	Request->SetURL(Url);
 	Request->SetHeader(TEXT("ngrok-skip-browser-warning"), TEXT("1"));
 	Request->SetVerb(TEXT("GET"));
@@ -39,12 +39,25 @@ void AMyBondageLifeGameMode::RefreshDedicatedRoomState()
 		{
 			bRoomStateRequestPending = false;
 			TSharedPtr<FJsonObject> Result;
-			bRoomStateReady = bConnected && Response && Response->GetResponseCode() == 200
+			const int32 Status = Response ? Response->GetResponseCode() : 0;
+			const bool bApplied = bConnected && Status == 200
 				&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Response->GetContentAsString()), Result)
 				&& Result && ApplyDedicatedRoomState(*Result, bFull);
-			if (bRoomStateReady && bFull) { LastFullRoomState = FPlatformTime::Seconds(); }
+			const double Now = FPlatformTime::Seconds();
+			if (bApplied)
+			{
+				bRoomStateReady = true;
+				if (bFull) { LastFullRoomState = Now; }
+				NextRoomStateRequest = Now + (GetNumPlayers() > 0 ? 1.0 : 4.0);
+			}
+			else
+			{
+				bRoomStateReady = false;
+				NextRoomStateRequest = Now + (Status == 429 ? 4.0 : 1.0);
+			}
 		});
 	bRoomStateRequestPending = Request->ProcessRequest();
+	if (!bRoomStateRequestPending) { NextRoomStateRequest = Now + 1.0; }
 }
 
 bool AMyBondageLifeGameMode::ApplyDedicatedRoomState(const FJsonObject& Snapshot, bool bFull)
