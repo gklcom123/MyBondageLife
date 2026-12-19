@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SceneComponent.h"
 #include "Core/MyBondageLifeSeatBase.h"
 #include "Engine/Engine.h"
@@ -108,7 +109,13 @@ bool FMyBondageLifeSeatOccupancyTest::RunTest(const FString& Parameters)
 		Boom->IsCollisionFixApplied() && FVector::Dist(ArmOrigin, CameraPosition) < 115.0);
 	Wall->Destroy();
 
+	USceneComponent* BlueprintExit = Seat->FindExitPoint();
+	const FName ExitName = BlueprintExit ? BlueprintExit->GetFName() : NAME_None;
+	if (BlueprintExit) { BlueprintExit->Rename(TEXT("DisabledExitPointForTest")); }
+	const FVector LegacyExit = Second->GetActorLocation();
 	Second->ServerStandUp_Implementation();
+	TestEqual(TEXT("A chair with no ExitPoint preserves the original exit position"), Second->GetActorLocation(), LegacyExit);
+	if (BlueprintExit) { BlueprintExit->Rename(*ExitName.ToString()); }
 	Third->ServerSitOnSeat_Implementation(Seat);
 	TestEqual(TEXT("Standing up releases only the vacated point"), Third->GetOccupiedSeatPoint(), FName(TEXT("SitPoint_0")));
 	TestEqual(TEXT("The other occupant still has their original point"), First->GetOccupiedSeatPoint(), FName(TEXT("SitPoint_1")));
@@ -119,6 +126,15 @@ bool FMyBondageLifeSeatOccupancyTest::RunTest(const FString& Parameters)
 	FarAway->SetActorLocation(FVector(75.0, 0.0, 90.0));
 	FarAway->ServerSitOnSeat_Implementation(Seat);
 	TestEqual(TEXT("Removing a seated character frees their point"), FarAway->GetOccupiedSeatPoint(), FName(TEXT("SitPoint_1")));
+
+	if (!BlueprintExit) { AddSitPoint(TEXT("ExitPoint"), 210.0); }
+	const USceneComponent* ExitPoint = Seat->FindExitPoint();
+	if (!TestNotNull(TEXT("Configured ExitPoint"), ExitPoint)) { return false; }
+	const FVector ExpectedExit = ExitPoint->GetComponentLocation() +
+		FVector(0, 0, FarAway->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	FarAway->ServerStandUp_Implementation();
+	TestEqual(TEXT("Standing up puts the character's feet at ExitPoint"), FarAway->GetActorLocation(), ExpectedExit);
+	TestTrue(TEXT("The other seat remains occupied"), Third->IsSitting());
 	return true;
 }
 

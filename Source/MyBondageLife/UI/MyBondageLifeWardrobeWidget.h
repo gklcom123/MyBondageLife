@@ -434,7 +434,7 @@ protected:
 	/** 双手被拘束时不能改动衣物/他人拘束。 */
 	bool IsLocalHandsRestrained() const;
 
-	void NotifyBlockedByRestraint(const FString& Message);
+	void NotifyBlockedByRestraint(const FString& Message, bool bShowOnHud = false);
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UMyBondageLifeRestraintSlotsWidget> RestraintGrid;

@@ -39,6 +39,10 @@ public class MyBondageLife : ModuleRules
 		PrivateDependencyModuleNames.Add("AnimGraphRuntime");
 		PrivateDependencyModuleNames.Add("CoreOnline");
 		PrivateDependencyModuleNames.Add("Networking");
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			PublicSystemLibraries.Add("Advapi32.lib");
+		}
 
 		PublicIncludePaths.AddRange(new string[] {
 			"MyBondageLife",

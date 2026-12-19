@@ -10,6 +10,7 @@
 class UBorder;
 class UButton;
 class UCanvasPanel;
+class UCheckBox;
 class UEditableTextBox;
 class UHorizontalBox;
 class UTextBlock;
@@ -118,6 +119,22 @@ protected:
 	UFUNCTION()
 	void HandleAuthFailed(const FText& ErrorMessage);
 
+	UFUNCTION()
+	void HandleSaveAccountChanged(bool bChecked);
+
+	UFUNCTION()
+	void HandleRememberPasswordChanged(bool bChecked);
+
+	UFUNCTION()
+	void HandleLoginAccountChanged(const FText& Text);
+
+	UFUNCTION()
+	void HandleLoginPasswordChanged(const FText& Text);
+
+	void RestoreSavedLogin();
+	bool bLoginSubmitted = false;
+	bool bPasswordAutofilled = false;
+
 	void SetStatus(const FString& Message, bool bIsError);
 	void SetButtonsEnabled(bool bEnabled);
 
@@ -138,6 +155,12 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UEditableTextBox> PasswordBox;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCheckBox> SaveAccountCheckBox;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCheckBox> RememberPasswordCheckBox;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UButton> LoginButton;

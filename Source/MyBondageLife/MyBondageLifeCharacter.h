@@ -324,6 +324,9 @@ public:
 
 	void ApplySitting();
 
+	UFUNCTION(Client, Reliable)
+	void ClientMoveToSeatExit(FVector Location);
+
 	/** 拘束染色：按槽位/通道应用到拘束网格材质。 */
 	UFUNCTION(BlueprintCallable, Category="Restraint")
 	void SetRestraintColorChannel(int32 Slot, int32 Channel, const FString& HexColor);

@@ -2261,12 +2261,26 @@ void AMyBondageLifeCharacter::ServerStandUp_Implementation()
 		return;
 	}
 
+	const AMyBondageLifeSeatBase* Seat = Cast<AMyBondageLifeSeatBase>(OccupiedSeat.Get());
+	const USceneComponent* ExitPoint = IsValid(Seat) ? Seat->FindExitPoint() : nullptr;
 	bSitting = false;
 	OccupiedSeat = nullptr;
 	OccupiedSeatPoint = NAME_None;
 	SittingOffset = 0.0f;
 	ApplySitting();
+	if (ExitPoint)
+	{
+		const FVector Location = ExitPoint->GetComponentLocation()
+			+ FVector(0, 0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		SetActorLocation(Location, false, nullptr, ETeleportType::TeleportPhysics);
+		if (!IsLocallyControlled()) { ClientMoveToSeatExit(Location); }
+	}
 	ForceNetUpdate();
+}
+
+void AMyBondageLifeCharacter::ClientMoveToSeatExit_Implementation(FVector Location)
+{
+	SetActorLocation(Location, false, nullptr, ETeleportType::TeleportPhysics);
 }
 
 void AMyBondageLifeCharacter::OnRep_Sitting()

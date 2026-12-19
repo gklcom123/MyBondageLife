@@ -24,6 +24,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Seat")
 	TArray<USceneComponent*> GetSitPoints() const;
 
+	USceneComponent* FindExitPoint() const;
+
 	/** Finds the closest unoccupied point and updates the distance limit for subsequent seats. */
 	const USceneComponent* FindClosestAvailableSitPoint(const AMyBondageLifeCharacter& Character, double& MaxDistanceSquared) const;
 

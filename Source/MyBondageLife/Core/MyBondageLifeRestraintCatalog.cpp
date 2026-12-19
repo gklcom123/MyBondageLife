@@ -437,9 +437,9 @@ FString FMyBondageLifeRestraintCatalog::GetSlotName(int32 Slot)
 		TEXT("\u4E0B\u8EAB\u914D\u4EF62"),
 		TEXT("\u4E0B\u8EAB\u914D\u4EF63"),
 		TEXT("\u773C\u7F69"),
-		TEXT("\u9634\u8482"),
-		TEXT("\u9634\u9053"),
-		TEXT("\u809B\u95E8"),
+		TEXT("小玩具1"),
+		TEXT("小玩具2"),
+		TEXT("小玩具3"),
 		TEXT("\u5176\u4ED6"),
 	};
 

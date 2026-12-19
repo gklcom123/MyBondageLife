@@ -4029,6 +4029,18 @@ bool AMyBondageLifePlayerController::HandleEscapePanels()
 		return true;
 	}
 
+	if (TicketConfirmDialog)
+	{
+		CloseTicketConfirmation();
+		return true;
+	}
+
+	if (bShopOpen)
+	{
+		CloseShop();
+		return true;
+	}
+
 	// 添加/切换任务面板优先关闭，不影响下一层。
 	if (AddQuestPanelWidget && AddQuestPanelWidget->GetVisibility() == ESlateVisibility::Visible)
 	{

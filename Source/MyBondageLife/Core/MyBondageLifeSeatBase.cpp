@@ -6,6 +6,20 @@
 #include "EngineUtils.h"
 #include "MyBondageLifeCharacter.h"
 
+USceneComponent* AMyBondageLifeSeatBase::FindExitPoint() const
+{
+	TInlineComponentArray<USceneComponent*> Components(this);
+	for (USceneComponent* Component : Components)
+	{
+		if (IsValid(Component) && (Component->GetFName() == TEXT("ExitPoint")
+			|| Component->GetFName() == TEXT("ExitPoint_GEN_VARIABLE")))
+		{
+			return Component;
+		}
+	}
+	return nullptr;
+}
+
 USceneComponent* AMyBondageLifeSeatBase::GetSitPoint() const
 {
 	const TArray<USceneComponent*> Points = GetSitPoints();

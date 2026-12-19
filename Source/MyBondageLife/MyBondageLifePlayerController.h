@@ -653,6 +653,7 @@ public:
 	/** 在聊天框里追加一条系统提示。 */
 	UFUNCTION(BlueprintCallable, Category = "Chat")
 	void ShowSystemChatMessage(const FString& Message);
+	void ShowBoardcastText(const FString& Text);
 	UFUNCTION(Client, Reliable)
 	void ClientReceiveRoomSystemMessage(const FString& Message);
 
@@ -935,7 +936,6 @@ public:
 
 	UFUNCTION()
 	void HandleShopCloseClicked();
-	void ShowBoardcastText(const FString& Text);
 
 	/** 自己解除拘束前先进入挣扎 QTE；返回 true 表示已经接管，不要直接脱下。 */
 	bool TryStartStruggleFromSlot(int32 Slot);

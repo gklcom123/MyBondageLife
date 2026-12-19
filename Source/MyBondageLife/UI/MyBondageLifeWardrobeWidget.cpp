@@ -3135,7 +3135,7 @@ void UMyBondageLifeWardrobeWidget::HandleOutfitSlotClicked(int32 SlotIndex)
 {
 	if (IsLocalHandsRestrained())
 	{
-		NotifyBlockedByRestraint(TEXT("\uFF08\u62D8\u675F\u72B6\u6001\u4E0B\u65E0\u6CD5\u66F4\u6539\u4EBA\u7269\u8863\u7269\uFF09"));
+		NotifyBlockedByRestraint(TEXT("\uFF08\u62D8\u675F\u72B6\u6001\u4E0B\u65E0\u6CD5\u66F4\u6539\u4EBA\u7269\u8863\u7269\uFF09"), true);
 		return;
 	}
 
@@ -3233,11 +3233,12 @@ bool UMyBondageLifeWardrobeWidget::IsLocalHandsRestrained() const
 	return false;
 }
 
-void UMyBondageLifeWardrobeWidget::NotifyBlockedByRestraint(const FString& Message)
+void UMyBondageLifeWardrobeWidget::NotifyBlockedByRestraint(const FString& Message, bool bShowOnHud)
 {
 	if (AMyBondageLifePlayerController* PC = Cast<AMyBondageLifePlayerController>(GetOwningPlayer()))
 	{
 		PC->ShowSystemChatMessage(Message);
+		if (bShowOnHud) { PC->ShowBoardcastText(Message); }
 	}
 }
 

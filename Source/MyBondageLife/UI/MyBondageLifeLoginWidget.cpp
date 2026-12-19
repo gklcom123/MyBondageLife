@@ -5,6 +5,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/CheckBox.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
@@ -20,6 +21,11 @@
 #include "UI/MyBondageLifeUIStyle.h"
 #include "UI/MyBondageLifeSettingsWidget.h"
 
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
+#include <wincred.h>
+#endif
+
 namespace
 {
 	constexpr float FieldWidth = 460.0f;
@@ -33,6 +39,47 @@ namespace
 	const TCHAR* TextBack = TEXT("\u8FD4\u56DE");
 	const TCHAR* TextLogin = TEXT("\u767B\u5F55");
 	const TCHAR* TextConnecting = TEXT("\u6B63\u5728\u8FDE\u63A5\u670D\u52A1\u5668\u2026");
+
+	void ReadSavedLogin(FString& Account, FString& Password)
+	{
+#if PLATFORM_WINDOWS
+		const FString Target = TEXT("MyBondageLife/Login/") + UMyBondageLifeAccountSubsystem::GetServerUrl();
+		PCREDENTIALW Credential = nullptr;
+		if (CredReadW(*Target, CRED_TYPE_GENERIC, 0, &Credential))
+		{
+			Account = Credential->UserName;
+			const DWORD Size = Credential->CredentialBlobSize;
+			if (Size > 0 && Size <= CRED_MAX_CREDENTIAL_BLOB_SIZE && Size % sizeof(TCHAR) == 0)
+			{
+				Password = FString(Size / sizeof(TCHAR), reinterpret_cast<const TCHAR*>(Credential->CredentialBlob));
+			}
+			CredFree(Credential);
+		}
+#endif
+	}
+
+	void SaveLocalLogin(const FString& Account, const FString& Password)
+	{
+#if PLATFORM_WINDOWS
+		const FString Target = TEXT("MyBondageLife/Login/") + UMyBondageLifeAccountSubsystem::GetServerUrl();
+		if (Account.IsEmpty())
+		{
+			if (CredDeleteW(*Target, CRED_TYPE_GENERIC, 0) || GetLastError() == ERROR_NOT_FOUND) { return; }
+		}
+		else
+		{
+			CREDENTIALW Credential{};
+			Credential.Type = CRED_TYPE_GENERIC;
+			Credential.TargetName = const_cast<TCHAR*>(*Target);
+			Credential.UserName = const_cast<TCHAR*>(*Account);
+			Credential.CredentialBlobSize = Password.Len() * sizeof(TCHAR);
+			Credential.CredentialBlob = reinterpret_cast<LPBYTE>(const_cast<TCHAR*>(*Password));
+			Credential.Persist = CRED_PERSIST_LOCAL_MACHINE;
+			if (CredWriteW(&Credential, 0)) { return; }
+		}
+		UE_LOG(LogMyBondageLife, Warning, TEXT("Windows Credential Manager could not update the saved login (error %u)."), GetLastError());
+#endif
+	}
 }
 
 UMyBondageLifeLoginWidget::UMyBondageLifeLoginWidget(const FObjectInitializer& ObjectInitializer)
@@ -187,6 +234,27 @@ void UMyBondageLifeLoginWidget::BuildLayout()
 	PasswordBox->OnTextCommitted.AddDynamic(this, &UMyBondageLifeLoginWidget::HandlePasswordCommitted);
 	PasswordSize->AddChild(PasswordBox);
 
+	UHorizontalBox* Preferences = WidgetTree->ConstructWidget<UHorizontalBox>();
+	UVerticalBoxSlot* PreferencesSlot = LoginPanel->AddChildToVerticalBox(Preferences);
+	PreferencesSlot->SetHorizontalAlignment(HAlign_Center);
+	PreferencesSlot->SetPadding(FMargin(0, 0, 0, 14));
+	auto AddPreference = [this, Preferences](const TCHAR* Text)
+	{
+		UCheckBox* CheckBox = WidgetTree->ConstructWidget<UCheckBox>();
+		UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>();
+		Label->SetText(FText::FromString(Text));
+		Label->SetFont(MyBondageLifeUI::Font(19));
+		CheckBox->AddChild(Label);
+		Preferences->AddChildToHorizontalBox(CheckBox)->SetPadding(FMargin(14, 0));
+		return CheckBox;
+	};
+	SaveAccountCheckBox = AddPreference(TEXT("保存账号"));
+	RememberPasswordCheckBox = AddPreference(TEXT("记住密码"));
+	SaveAccountCheckBox->OnCheckStateChanged.AddDynamic(this, &ThisClass::HandleSaveAccountChanged);
+	RememberPasswordCheckBox->OnCheckStateChanged.AddDynamic(this, &ThisClass::HandleRememberPasswordChanged);
+	AccountBox->OnTextChanged.AddDynamic(this, &ThisClass::HandleLoginAccountChanged);
+	PasswordBox->OnTextChanged.AddDynamic(this, &ThisClass::HandleLoginPasswordChanged);
+
 	LoginButton = CreateActionButton(LoginPanel, TextLogin, ButtonHeight, true);
 	LoginButton->OnClicked.AddDynamic(this, &UMyBondageLifeLoginWidget::HandleLoginClicked);
 
@@ -309,6 +377,7 @@ void UMyBondageLifeLoginWidget::NativeConstruct()
 	}
 
 	Super::NativeConstruct();
+	RestoreSavedLogin();
 
 	if (UGameInstance* GameInstance = GetGameInstance())
 	{
@@ -392,6 +461,10 @@ void UMyBondageLifeLoginWidget::SetStatus(const FString& Message, bool bIsError)
 
 void UMyBondageLifeLoginWidget::SetButtonsEnabled(bool bEnabled)
 {
+	if (AccountBox) { AccountBox->SetIsReadOnly(!bEnabled); }
+	if (PasswordBox) { PasswordBox->SetIsReadOnly(!bEnabled); }
+	if (SaveAccountCheckBox) { SaveAccountCheckBox->SetIsEnabled(bEnabled); }
+	if (RememberPasswordCheckBox) { RememberPasswordCheckBox->SetIsEnabled(bEnabled && PLATFORM_WINDOWS); }
 	if (LoginButton) { LoginButton->SetIsEnabled(bEnabled); }
 	if (OpenRegisterButton) { OpenRegisterButton->SetIsEnabled(bEnabled); }
 	if (RegisterButton) { RegisterButton->SetIsEnabled(bEnabled); }
@@ -534,6 +607,7 @@ void UMyBondageLifeLoginWidget::SubmitLogin()
 	SetStatus(TextConnecting, false);
 	SetButtonsEnabled(false);
 
+	bLoginSubmitted = true;
 	Account->RequestLogin(AccountId, Password);
 }
 
@@ -585,14 +659,70 @@ void UMyBondageLifeLoginWidget::SubmitRegistration()
 
 void UMyBondageLifeLoginWidget::HandleAuthSucceeded()
 {
+	if (bLoginSubmitted)
+	{
+		bLoginSubmitted = false;
+		const FString Account = SaveAccountCheckBox->IsChecked() ? AccountBox->GetText().ToString().TrimStartAndEnd() : FString();
+		const FString Password = RememberPasswordCheckBox->IsChecked() ? PasswordBox->GetText().ToString() : FString();
+		SaveLocalLogin(Account, Password);
+		PasswordBox->SetText(FText::GetEmpty());
+	}
 	UE_LOG(LogMyBondageLife, Log, TEXT("Login: authentication succeeded, entering the main scene."));
 	OnLoginCompleted.Broadcast();
 }
 
 void UMyBondageLifeLoginWidget::HandleAuthFailed(const FText& ErrorMessage)
 {
+	bLoginSubmitted = false;
 	SetButtonsEnabled(true);
 	SetStatus(ErrorMessage.ToString(), true);
+}
+
+void UMyBondageLifeLoginWidget::RestoreSavedLogin()
+{
+	if (!SaveAccountCheckBox || !RememberPasswordCheckBox) { return; }
+	FString Account, Password;
+	ReadSavedLogin(Account, Password);
+	SaveAccountCheckBox->SetIsChecked(!Account.IsEmpty());
+	RememberPasswordCheckBox->SetIsChecked(!Account.IsEmpty() && !Password.IsEmpty());
+	SaveAccountCheckBox->SetIsEnabled(PLATFORM_WINDOWS);
+	RememberPasswordCheckBox->SetIsEnabled(PLATFORM_WINDOWS);
+	AccountBox->SetText(FText::FromString(Account));
+	PasswordBox->SetText(FText::FromString(Password));
+	bPasswordAutofilled = !Password.IsEmpty();
+}
+
+void UMyBondageLifeLoginWidget::HandleSaveAccountChanged(bool bChecked)
+{
+	if (!bChecked)
+	{
+		RememberPasswordCheckBox->SetIsChecked(false);
+		SaveLocalLogin(FString(), FString());
+	}
+}
+
+void UMyBondageLifeLoginWidget::HandleRememberPasswordChanged(bool bChecked)
+{
+	if (bChecked)
+	{
+		SaveAccountCheckBox->SetIsChecked(true);
+	}
+	else
+	{
+		FString Account, Password;
+		ReadSavedLogin(Account, Password);
+		if (!Password.IsEmpty()) { SaveLocalLogin(Account, FString()); }
+	}
+}
+
+void UMyBondageLifeLoginWidget::HandleLoginAccountChanged(const FText& Text)
+{
+	if (bPasswordAutofilled) { PasswordBox->SetText(FText::GetEmpty()); }
+}
+
+void UMyBondageLifeLoginWidget::HandleLoginPasswordChanged(const FText& Text)
+{
+	bPasswordAutofilled = false;
 }
 
 void UMyBondageLifeLoginWidget::BuildClassSelector(UVerticalBox* Parent)
