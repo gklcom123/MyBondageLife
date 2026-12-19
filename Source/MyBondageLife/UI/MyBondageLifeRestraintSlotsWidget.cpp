@@ -97,6 +97,10 @@ void UMyBondageLifeRestraintSlotsWidget::BuildLayout()
 		{
 			SlotButtons.Add(DesignedButton);
 			SlotIcons.Add(Cast<UImage>(WidgetTree->FindWidget(*(FString(TEXT("W_SlotIcon")) + Suffix))));
+			if (const UImage* Icon = SlotIcons.Last())
+			{
+				DesignedEmptyIconBrushes.Add(SlotIndex, Icon->GetBrush());
+			}
 			SlotLabels.Add(Cast<UTextBlock>(WidgetTree->FindWidget(*(FString(TEXT("W_SlotLabel")) + Suffix))));
 			SlotLockBadges.Add(Cast<UImage>(WidgetTree->FindWidget(*(FString(TEXT("W_SlotBadge")) + Suffix))));
 
@@ -263,9 +267,12 @@ void UMyBondageLifeRestraintSlotsWidget::RefreshSlots()
 			SlotLabels[SlotIndex]->SetText(FText::FromString(bWorn
 				? FMyBondageLifeRestraintCatalog::GetDisplayName(FName(*ItemId))
 				: FMyBondageLifeRestraintCatalog::GetSlotName(SlotIndex)));
-			SlotLabels[SlotIndex]->SetColorAndOpacity(FSlateColor(bWorn
-				? FLinearColor(0.45f, 0.2f, 0.6f)
-				: FLinearColor(0.35f, 0.35f, 0.38f)));
+			if (!SlotLabels[SlotIndex]->GetName().StartsWith(TEXT("W_SlotLabel_")))
+			{
+				SlotLabels[SlotIndex]->SetColorAndOpacity(FSlateColor(bWorn
+					? FLinearColor(0.45f, 0.2f, 0.6f)
+					: FLinearColor(0.35f, 0.35f, 0.38f)));
+			}
 		}
 
 		if (SlotIcons.IsValidIndex(SlotIndex) && SlotIcons[SlotIndex])
@@ -274,6 +281,10 @@ void UMyBondageLifeRestraintSlotsWidget::RefreshSlots()
 			if (Icon)
 			{
 				SlotIcons[SlotIndex]->SetBrushFromTexture(Icon, true);
+			}
+			else if (const FSlateBrush* DesignedBrush = DesignedEmptyIconBrushes.Find(SlotIndex))
+			{
+				SlotIcons[SlotIndex]->SetBrush(*DesignedBrush);
 			}
 			else
 			{

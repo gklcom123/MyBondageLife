@@ -4234,7 +4234,7 @@ void AMyBondageLifePlayerController::TickSexLibido()
 
 		// 全房间可见的公开文本。
 		const FString Name = Account->GetCharacterName().IsEmpty() ? TEXT("有人") : Account->GetCharacterName();
-		Account->BroadcastSystemText(FString::Printf(TEXT("%s达到了高潮"), *Name), FString());
+		Account->BroadcastSystemText(FString::Printf(TEXT("%s兴奋值满了！"), *Name), FString());
 	}
 
 	if (MainHudWidget)

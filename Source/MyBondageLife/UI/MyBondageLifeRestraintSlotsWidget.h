@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Styling/SlateBrush.h"
 #include "MyBondageLifeRestraintSlotsWidget.generated.h"
 
 class UButton;
@@ -128,6 +129,9 @@ protected:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMyBondageLifeRestraintSlotClickProxy>> ClickProxies;
+
+	UPROPERTY(Transient)
+	TMap<int32, FSlateBrush> DesignedEmptyIconBrushes;
 
 	FString ViewAccount;
 	bool bLayoutBuilt = false;
