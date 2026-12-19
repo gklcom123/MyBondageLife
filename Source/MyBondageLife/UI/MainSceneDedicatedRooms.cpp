@@ -91,11 +91,18 @@ void UMainSceneWidget::OpenDedicatedPanel(bool bChooseHosting)
 		DedicatedInstallHelpButton = CreateMenuButton(Column, TEXT("安装说明"), 45, true);
 		DedicatedInstallHelpButton->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedInstallHelp);
 		DedicatedInstallHelpText = AddText(
+			TEXT("首次安装\n")
 			TEXT("1. 下载服务器 ZIP 和校验文件，核对 SHA256 后解压到 Windows 服务器。\n")
 			TEXT("2. 安装 PowerShell 7.2 或更新版本，在防火墙放行入站 UDP 43771。通过路由器上网时，把 UDP 43771 转发到这台设备。\n")
 			TEXT("3. 在游戏生成服务器绑定码，双击解压目录里的 StartServer.bat，按提示填公网 IPv4 和绑定码，再回游戏点「确认绑定」。\n")
-			TEXT("4. 保持启动窗口运行。在主菜单点「创建房间」→「进入自建服务器房间」。要停房时，在「我的服务器」点「关闭服务器房间」。\n")
-			TEXT("更新时下载与游戏同一发行版本的服务器包，新旧版本分别解压。详细步骤见压缩包中的《安装说明》。"), 19);
+			TEXT("4. 保持启动窗口运行。在主菜单点「创建房间」→「进入自建服务器房间」。\n\n")
+			TEXT("更新服务器\n")
+			TEXT("1. 在「我的服务器」点「关闭服务器房间」，再运行旧目录里的 StopServer.bat，保留设备绑定。\n")
+			TEXT("2. 下载与玩家客户端同一发行版本的服务器 ZIP 和校验文件，核对 SHA256。\n")
+			TEXT("3. 给旧解压目录改名留作备份，把新版完整解压到原路径的空目录。若改用其他路径，检查防火墙中的程序路径。\n")
+			TEXT("4. 用原 Windows 用户运行新版 StartServer.bat。设备显示在线后重新开房，并实际进房确认。\n\n")
+			TEXT("服务器配置参考（单房，最多 8 人）\n")
+			TEXT("2–4 人可从 2 核（或 2 vCPU）、4 GB 内存、5 Mbps 上行起步。常开 8 人房建议 4 核（或 4 vCPU）、8 GB 内存、10 Mbps 上行。建议 SSD 至少留 10 GB。仅运行自建服无需独立显卡。以上为估算，满员表现以实际测试为准。校验命令和其他细节见包内《安装说明》。"), 19);
 		DedicatedInstallHelpText->SetJustification(ETextJustify::Left);
 		CreateMenuButton(Column, TEXT("刷新状态"), 45, true)->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedRefresh);
 		CreateMenuButton(Column, TEXT("关闭"), 45, true)->OnClicked.AddDynamic(this, &ThisClass::HandleDedicatedPanelClose);

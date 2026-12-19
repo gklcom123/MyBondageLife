@@ -10,6 +10,13 @@ MyBondageLife Windows 自建服务器安装说明
 
   Get-FileHash -LiteralPath '服务器 ZIP 的实际路径' -Algorithm SHA256
 
+服务器配置参考（单房，最多 8 人）
+
+• 2–4 人临时开房可从 2 核（或 2 vCPU）、4 GB 内存、稳定的 5 Mbps 上行起步。4 GB 指专门开服且后台负载较低的机器。
+• 常开 8 人房建议 4 核（或 4 vCPU）、8 GB 内存、稳定的 10 Mbps 上行。有其他应用同机运行时，按实际负载留余量。
+• 建议 SSD 至少留 10 GB，给下载包、新旧版本和日志留空间。仅运行自建服无需独立显卡。云服务器还要确认公网 IPv4、入站 UDP 43771 和出站 HTTPS 可用。
+• 以上为当前规模的配置估算。满员性能取决于地图、同场交互和网络条件，建议上线前用实际人数检查延迟、CPU 和内存。
+
 首次安装和绑定
 
 1. 将 ZIP 完整解压到一个可写目录。保留 Engine、MyBondageLife、StartServer.bat 和 Start-DedicatedRoomDevice.ps1 的相对位置。
@@ -18,11 +25,21 @@ MyBondageLife Windows 自建服务器安装说明
 4. 回到游戏点击「确认绑定」。显示设备在线后，回到主菜单点「创建房间」，选择「进入自建服务器房间」。要更换地图，先停房，再通过「房间信息」保存新地图。
 5. 保持服务器电脑和启动窗口运行。最后一名玩家退出后，房间仍可保持开放。
 
-管理和更新
+更新服务器
+
+1. 在游戏中打开「我的服务器」→「关闭服务器房间」，然后双击旧解压目录里的 StopServer.bat，等启动器和服务进程退出。保留现有设备绑定。
+2. 下载与玩家客户端同一发行版本的 MyBondageLife-DedicatedServer-Win64.zip 和 MyBondageLife-DedicatedServer-Win64.zip.sha256。在下载目录打开 PowerShell，运行以下两条命令并核对两行输出中的 SHA256 值。
+
+   (Get-FileHash -LiteralPath '.\MyBondageLife-DedicatedServer-Win64.zip' -Algorithm SHA256).Hash
+   Get-Content -LiteralPath '.\MyBondageLife-DedicatedServer-Win64.zip.sha256'
+
+3. 把旧解压目录改名留作备份，在原路径创建空目录，将新版 ZIP 完整解压到那里。如果选用新路径，检查 Windows 防火墙规则指向的新服务程序路径。
+4. 用原来开服的 Windows 用户运行新版 StartServer.bat。如果提示输入地址，填写当前公网 IPv4。启动器会读取该用户已有的绑定。回游戏确认设备在线，重新开房并实际加入一次。
+
+日常管理与排查
 
 • 点击游戏中的「我的服务器」→「关闭服务器房间」停止当前房间。关闭后保留设备绑定。选择创建普通 EOS 房间并确认切换，也会关闭当前自建房。
 • 要关闭这台电脑上的自建服和设备启动器，请双击与 StartServer.bat 同一目录的 StopServer.bat。启动器退出后，房间会在后台判定设备离线时下架。若希望以后重新打开 StartServer.bat 时保持关房，请先通过游戏中的「关闭服务器房间」保存关房状态。设备绑定可继续使用。
-• 更新前先关房并退出启动窗口。将新包解压到新目录，再从新目录打开 StartServer.bat。使用原 Windows 用户重开时，设备脚本会读取本机保存的绑定。
 • 若设备一直离线，检查启动窗口和配对确认状态。若设备在线但访客无法加入，检查公网 IPv4、UDP 防火墙、路由器转发，以及玩家客户端与自建服发行版本。
 • 房主在同一台 Windows 电脑、同一个 Windows 用户下运行玩家客户端及自建服启动器时，进自己的房间会优先连接本机。其他电脑按官方目录里的地址进房。
 • 启动器会针对临时 HTTPS 错误重新请求，并在正常网络路径和直连之间试用可达的路径。连续断线到官方授权过期时，房间会下线，等官方后台恢复授权后重启。持续告警时检查到官方 HTTPS API 的网络或代理连接。
