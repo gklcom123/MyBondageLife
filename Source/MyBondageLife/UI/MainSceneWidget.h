@@ -137,7 +137,6 @@ protected:
 	bool bDedicatedWaitingForRoom = false;
 	bool bDedicatedDeviceOnline = false;
 	bool bConfirmEosOnCreate = false;
-	bool bEosSettingsLoaded = false;
 	bool bEosSavedPassword = false;
 	double DedicatedStartDeadline = 0.0;
 	FTimerHandle DedicatedStatusTimer;
@@ -174,8 +173,12 @@ protected:
 	void HandleCreateRoomClicked();
 
 	/** 打开房间信息面板；bLocal=true 表示本地房间。 */
-	void OpenRoomInfoPanel(bool bLocal);
+	void OpenRoomInfoPanel(bool bLocal, const FString& InDedicatedSettingsRoomId = FString());
 	bool EnsureRoomInfoPanel(int32 ZOrder);
+	void RequestRoomInfoSettings();
+	void SetRoomInfoReady(bool bReady);
+	uint32 RoomInfoRequestSerial = 0;
+	bool bRoomInfoReady = false;
 	bool bEditingHostedRoom = false;
 	bool bRoomInfoUpdatePending = false;
 	TFunction<void()> OnHostedRoomInfoClosed;
@@ -194,7 +197,7 @@ protected:
 
 	FString SelectedRoomMap;
 	bool bRoomMapPickedByPlayer = false;
-	UFUNCTION() void HandleRoomDetailsForInfo(const struct FMyBondageLifeServerRoom& Room);
+	void HandleRoomDetailsForInfo(const FMyBondageLifeServerRoom& Room);
 	bool ReadRoomInfoSettings(FMyBondageLifeRoomSettings& OutSettings, FString& OutError);
 	void ShowRoomInfoError(const FString& Message);
 
@@ -256,6 +259,9 @@ protected:
 
 	UFUNCTION()
 	void HandleRoomsUpdated(const TArray<FMyBondageLifeServerRoom>& Rooms);
+
+	UFUNCTION()
+	void HandleRoomListFailed(const FText& ErrorMessage);
 
 	UFUNCTION()
 	void HandleRoomsFailed(const FText& ErrorMessage);

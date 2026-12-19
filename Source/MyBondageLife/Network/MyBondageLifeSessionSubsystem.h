@@ -88,6 +88,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "LAN|Session")
 	bool IsHosting() const { return bHosting; }
+	bool IsHostingEOS() const { return bHostingEOS; }
 	bool IsDedicatedRoomOwner() const;
 	bool IsDedicatedConnection() const { return bInSession && bDedicatedConnection; }
 	bool GetDedicatedWriteContext(FString& OutInstanceId, int32& OutGeneration, uint64& OutJoinSerial) const;

@@ -340,8 +340,7 @@ void UMainSceneWidget::HandleDedicatedSettings()
 {
 	if (DedicatedRoomId.IsEmpty() || bDedicatedRequestPending) { return; }
 	HandleDedicatedPanelClose();
-	OpenRoomInfoPanel(false);
-	DedicatedSettingsRoomId = DedicatedRoomId;
+	OpenRoomInfoPanel(false, DedicatedRoomId);
 	if (RoomInfoWidget)
 	{
 		if (UWidget* MapPanel = RoomInfoWidget->GetWidgetFromName(TEXT("W_Panel_Map")))
@@ -368,7 +367,5 @@ void UMainSceneWidget::HandleExplicitEos()
 	if (bDedicatedRequestPending || bDedicatedWaitingForRoom) { return; }
 	HandleDedicatedPanelClose();
 	bConfirmEosOnCreate = true;
-	bEosSettingsLoaded = false;
-	bEosSavedPassword = false;
 	OpenRoomInfoPanel(false);
 }

@@ -30,7 +30,7 @@ public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
-	/** GET /rooms; results arrive through OnRoomsUpdated / OnRoomsFailed. */
+	/** GET /rooms; results arrive through OnRoomsUpdated / OnRoomListFailed. */
 	UFUNCTION(BlueprintCallable, Category = "Rooms")
 	void RefreshRooms();
 
@@ -72,6 +72,9 @@ public:
 	FMyBondageLifeRoomsUpdated OnRoomsUpdated;
 
 	UPROPERTY(BlueprintAssignable, Category = "Rooms")
+	FMyBondageLifeRoomsFailed OnRoomListFailed;
+
+	UPROPERTY(BlueprintAssignable, Category = "Rooms")
 	FMyBondageLifeRoomsFailed OnRoomsFailed;
 
 	UPROPERTY(BlueprintAssignable) FMyBondageLifeRoomJoined OnRoomDetails;
@@ -80,7 +83,7 @@ public:
 	void FetchRoomDetails(const FString& RoomId);
 
 	/** GET /rooms/mine：按账号取最近保存的房间配置。 */
-	void FetchMyRoomSettings();
+	void FetchMyRoomSettings(TFunction<void(const FText& Error, const FMyBondageLifeServerRoom* Room)> OnDone);
 	void UpdateHostedRoom(const FMyBondageLifeRoomSettings& Settings, bool bChangePassword,
 		TFunction<void(const FText& Error, const FMyBondageLifeRoomSettings& Saved)> OnDone);
 

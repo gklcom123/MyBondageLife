@@ -111,7 +111,7 @@ void UMyBondageLifeRoomSubsystem::RefreshRooms()
 			}
 			else
 			{
-				OnRoomsFailed.Broadcast(MakeErrorText(StatusCode, Body));
+				OnRoomListFailed.Broadcast(MakeErrorText(StatusCode, Body));
 			}
 		});
 }
@@ -615,7 +615,7 @@ void UMyBondageLifeRoomSubsystem::HandleRoomsResponse(int32 StatusCode, const FS
 	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Body);
 	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
 	{
-		OnRoomsFailed.Broadcast(FText::FromString(TEXT("\u623F\u95F4\u5217\u8868\u6570\u636E\u65E0\u6CD5\u89E3\u6790")));
+		OnRoomListFailed.Broadcast(FText::FromString(TEXT("\u623F\u95F4\u5217\u8868\u6570\u636E\u65E0\u6CD5\u89E3\u6790")));
 		return;
 	}
 
@@ -1033,22 +1033,35 @@ void UMyBondageLifeRoomSubsystem::FetchRoomDetails(const FString& RoomId)
 			}
 		});
 }
-void UMyBondageLifeRoomSubsystem::FetchMyRoomSettings()
+void UMyBondageLifeRoomSubsystem::FetchMyRoomSettings(
+	TFunction<void(const FText& Error, const FMyBondageLifeServerRoom* Room)> OnDone)
 {
 	TWeakObjectPtr<UMyBondageLifeRoomSubsystem> WeakThis(this);
 	SendRequest(TEXT("/rooms/mine"), TEXT("GET"), nullptr,
-		[WeakThis](bool bSuccess, int32 StatusCode, const FString& Body)
+		[WeakThis, OnDone = MoveTemp(OnDone)](bool bSuccess, int32 StatusCode, const FString& Body)
 		{
 			UMyBondageLifeRoomSubsystem* Self = WeakThis.Get();
-			if (!Self || !bSuccess) { return; }
+			if (!Self) { return; }
+			if (!bSuccess)
+			{
+				OnDone(MakeErrorText(StatusCode, Body), nullptr);
+				return;
+			}
 
 			TSharedPtr<FJsonObject> Root;
 			const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Body);
-			if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid()) { return; }
+			if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
+			{
+				OnDone(FText::FromString(TEXT("房间设置数据无法解析")), nullptr);
+				return;
+			}
 
 			const TSharedPtr<FJsonObject>* RoomObj = nullptr;
-			if (!Root->TryGetObjectField(TEXT("room"), RoomObj) || !RoomObj)
+			if (!Root->TryGetObjectField(TEXT("room"), RoomObj) || !RoomObj || !RoomObj->IsValid())
 			{
+				const TSharedPtr<FJsonValue> RoomValue = Root->TryGetField(TEXT("room"));
+				OnDone(RoomValue.IsValid() && RoomValue->IsNull()
+					? FText::GetEmpty() : FText::FromString(TEXT("房间设置数据无法解析")), nullptr);
 				return;
 			}
 
@@ -1078,6 +1091,7 @@ void UMyBondageLifeRoomSubsystem::FetchMyRoomSettings()
 			ReadArray(TEXT("whitelist"), Room.Whitelist);
 			ReadArray(TEXT("blacklist"), Room.Blacklist);
 
+			OnDone(FText::GetEmpty(), &Room);
 			Self->OnMyRoomSettings.Broadcast(Room);
 		});
 }
