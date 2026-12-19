@@ -4,6 +4,7 @@ import argparse
 import configparser
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+from http.client import IncompleteRead
 import json
 import os
 from pathlib import Path
@@ -134,7 +135,8 @@ class NoRedirect(HTTPRedirectHandler):
 def register(endpoint, row, token):
     opener = build_opener(NoRedirect)
     req = Request(endpoint, json.dumps(row).encode("utf-8"), method="POST",
-                  headers={"Content-Type": "application/json", "x-dev-token": token})
+                  headers={"Content-Type": "application/json", "x-dev-token": token,
+                           "ngrok-skip-browser-warning": "1"})
     for attempt in range(3):
         try:
             with opener.open(req, timeout=12) as response:
@@ -145,9 +147,9 @@ def register(endpoint, row, token):
         except HTTPError as error:
             if error.code not in (502, 503, 504) or attempt == 2:
                 return row, f"HTTP {error.code}"
-        except (URLError, TimeoutError):
+        except (URLError, TimeoutError, ConnectionError, IncompleteRead) as error:
             if attempt == 2:
-                return row, "connection failed"
+                return row, f"connection failed after 3 attempts ({type(error).__name__})"
         except (ValueError, AttributeError):
             return row, "invalid response"
         time.sleep(0.75 * (attempt + 1))
@@ -186,7 +188,7 @@ def sync(args, cache_path):
 
     # Keep concurrency bounded. The server already upserts each row using its ID.
     results = []
-    with ThreadPoolExecutor(max_workers=6) as workers:
+    with ThreadPoolExecutor(max_workers=3) as workers:
         for row, error in workers.map(lambda row: register(endpoint, row, token), pending):
             if error:
                 print(f"[failed] {row['itemId']}: {error}")
