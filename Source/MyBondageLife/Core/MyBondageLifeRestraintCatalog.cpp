@@ -412,11 +412,6 @@ TArray<const FMyBondageLifeRestraintItem*> FMyBondageLifeRestraintCatalog::GetIt
 		}
 	}
 
-	Result.Sort([](const FMyBondageLifeRestraintItem& A, const FMyBondageLifeRestraintItem& B)
-	{
-		return A.ItemId.LexicalLess(B.ItemId);
-	});
-
 	return Result;
 }
 

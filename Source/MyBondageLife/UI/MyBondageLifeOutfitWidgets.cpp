@@ -639,8 +639,18 @@ void UMyBondageLifeOutfitPickerWidget::RefreshContents()
 		PickerTitle->SetText(bWaiting ? FText::FromString(TEXT("正在读取对方的衣物拥有列表…")) : ResolvedPickerTitle);
 	}
 
+	auto Items = FMyBondageLifeOutfitCatalog::GetItemsForSlot(PickerSlot);
+	// Preserve data table order within each ownership group.
+	if (ShopAccount)
+	{
+		Items.StableSort([this, ShopAccount](const FMyBondageLifeOutfitItem& A, const FMyBondageLifeOutfitItem& B)
+		{
+			return ShopAccount->OwnsOutfitForAccount(ViewAccount, A.ItemId)
+				&& !ShopAccount->OwnsOutfitForAccount(ViewAccount, B.ItemId);
+		});
+	}
 	int32 Index = 0;
-	for (const FMyBondageLifeOutfitItem* Item : FMyBondageLifeOutfitCatalog::GetItemsForSlot(PickerSlot))
+	for (const FMyBondageLifeOutfitItem* Item : Items)
 	{
 		if (!Item)
 		{

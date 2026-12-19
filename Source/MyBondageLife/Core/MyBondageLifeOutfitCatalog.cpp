@@ -286,11 +286,6 @@ TArray<const FMyBondageLifeOutfitItem*> FMyBondageLifeOutfitCatalog::GetItemsFor
 		}
 	}
 
-	Result.Sort([](const FMyBondageLifeOutfitItem& A, const FMyBondageLifeOutfitItem& B)
-	{
-		return A.ItemId.LexicalLess(B.ItemId);
-	});
-
 	return Result;
 }
 

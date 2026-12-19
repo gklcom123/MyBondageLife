@@ -97,6 +97,7 @@ void UMyBondageLifeRestraintPickerWidget::NativeConstruct()
 		: nullptr)
 	{
 		Account->OnRestraintsChanged.AddUniqueDynamic(this, &UMyBondageLifeRestraintPickerWidget::HandleRestraintsChanged);
+		Account->OnShopChanged.AddUniqueDynamic(this, &UMyBondageLifeRestraintPickerWidget::HandleRestraintsChanged);
 	}
 }
 
@@ -276,8 +277,14 @@ void UMyBondageLifeRestraintPickerWidget::RefreshContents()
 
 	if (Lock.LockType == 0)
 	{
+		auto Items = FMyBondageLifeRestraintCatalog::GetItemsForSlot(PickerSlot);
+		// Preserve data table order within each ownership group.
+		Items.StableSort([Account](const FMyBondageLifeRestraintItem& A, const FMyBondageLifeRestraintItem& B)
+		{
+			return Account->OwnsRestraint(A.ItemId) && !Account->OwnsRestraint(B.ItemId);
+		});
 		int32 Index = 0;
-		for (const FMyBondageLifeRestraintItem* Item : FMyBondageLifeRestraintCatalog::GetItemsForSlot(PickerSlot))
+		for (const FMyBondageLifeRestraintItem* Item : Items)
 		{
 			// CantVisiable：不在选择列表里显示（仍可被穿戴/脱下）。
 			if (Item->bCantVisiable)
