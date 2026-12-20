@@ -927,13 +927,18 @@ void AMyBondageLifePlayerController::ClientReceiveChatMessage_Implementation(con
 			}
 		}
 
+		UMyBondageLifeChatWidget* CurrentChat = ChatWidget.Get();
+		if (!IsValid(CurrentChat) || IsActorBeingDestroyed())
+		{
+			return;
+		}
 		if (Prefix.IsEmpty())
 		{
-				ChatWidget->AddChatMessage(SenderName, DisplayMessage);
+			CurrentChat->AddChatMessage(SenderName, DisplayMessage);
 		}
 		else
 		{
-				ChatWidget->AddChatMessageWithPrefix(Prefix, PrefixColor, SenderName, DisplayMessage);
+			CurrentChat->AddChatMessageWithPrefix(Prefix, PrefixColor, SenderName, DisplayMessage);
 		}
 	}
 }
@@ -2300,10 +2305,11 @@ void AMyBondageLifePlayerController::TickRoomHeartbeat()
 		ServerRoomHeartbeat(LastRoomInfoRevision);
 	}
 
-	if (Now - LastHostAckSeconds > 4.0)
+	const double HeartbeatTimeout = Session->IsDedicatedConnection() ? 12.0 : 4.0;
+	if (Now - LastHostAckSeconds > HeartbeatTimeout)
 	{
 		LastHostAckSeconds = Now;
-		UE_LOG(LogMyBondageLife, Warning, TEXT("Session: no answer from the host for 4s, trying to reconnect."));
+		UE_LOG(LogMyBondageLife, Warning, TEXT("Session: no answer from the host for %.0fs, trying to reconnect."), HeartbeatTimeout);
 		Session->NotifyConnectionLost();
 	}
 }

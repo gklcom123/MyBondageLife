@@ -84,6 +84,7 @@ $stateRoot = (New-Item -ItemType Directory -Path $StateDirectory -Force).FullNam
 $bindingFile = Join-Path $stateRoot 'binding.json'
 $statusFile = Join-Path $stateRoot 'status.json'
 $localRouteFile = Join-Path $stateRoot 'local-route.json'
+$runnerLog = Join-Path $stateRoot 'runner.log'
 $endpoint = "${PublicAddress}:$Port"
 $child = $null
 $instance = $null
@@ -93,6 +94,21 @@ $deviceCredential = $null
 $preferDirect = $false
 $stopToken = [guid]::NewGuid().ToString('N')
 $stopRequest = Join-Path $stateRoot ("stop-$stopToken.request")
+
+function Write-RoomRunnerEvent([string]$Message) {
+    $line = '{0:o} {1}' -f [DateTimeOffset]::UtcNow, $Message
+    Write-Host $line
+    try {
+        $logItem = Get-Item -LiteralPath $runnerLog -ErrorAction SilentlyContinue
+        if ($logItem -and $logItem.Length -ge 2MB) {
+            Move-Item -LiteralPath $runnerLog -Destination "$runnerLog.previous" -Force
+        }
+        Add-Content -LiteralPath $runnerLog -Value $line -Encoding utf8
+    }
+    catch {
+        Write-Warning 'Could not write the self-hosted room launcher log.'
+    }
+}
 
 function Wait-DevicePause([double]$Seconds) {
     $deadline = [DateTimeOffset]::UtcNow.AddSeconds($Seconds)
@@ -215,7 +231,7 @@ function Start-RoomProcess($Configuration) {
     $script:child = [System.Diagnostics.Process]::Start($processInfo)
     $script:instance = $instanceId
     $script:roomId = $roomGuid.ToString('D')
-    Write-Output "Started the game process for $($Configuration.mapName) on UDP $Port."
+    Write-RoomRunnerEvent "Started game PID $($script:child.Id), map $($Configuration.mapName), generation $generation, UDP $Port."
 }
 
 $lock = [System.IO.File]::Open((Join-Path $stateRoot 'device.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
@@ -278,12 +294,12 @@ try {
     $lastHeartbeatWarning = [DateTimeOffset]::MinValue
     $heartbeatDegraded = $false
     $lastLiveStatus = $null
-    Write-Output 'Device online. Waiting for an official room start request.'
+    Write-RoomRunnerEvent 'Device ready. Waiting for an official room start request.'
     while (!(Test-Path -LiteralPath $stopRequest)) {
         $now = [DateTimeOffset]::UtcNow
         if ($child -and ($child.HasExited -or ($now -ge $lease -and $now -ge $bootDeadline))) {
-            if ($child.HasExited) { Write-Warning "Game server exited with code $($child.ExitCode)." }
-            else { Write-Warning 'The official room lease expired. Restarting waits for an official start command.' }
+            if ($child.HasExited) { Write-RoomRunnerEvent "Game PID $($child.Id) exited with code $($child.ExitCode)." }
+            else { Write-RoomRunnerEvent "Stopping game PID $($child.Id) after the room lease expired. Lease: $lease. Startup deadline: $bootDeadline." }
             Stop-RoomProcess
             $lastLiveStatus = $null
         }
@@ -333,7 +349,7 @@ try {
         }
         catch {
             if (!$heartbeatDegraded -or ($now - $lastHeartbeatWarning).TotalSeconds -ge 30) {
-                Write-Warning "Heartbeat unavailable ($($_.Exception.Message)). Retrying while the current lease is valid."
+                Write-RoomRunnerEvent "Heartbeat unavailable ($($_.Exception.Message)). Current lease: $lease."
                 $lastHeartbeatWarning = $now
             }
             $heartbeatDegraded = $true
@@ -347,9 +363,11 @@ try {
         }
 
         if ($beat.Code -in @(401, 403)) {
+            Write-RoomRunnerEvent "Device authorization rejected (HTTP $($beat.Code))."
             throw 'The device credential was rejected. Re-pair this device before running it again.'
         }
         if ($beat.Code -eq 409 -and $beat.Body.error.code -eq 'STALE_GENERATION') {
+            Write-RoomRunnerEvent "Official API invalidated generation $generation. New generation: $($beat.Body.generation)."
             Stop-RoomProcess
             $lastLiveStatus = $null
             $generation = [int]$beat.Body.generation
@@ -357,11 +375,14 @@ try {
         }
         if ($beat.Code -eq 200) {
             if ($heartbeatDegraded) {
-                Write-Output 'Heartbeat recovered.'
+                Write-RoomRunnerEvent "Heartbeat recovered. Official action: $($beat.Body.action)."
                 $heartbeatDegraded = $false
             }
             switch ($beat.Body.action) {
                 { $_ -in @('stop', 'idle') } {
+                    if ($child) {
+                        Write-RoomRunnerEvent "Stopping game PID $($child.Id) on official action '$($beat.Body.action)'."
+                    }
                     Stop-RoomProcess
                     $lastLiveStatus = $null
                 }
@@ -398,6 +419,9 @@ try {
 }
 finally {
     try {
+        if ($child) {
+            Write-RoomRunnerEvent "Stopping game PID $($child.Id) as the launcher exits."
+        }
         Stop-RoomProcess
         foreach ($file in @($controlFile, $controlTemporary, $stopRequest)) {
             if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }

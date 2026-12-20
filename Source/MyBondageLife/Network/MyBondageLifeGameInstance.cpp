@@ -141,6 +141,12 @@ void UMyBondageLifeGameInstance::ReceivedNetworkEncryptionToken(const FString& E
 	Body->SetNumberField(TEXT("generation"), Generation);
 	FString Payload;
 	FJsonSerializer::Serialize(Body, TJsonWriterFactory<>::Create(&Payload));
+	RequestDedicatedTransportKey(Api, Credential, Payload, EncryptionToken, Delegate, true);
+}
+
+void UMyBondageLifeGameInstance::RequestDedicatedTransportKey(const FString& Api, const FString& Credential,
+	const FString& Payload, const FString& KeyId, const FOnEncryptionKeyResponse& Delegate, bool bRetryAllowed)
+{
 	const FHttpRequestRef Request = FHttpModule::Get().CreateRequest();
 	Request->SetHeader(TEXT("ngrok-skip-browser-warning"), TEXT("1"));
 	Request->SetURL(Api + TEXT("/dedicated/admissions/transport-key"));
@@ -148,17 +154,23 @@ void UMyBondageLifeGameInstance::ReceivedNetworkEncryptionToken(const FString& E
 	Request->SetHeader(TEXT("Authorization"), TEXT("Bearer ") + Credential);
 	Request->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 	Request->SetContentAsString(Payload);
-	Request->SetTimeout(5);
-	Request->OnProcessRequestComplete().BindLambda(
-		[Delegate, EncryptionToken](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+	Request->SetTimeout(3.0f);
+	Request->OnProcessRequestComplete().BindWeakLambda(this,
+		[this, Delegate, KeyId, Api, Credential, Payload, bRetryAllowed](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
 		{
+			const int32 StatusCode = Response ? Response->GetResponseCode() : 0;
+			if (bRetryAllowed && (!bConnected || StatusCode == 0 || StatusCode == 502 || StatusCode == 503 || StatusCode == 504))
+			{
+				RequestDedicatedTransportKey(Api, Credential, Payload, KeyId, Delegate, false);
+				return;
+			}
 			TSharedPtr<FJsonObject> Result;
 			FString Id;
 			FString Key;
 			FEncryptionKeyResponse Reply(EEncryptionResponse::Failure, TEXT("Dedicated transport not authorized"));
 			if (bConnected && Response && Response->GetResponseCode() == 200
 				&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Response->GetContentAsString()), Result)
-				&& Result && Result->TryGetStringField(TEXT("keyId"), Id) && Id == EncryptionToken
+				&& Result && Result->TryGetStringField(TEXT("keyId"), Id) && Id == KeyId
 				&& Result->TryGetStringField(TEXT("key"), Key) && FBase64::Decode(Key, Reply.EncryptionData.Key)
 				&& Reply.EncryptionData.Key.Num() == KeySize)
 			{

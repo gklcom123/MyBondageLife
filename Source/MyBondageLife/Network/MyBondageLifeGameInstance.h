@@ -22,6 +22,8 @@ public:
 
 private:
 	void EnableDedicatedEncryption();
+	void RequestDedicatedTransportKey(const FString& Api, const FString& Credential, const FString& Payload,
+		const FString& KeyId, const FOnEncryptionKeyResponse& Delegate, bool bRetryAllowed);
 
 	TArray<uint8> PendingKey;
 	FString PreviousEncryptionComponent;
