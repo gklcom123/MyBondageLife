@@ -216,7 +216,6 @@ void UMyBondageLifeAccountSubsystem::HandleAuthResponse(FHttpRequestPtr Request,
 	// Error payload: { "error": { "code": "...", "message": "..." } }
 	FString ErrorCode;
 	FString ServerMessage;
-	FString RequiredVersion;
 	TSharedPtr<FJsonObject> Json;
 	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Body);
 	if (FJsonSerializer::Deserialize(Reader, Json) && Json.IsValid())
@@ -226,7 +225,6 @@ void UMyBondageLifeAccountSubsystem::HandleAuthResponse(FHttpRequestPtr Request,
 		{
 			(*ErrorObject)->TryGetStringField(TEXT("code"), ErrorCode);
 			(*ErrorObject)->TryGetStringField(TEXT("message"), ServerMessage);
-			(*ErrorObject)->TryGetStringField(TEXT("requiredVersion"), RequiredVersion);
 		}
 	}
 
@@ -235,10 +233,9 @@ void UMyBondageLifeAccountSubsystem::HandleAuthResponse(FHttpRequestPtr Request,
 
 	if (StatusCode == 426 || ErrorCode == TEXT("CLIENT_VERSION_MISMATCH"))
 	{
-		FailAuth(MyBondageLifeClientVersion::IsValid(RequiredVersion)
-			? FText::Format(NSLOCTEXT("Authentication", "ClientVersionMismatch", "当前版本 V{0}，服务器要求 V{1}，请下载对应版本后重试。"),
-				FText::AsCultureInvariant(MyBondageLifeClientVersion::Number), FText::AsCultureInvariant(RequiredVersion))
-			: NSLOCTEXT("Authentication", "ClientVersionMismatchUnknown", "客户端版本与服务器要求不一致，请下载对应版本后重试。"));
+		const FText Message = NSLOCTEXT("Authentication", "ClientVersionMismatch", "当前客户端版本过期，请更新客户端");
+		FailAuth(Message);
+		OnAuthVersionMismatch.Broadcast(Message);
 		return;
 	}
 	FailAuth(MakeErrorText(StatusCode, ErrorCode, ServerMessage, bIsRegistration));

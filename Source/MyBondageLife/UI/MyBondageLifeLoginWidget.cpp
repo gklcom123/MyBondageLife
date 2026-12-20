@@ -12,6 +12,7 @@
 #include "Components/EditableTextBox.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/OverlaySlot.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
@@ -511,6 +512,7 @@ void UMyBondageLifeLoginWidget::NativeConstruct()
 		{
 			Account->OnAuthSucceeded.AddDynamic(this, &UMyBondageLifeLoginWidget::HandleAuthSucceeded);
 			Account->OnAuthFailed.AddDynamic(this, &UMyBondageLifeLoginWidget::HandleAuthFailed);
+			Account->OnAuthVersionMismatch.AddUniqueDynamic(this, &ThisClass::ShowVersionMismatch);
 		}
 	}
 
@@ -539,9 +541,11 @@ void UMyBondageLifeLoginWidget::NativeDestruct()
 		{
 			Account->OnAuthSucceeded.RemoveDynamic(this, &UMyBondageLifeLoginWidget::HandleAuthSucceeded);
 			Account->OnAuthFailed.RemoveDynamic(this, &UMyBondageLifeLoginWidget::HandleAuthFailed);
+			Account->OnAuthVersionMismatch.RemoveDynamic(this, &ThisClass::ShowVersionMismatch);
 		}
 	}
 
+	CloseVersionMismatch();
 	Super::NativeDestruct();
 }
 
@@ -816,6 +820,71 @@ void UMyBondageLifeLoginWidget::HandleAuthFailed(const FText& ErrorMessage)
 	bLoginSubmitted = false;
 	SetButtonsEnabled(true);
 	SetStatus(ErrorMessage.ToString(), true);
+}
+
+void UMyBondageLifeLoginWidget::ShowVersionMismatch(const FText& Message)
+{
+	if (!RootCanvas)
+	{
+		return;
+	}
+
+	if (!VersionMismatchDialog)
+	{
+		const auto DialogClass = LoadClass<UUserWidget>(nullptr, TEXT("/Game/UI/WBP_ConfirmDialog.WBP_ConfirmDialog_C"));
+		if (!DialogClass)
+		{
+			return;
+		}
+		auto* Dialog = CreateWidget<UUserWidget>(this, DialogClass);
+		if (!Dialog)
+		{
+			return;
+		}
+		auto* Confirm = Cast<UButton>(Dialog->GetWidgetFromName(TEXT("Confirm")));
+		if (!Confirm || !Cast<UTextBlock>(Dialog->GetWidgetFromName(TEXT("TextInfo"))))
+		{
+			return;
+		}
+		Confirm->OnClicked.AddUniqueDynamic(this, &ThisClass::CloseVersionMismatch);
+		if (UWidget* Cancel = Dialog->GetWidgetFromName(TEXT("Cancel")))
+		{
+			Cancel->SetVisibility(ESlateVisibility::Collapsed);
+		}
+		if (UWidget* ConfirmFrame = Confirm->GetParent())
+		{
+			if (auto* ConfirmSlot = Cast<UOverlaySlot>(ConfirmFrame->Slot))
+			{
+				FMargin ConfirmPadding = ConfirmSlot->GetPadding();
+				ConfirmPadding.Left = ConfirmPadding.Right = 0.0f;
+				ConfirmSlot->SetPadding(ConfirmPadding);
+				ConfirmSlot->SetHorizontalAlignment(HAlign_Center);
+			}
+		}
+		auto* DialogSlot = RootCanvas->AddChildToCanvas(Dialog);
+		DialogSlot->SetAnchors(FAnchors(0, 0, 1, 1));
+		DialogSlot->SetOffsets(FMargin(0));
+		DialogSlot->SetZOrder(3);
+		VersionMismatchDialog = Dialog;
+	}
+
+	auto* Text = CastChecked<UTextBlock>(VersionMismatchDialog->GetWidgetFromName(TEXT("TextInfo")));
+	Text->SetText(Message);
+	SetStatus(FString(), false);
+	LoginPanel->SetIsEnabled(false);
+	RegisterPanel->SetIsEnabled(false);
+	VersionMismatchDialog->SetVisibility(ESlateVisibility::Visible);
+	VersionMismatchDialog->GetWidgetFromName(TEXT("Confirm"))->SetUserFocus(GetOwningPlayer());
+}
+
+void UMyBondageLifeLoginWidget::CloseVersionMismatch()
+{
+	if (VersionMismatchDialog)
+	{
+		VersionMismatchDialog->SetVisibility(ESlateVisibility::Collapsed);
+		LoginPanel->SetIsEnabled(true);
+		RegisterPanel->SetIsEnabled(true);
+	}
 }
 
 void UMyBondageLifeLoginWidget::RestoreSavedLogin()

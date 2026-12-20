@@ -127,6 +127,14 @@ protected:
 	void HandleAuthFailed(const FText& ErrorMessage);
 
 	UFUNCTION()
+	void ShowVersionMismatch(const FText& Message);
+
+	UFUNCTION()
+	void CloseVersionMismatch();
+
+	UPROPERTY(Transient) TObjectPtr<UUserWidget> VersionMismatchDialog;
+
+	UFUNCTION()
 	void HandleSaveAccountChanged(bool bChecked);
 
 	UFUNCTION()

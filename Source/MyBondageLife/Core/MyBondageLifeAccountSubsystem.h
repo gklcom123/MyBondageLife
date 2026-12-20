@@ -1050,6 +1050,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Account")
 	FMyBondageLifeAuthFailed OnAuthFailed;
 
+	UPROPERTY(BlueprintAssignable, Category = "Account")
+	FMyBondageLifeAuthFailed OnAuthVersionMismatch;
+
 private:
 
 	/** Fires a POST to /auth/<Path> with the given JSON body. */
