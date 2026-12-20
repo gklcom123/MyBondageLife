@@ -540,6 +540,14 @@ void AMyBondageLifeCharacter::ApplyHeightScale()
 
 	ConfigureLedgeSupport();
 
+	if (AMyBondageLifeFurnitureBase* Furniture = HangingCableFurniture.Get(); Furniture && Furniture->ScaleAdapt)
+	{
+		Furniture->AdaptToOccupant(this);
+		const FVector Anchor = Furniture->GetInteractionLocation()
+			+ FVector(0.0, 0.0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+		SetActorLocation(Anchor, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+
 	// 坐着时改身高：重新按新缩放贴合坐点，否则坐姿会错位。
 	if (bSitting)
 	{
@@ -3149,7 +3157,7 @@ void AMyBondageLifeCharacter::ApplyDedicatedFurnitureState(const FString& Furnit
 
 void AMyBondageLifeCharacter::MoveToFurniture(const FString& FurnitureKey)
 {
-	const auto* Furniture = AMyBondageLifeFurnitureBase::FindByKey(GetWorld(), FurnitureKey);
+	auto* Furniture = AMyBondageLifeFurnitureBase::FindByKey(GetWorld(), FurnitureKey);
 	if (!Furniture)
 	{
 		return;
@@ -3162,6 +3170,7 @@ void AMyBondageLifeCharacter::MoveToFurniture(const FString& FurnitureKey)
 	GetCharacterMovement()->DisableMovement();
 	SetFurnitureIgnoreHeel(Furniture->GetIgnoreHeelOffset());
 
+	Furniture->AdaptToOccupant(this);
 	const FTransform Point = Furniture->GetInteractionTransform();
 	const FRotator Rotation(0.0, Point.Rotator().Yaw, 0.0);
 	SetActorLocationAndRotation(Point.GetLocation() + FVector(0.0, 0.0, Capsule->GetScaledCapsuleHalfHeight()),

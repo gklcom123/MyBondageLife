@@ -5896,6 +5896,7 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 	}
 
 	ActiveFurniture = Furniture;
+	Furniture->AdaptToOccupant(OwnPawn);
 	if (Furniture->GetSound())
 	{
 		ServerSetFurnitureSound(Furniture->GetSound(), Furniture->GetActorLocation(), true);
@@ -5989,6 +5990,10 @@ void AMyBondageLifePlayerController::DetachFromFurniture(bool bMoveForward)
 	{
 		OwnPawn->bBlockMoveInput = false;
 		OwnPawn->ServerLeaveFurniture(bMoveForward);
+		if (ActiveFurniture.IsValid() && !OwnPawn->HasAuthority())
+		{
+			ActiveFurniture->ReleaseOccupantScale(OwnPawn);
+		}
 		OwnPawn->ApplyFullAnmi(false);
 		OwnPawn->ServerSetFullAnmi(false);
 		OwnPawn->ServerStopFurnitureMontage();

@@ -7,6 +7,7 @@
 #include "MyBondageLifeFurnitureBase.generated.h"
 
 class USceneComponent;
+class AMyBondageLifeCharacter;
 class USoundBase;
 class UWorld;
 
@@ -29,6 +30,13 @@ class MYBONDAGELIFE_API AMyBondageLifeFurnitureBase : public AActor
 
 public:
 	AMyBondageLifeFurnitureBase();
+
+	/** 交互时按人物身高倍率缩放整个家具，退出时恢复摆放尺寸。 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Furniture", meta = (DisplayName = "ScaleAdapt"))
+	bool ScaleAdapt = false;
+
+	void AdaptToOccupant(AMyBondageLifeCharacter* Occupant);
+	void ReleaseOccupantScale(const AMyBondageLifeCharacter* Occupant);
 
 	/** 人物被固定到的位置（用它的朝向）。 */
 	UFUNCTION(BlueprintPure, Category = "Furniture")
@@ -117,4 +125,8 @@ public:
 	/** Details 面板下拉选项（Enum_RestraintSlot 的显示名）。 */
 	UFUNCTION()
 	TArray<FString> GetRestraintSlotOptions() const;
+
+private:
+	TWeakObjectPtr<AMyBondageLifeCharacter> ScaleOccupant;
+	TOptional<FVector> OriginalScale;
 };

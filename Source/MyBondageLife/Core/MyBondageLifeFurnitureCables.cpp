@@ -106,6 +106,10 @@ void AMyBondageLifeCharacter::OnRep_HangingCableFurnitureKey()
 {
 	GetWorldTimerManager().ClearTimer(HangingCableRefreshTimer);
 	RestoreHangingCables();
+	if (AMyBondageLifeFurnitureBase* Previous = HangingCableFurniture.Get())
+	{
+		Previous->ReleaseOccupantScale(this);
+	}
 	HangingCableFurniture.Reset();
 
 	if (HangingCableFurnitureKey.IsEmpty())
@@ -119,6 +123,11 @@ void AMyBondageLifeCharacter::OnRep_HangingCableFurnitureKey()
 	}
 	if (GetNetMode() == NM_DedicatedServer)
 	{
+		HangingCableFurniture = AMyBondageLifeFurnitureBase::FindByKey(GetWorld(), HangingCableFurnitureKey);
+		if (HangingCableFurniture.IsValid())
+		{
+			HangingCableFurniture->AdaptToOccupant(this);
+		}
 		return;
 	}
 
@@ -145,6 +154,7 @@ void AMyBondageLifeCharacter::RefreshHangingCables()
 			if (IsValid(*It) && It->GetFurnitureKey().Equals(HangingCableFurnitureKey, ESearchCase::IgnoreCase))
 			{
 				HangingCableFurniture = *It;
+				It->AdaptToOccupant(this);
 				break;
 			}
 		}
@@ -223,5 +233,9 @@ void AMyBondageLifeCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(LibidoGaspingTimer);
 	GetWorldTimerManager().ClearTimer(HangingCableRefreshTimer);
 	RestoreHangingCables();
+	if (AMyBondageLifeFurnitureBase* Furniture = HangingCableFurniture.Get())
+	{
+		Furniture->ReleaseOccupantScale(this);
+	}
 	Super::EndPlay(EndPlayReason);
 }

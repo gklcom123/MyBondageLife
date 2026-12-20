@@ -120,6 +120,26 @@ bool FMyBondageLifeFurnitureCableTest::RunTest(const FString& Parameters)
 	KeyProperty->SetPropertyValue_InContainer(Pawn, FString());
 	Pawn->ProcessEvent(OnRep, nullptr);
 	TestTrue(TEXT("An observer also restores the cable"), Cable->EndLocation == RestOffset && !Cable->bAttachEnd);
+
+	USceneComponent* StandRoot = NewObject<USceneComponent>(OtherFurniture);
+	OtherFurniture->SetRootComponent(StandRoot);
+	StandRoot->RegisterComponent();
+	const FVector PlacedScale(1.25, 1.0, 0.8);
+	OtherFurniture->SetActorScale3D(PlacedScale);
+	Pawn->HeightScale = 1.1f;
+	Pawn->ApplyHeightScale();
+	OtherFurniture->AdaptToOccupant(Pawn);
+	TestTrue(TEXT("Scale adaptation is opt-in"), OtherFurniture->GetActorScale3D().Equals(PlacedScale));
+	OtherFurniture->ScaleAdapt = true;
+	Pawn->ServerTeleportToFurniture_Implementation(OtherFurniture->GetFurnitureKey());
+	TestTrue(TEXT("Entry scales from the placed size"), OtherFurniture->GetActorScale3D().Equals(PlacedScale * 1.1, 0.001));
+	Pawn->HeightScale = 0.9f;
+	Pawn->OnRep_HeightScale();
+	TestTrue(TEXT("Changing height does not compound scaling"), OtherFurniture->GetActorScale3D().Equals(PlacedScale * 0.9, 0.001));
+	Pawn->ServerLeaveFurniture_Implementation(false);
+	TestTrue(TEXT("Exit restores the placed size"), OtherFurniture->GetActorScale3D().Equals(PlacedScale));
+	Pawn->HeightScale = 1.0f;
+	Pawn->ApplyHeightScale();
 	// The shipped red-sole heel has a 9 cm offset. A footwear change must not move the pawn or resize its capsule.
 	const FVector BeforeShoes = Pawn->GetActorLocation();
 	const double BaseMeshZ = Pawn->GetBaseTranslationOffset().Z;

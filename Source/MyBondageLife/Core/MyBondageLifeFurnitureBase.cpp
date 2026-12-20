@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Core/MyBondageLifeFurnitureBase.h"
+#include "MyBondageLifeCharacter.h"
 #include "Camera/CameraComponent.h"
 #include "EngineUtils.h"
 
@@ -12,6 +13,39 @@ AMyBondageLifeFurnitureBase::AMyBondageLifeFurnitureBase()
 {
 	PrimaryActorTick.bCanEverTick = false;
 	// 父类不创建任何组件：InteractionPoint 由子蓝图放置后赋给变量。
+}
+
+void AMyBondageLifeFurnitureBase::AdaptToOccupant(AMyBondageLifeCharacter* Occupant)
+{
+	if (!ScaleAdapt || !Occupant || !GetRootComponent())
+	{
+		return;
+	}
+	if (!OriginalScale.IsSet())
+	{
+		OriginalScale = GetActorScale3D();
+		if (GetRootComponent()->Mobility != EComponentMobility::Movable)
+		{
+			GetRootComponent()->SetMobility(EComponentMobility::Movable);
+		}
+	}
+	ScaleOccupant = Occupant;
+	const FVector TargetScale = OriginalScale.GetValue() * FMath::Clamp(Occupant->GetHeightScale(), 0.5f, 2.0f);
+	if (!GetActorScale3D().Equals(TargetScale))
+	{
+		SetActorScale3D(TargetScale);
+	}
+}
+
+void AMyBondageLifeFurnitureBase::ReleaseOccupantScale(const AMyBondageLifeCharacter* Occupant)
+{
+	// A previous occupant can leave after the next occupant has already replicated.
+	if (OriginalScale.IsSet() && ScaleOccupant.Get(true) == Occupant)
+	{
+		SetActorScale3D(OriginalScale.GetValue());
+		OriginalScale.Reset();
+		ScaleOccupant.Reset();
+	}
 }
 
 USceneComponent* AMyBondageLifeFurnitureBase::GetInteractionCameraComponent() const
