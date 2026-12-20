@@ -397,7 +397,7 @@ void UMyBondageLifeRestraintSlotsWidget::RefreshSlaveControlPanel()
 		|| ViewRole == EMyBondageLifeContractRole::TemporaryMaster;
 	// 只要目标有项圈或正被牵引，就显示面板（非主人只读）。
 	const bool bTargetHasCollar = Account && !Account->GetViewedRestraint(1).IsEmpty();
-	const bool bTargetTractioned = Account && !ViewAccount.IsEmpty() && Account->GetTractionFollowers().Contains(ViewAccount);
+	const bool bTargetTractioned = Account && !ViewAccount.IsEmpty() && Account->HasTractionFollower(ViewAccount);
 	const bool bShow = !ViewAccount.IsEmpty() && Account && (bIsMaster || bTargetHasCollar || bTargetTractioned);
 
 	if (ControlPanel)
@@ -424,15 +424,19 @@ void UMyBondageLifeRestraintSlotsWidget::RefreshSlaveControlPanel()
 		}
 	}
 
-	const bool bCanTraction = bHasCollar && !bInFurnitureNow;
-		const bool bTractioned = Account && !ViewAccount.IsEmpty() && Account->GetTractionFollowers().Contains(ViewAccount);
+		const bool bCanTraction = bHasCollar && !bInFurnitureNow;
+		const bool bTractioned = bTargetTractioned;
+		const bool bCannotLeadAnother = bIsMaster && bCanTraction && Account && !bTractioned && !Account->CanStartTraction();
 
-		TractionButton->SetIsEnabled(bIsMaster && bCanTraction);
-		TractionButton->SetToolTipText(FText::FromString(bHasCollar ? FString() : TEXT("需要目标穿戴项圈")));
+		TractionButton->SetIsEnabled(bIsMaster && (bTractioned || (bCanTraction && !bCannotLeadAnother)));
+		const FText LimitText = FText::FromString(TEXT("你无法再牵引另一名玩家"));
+		TractionButton->SetToolTipText(bCannotLeadAnother ? LimitText
+			: (bHasCollar ? FText::GetEmpty() : FText::FromString(TEXT("需要目标穿戴项圈"))));
 
 		if (UTextBlock* Label = Cast<UTextBlock>(TractionButton->GetChildAt(0)))
 		{
-			Label->SetText(FText::FromString(bTractioned ? TEXT("正在被牵引中") : TEXT("牵引")));
+			Label->SetText(bCannotLeadAnother ? LimitText
+				: FText::FromString(bTractioned ? TEXT("正在被牵引中") : TEXT("牵引")));
 		}
 
 		if (!TractionButton->OnClicked.IsAlreadyBound(this, &UMyBondageLifeRestraintSlotsWidget::HandleTractionClicked))
@@ -555,8 +559,8 @@ void UMyBondageLifeRestraintSlotsWidget::HandleTractionClicked()
 		return;
 	}
 
-	const bool bTractioned = Account->GetTractionFollowers().Contains(ViewAccount);
-	if (!bTractioned && Account->GetViewedRestraint(1).IsEmpty())
+	const bool bTractioned = Account->HasTractionFollower(ViewAccount);
+	if (!bTractioned && (Account->GetViewedRestraint(1).IsEmpty() || !Account->CanStartTraction()))
 	{
 		return;
 	}

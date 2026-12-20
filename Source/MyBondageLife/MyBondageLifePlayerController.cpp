@@ -1776,7 +1776,7 @@ void AMyBondageLifePlayerController::ServerSetCharacterInfo_Implementation(const
 	const bool bInRoom = Session && Session->IsInSession();
 
 	// The host creates the room itself, so it does not announce its own arrival.
-	if (bInRoom && !bJoinNoticeSent && !IsLocalPlayerController())
+	if (bInRoom && GetNetMode() != NM_DedicatedServer && !bJoinNoticeSent && !IsLocalPlayerController())
 	{
 		bJoinNoticeSent = true;
 
@@ -4675,7 +4675,7 @@ void AMyBondageLifePlayerController::ToggleTractionFor(const FString& TargetAcco
 		}
 	}
 
-	const bool bAlready = Account->GetTractionFollowers().Contains(TargetAccount);
+	const bool bAlready = Account->HasTractionFollower(TargetAccount);
 
 	// 聊天只由发起方广播一次，用角色名。
 	auto BroadcastOnce = [Account](const FString& Text)
@@ -4690,8 +4690,10 @@ void AMyBondageLifePlayerController::ToggleTractionFor(const FString& TargetAcco
 	}
 	else
 	{
-		Account->StartTraction(TargetAccount);
-		BroadcastOnce(FString::Printf(TEXT("%s开始了对%s的牵引。"), *MyName, *TargetName));
+		Account->StartTraction(TargetAccount, [BroadcastOnce, MyName, TargetName]()
+		{
+			BroadcastOnce(FString::Printf(TEXT("%s开始了对%s的牵引。"), *MyName, *TargetName));
+		});
 	}
 }
 
@@ -5121,10 +5123,15 @@ void AMyBondageLifePlayerController::UpdateFurnitureProximity()
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
 
 	NearbyFurnitureInteractionTarget.Reset();
+	NearbyFurnitureFollowerAccount.Reset();
 	NearbyDoor = nullptr;
 	AMyBondageLifeFurnitureBase* NearbyFurniture = nullptr;
 	AMyBondageLifeFurnitureBase* BestFurnitureTarget = nullptr;
-	const TCHAR* FurnitureHint = nullptr;
+	FString FurnitureHint;
+	FString FollowerAccount;
+	FString FollowerName;
+	bool bCheckedFollower = false;
+	bool bBestFurnitureTransfer = false;
 	double BestFurnitureDistanceSquared = TNumericLimits<double>::Max();
 	if (World && OwnPawn && Account)
 	{
@@ -5156,24 +5163,53 @@ void AMyBondageLifePlayerController::UpdateFurnitureProximity()
 			}
 
 			const FMyBondageLifeFurnitureState* State = Account->FindFurniture(Furniture->GetFurnitureKey());
-			const TCHAR* Hint = nullptr;
-			if (!State || State->Occupant.IsEmpty())
+			FString Hint;
+			bool bTransfer = false;
+			if (!State || (!State->bLocked && State->Occupant.IsEmpty()))
 			{
-				Hint = TEXT("按[R]进入");
+				const TArray<FString>& Followers = Account->GetTractionFollowers();
+				if (Followers.IsEmpty())
+				{
+					Hint = TEXT("按[R]进入");
+				}
+				else if (Followers.Num() == 1)
+				{
+					if (!bCheckedFollower)
+					{
+						bCheckedFollower = true;
+						for (TActorIterator<AMyBondageLifeCharacter> PlayerIt(World); PlayerIt; ++PlayerIt)
+						{
+							const AMyBondageLifeCharacter* Follower = *PlayerIt;
+							if (IsValid(Follower) && Follower->GetAccountName().Equals(Followers[0], ESearchCase::IgnoreCase))
+							{
+								FollowerAccount = Followers[0];
+								FollowerName = Follower->GetCharacterName().ToString();
+								break;
+							}
+						}
+					}
+					if (!FollowerAccount.IsEmpty())
+					{
+						const FString& Name = FollowerName.IsEmpty() ? FollowerAccount : FollowerName;
+						Hint = FString::Printf(TEXT("按[R]将[%s]放入"), *Name);
+						bTransfer = true;
+					}
+				}
 			}
-			else if (!State->bLocked && CanLockOccupant(*State))
+			else if (!State->Occupant.IsEmpty() && !State->bLocked && CanLockOccupant(*State))
 			{
 				Hint = TEXT("按[R]上锁");
 			}
-			else if (State->bLocked && CanUnlockOccupant(*State))
+			else if (!State->Occupant.IsEmpty() && State->bLocked && CanUnlockOccupant(*State))
 			{
 				Hint = TEXT("按[R]解锁");
 			}
-			if (Hint)
+			if (!Hint.IsEmpty())
 			{
 				BestFurnitureTarget = Furniture;
 				BestFurnitureDistanceSquared = ActorDistanceSquared;
-				FurnitureHint = Hint;
+				FurnitureHint = MoveTemp(Hint);
+				bBestFurnitureTransfer = bTransfer;
 			}
 		}
 	}
@@ -5258,6 +5294,10 @@ void AMyBondageLifePlayerController::UpdateFurnitureProximity()
 	else if (BestFurnitureTarget)
 	{
 		NearbyFurnitureInteractionTarget = BestFurnitureTarget;
+		if (bBestFurnitureTransfer)
+		{
+			NearbyFurnitureFollowerAccount = FollowerAccount;
+		}
 		ShowFurnitureHint(FurnitureHint);
 		return;
 	}
@@ -5279,22 +5319,6 @@ bool AMyBondageLifePlayerController::HandleFurnitureInteraction(AMyBondageLifeFu
 	if (!Account)
 	{
 		return false;
-	}
-
-	// 若我的某个被牵引者已进入家具，自动结束该条牵引（服务端只允许 leader 停止）。
-	if (Account)
-	{
-		for (const FString& Follower : Account->GetTractionFollowers())
-		{
-			for (const FMyBondageLifeFurnitureState& F : Account->GetFurnitureStates())
-			{
-				if (!F.Occupant.IsEmpty() && F.Occupant.Equals(Follower, ESearchCase::IgnoreCase))
-				{
-					Account->StopTraction(Follower);
-					break;
-				}
-			}
-		}
 	}
 
 	const FString Host = GetFurnitureHostAccount();
@@ -5335,8 +5359,41 @@ bool AMyBondageLifePlayerController::HandleFurnitureInteraction(AMyBondageLifeFu
 	const FMyBondageLifeFurnitureState* State = Account->FindFurniture(Furniture->GetFurnitureKey());
 	const FString Key = Furniture->GetFurnitureKey();
 
-	if (!State || State->Occupant.IsEmpty())
+	if (!NearbyFurnitureFollowerAccount.IsEmpty())
 	{
+		const APawn* OwnPawn = GetPawn();
+		const double TransferRange = FMath::Min<double>(260.0, Furniture->InteractRange);
+		if (bFurnitureFollowerTransferPending || !OwnPawn || Key.IsEmpty()
+			|| (State && (State->bLocked || !State->Occupant.IsEmpty()))
+			|| Account->GetTractionFollowers().Num() != 1
+			|| !Account->HasTractionFollower(NearbyFurnitureFollowerAccount)
+			|| FVector::Dist(OwnPawn->GetActorLocation(), Furniture->GetInteractionLocation()) > TransferRange)
+		{
+			return true;
+		}
+
+		bFurnitureFollowerTransferPending = true;
+		const TWeakObjectPtr<AMyBondageLifePlayerController> WeakThis(this);
+		Account->EnterFurnitureWithFollower(Key, Host, NearbyFurnitureFollowerAccount, [WeakThis](bool bOk)
+		{
+			if (AMyBondageLifePlayerController* Controller = WeakThis.Get())
+			{
+				Controller->bFurnitureFollowerTransferPending = false;
+				if (!bOk)
+				{
+					Controller->ShowBoardcastText(TEXT("无法将牵引对象放入家具，请刷新状态后重试。"));
+				}
+			}
+		});
+		return true;
+	}
+
+	if (!State || (!State->bLocked && State->Occupant.IsEmpty()))
+	{
+		if (!Account->GetTractionFollowers().IsEmpty())
+		{
+			return true;
+		}
 		// 被牵引时进入家具：先结束牵引。
 		const FString Leader = Account->GetTractionLeader();
 		if (!Leader.IsEmpty())
@@ -5345,6 +5402,11 @@ bool AMyBondageLifePlayerController::HandleFurnitureInteraction(AMyBondageLifeFu
 		}
 
 		Account->EnterFurniture(Key, Host);
+		return true;
+	}
+
+	if (State->Occupant.IsEmpty())
+	{
 		return true;
 	}
 

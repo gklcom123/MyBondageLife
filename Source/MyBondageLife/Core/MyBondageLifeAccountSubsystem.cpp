@@ -540,6 +540,7 @@ void UMyBondageLifeAccountSubsystem::LogOut()
 	DoorHostAccount.Reset();
 	TractionLeader.Reset();
 	TractionFollowers.Reset();
+	bTractionStartPending = false;
 }
 
 FString UMyBondageLifeAccountSubsystem::GetDefaultRoomName() const
@@ -3445,21 +3446,49 @@ void UMyBondageLifeAccountSubsystem::RefreshRomances(const FString& InAccount)
 		});
 }
 
-void UMyBondageLifeAccountSubsystem::StartTraction(const FString& TargetAccount)
+bool UMyBondageLifeAccountSubsystem::HasTractionFollower(const FString& TargetAccount) const
 {
+	return TractionFollowers.ContainsByPredicate([&TargetAccount](const FString& Follower)
+	{
+		return Follower.Equals(TargetAccount, ESearchCase::IgnoreCase);
+	});
+}
+
+void UMyBondageLifeAccountSubsystem::StartTraction(const FString& TargetAccount, TFunction<void()> OnStarted)
+{
+	if (TargetAccount.IsEmpty() || !CanStartTraction())
+	{
+		return;
+	}
+
 	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("targetAccount"), TargetAccount);
 
+	bTractionStartPending = true;
+	OnTractionChanged.Broadcast();
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 	SendFriendApiRequest(TEXT("POST"), TEXT("/traction/start"), Body,
-		[WeakThis](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, TargetAccount, OnStarted = MoveTemp(OnStarted)](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
 			if (!Self) return;
+			Self->bTractionStartPending = false;
 			if (!bOk)
 			{
+				Self->OnTractionChanged.Broadcast();
 				Self->OnTractionFailed.Broadcast(RomanceErrorCode(Json), FString());
+				Self->RefreshTractionState();
 				return;
+			}
+			if (!Self->HasTractionFollower(TargetAccount))
+			{
+				Self->TractionFollowers.Add(TargetAccount);
+			}
+			Self->AppliedTractionRequestSequence = Self->TractionRequestSequence;
+			Self->OnTractionChanged.Broadcast();
+			if (OnStarted)
+			{
+				OnStarted();
 			}
 			Self->RefreshTractionState();
 		});
@@ -3533,6 +3562,37 @@ void UMyBondageLifeAccountSubsystem::RefreshTractionState()
 // ---------------------------------------------------------------------------
 // 固定式家具
 // ---------------------------------------------------------------------------
+void UMyBondageLifeAccountSubsystem::EnterFurnitureWithFollower(const FString& FurnitureId, const FString& HostAccount,
+	const FString& TargetAccount, TFunction<void(bool)> OnDone)
+{
+	auto Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("hostAccount"), HostAccount);
+	Body->SetStringField(TEXT("targetAccount"), TargetAccount);
+	const FString Path = FString::Printf(TEXT("/furniture/%s/enter-with-follower"), *FurnitureId);
+	const TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	SendFriendApiRequest(TEXT("POST"), Path, Body,
+		[WeakThis, HostAccount, TargetAccount, OnDone = MoveTemp(OnDone)](bool bOk, int32, const TSharedPtr<FJsonObject>&)
+		{
+			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
+			if (!Self)
+			{
+				return;
+			}
+			if (bOk)
+			{
+				Self->TractionFollowers.RemoveAll([&TargetAccount](const FString& Follower)
+				{
+					return Follower.Equals(TargetAccount, ESearchCase::IgnoreCase);
+				});
+				Self->AppliedTractionRequestSequence = Self->TractionRequestSequence;
+				Self->OnTractionChanged.Broadcast();
+			}
+			Self->RefreshTractionState();
+			Self->RefreshFurnitureState(HostAccount);
+			OnDone(bOk);
+		});
+}
+
 const FMyBondageLifeFurnitureState* UMyBondageLifeAccountSubsystem::FindFurniture(const FString& FurnitureId) const
 {
 	return FurnitureStates.FindByPredicate([&FurnitureId](const FMyBondageLifeFurnitureState& Item)
@@ -3549,18 +3609,21 @@ void UMyBondageLifeAccountSubsystem::RefreshFurnitureState(const FString& HostAc
 	}
 
 	FurnitureHostAccount = HostAccount;
+	const uint64 Sequence = ++FurnitureRequestSequence;
 	const FString Path = FString::Printf(TEXT("/furniture/state?hostAccount=%s"), *HostAccount);
 
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 	SendFriendApiRequest(TEXT("GET"), Path, nullptr,
-		[WeakThis](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, HostAccount, Sequence](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
-			if (!Self || !bOk || !Json.IsValid())
+			if (!Self || !bOk || !Json.IsValid() || Sequence <= Self->AppliedFurnitureRequestSequence
+				|| !Self->FurnitureHostAccount.Equals(HostAccount, ESearchCase::IgnoreCase))
 			{
 				return;
 			}
 
+			Self->AppliedFurnitureRequestSequence = Sequence;
 			Self->FurnitureStates.Reset();
 			const TArray<TSharedPtr<FJsonValue>>* Items = nullptr;
 			if (Json->TryGetArrayField(TEXT("items"), Items) && Items)

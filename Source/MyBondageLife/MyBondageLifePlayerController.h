@@ -370,6 +370,8 @@ protected:
 	UFUNCTION(Client, Reliable)
 	void ClientReceiveSystemMessage(const FString& Message);
 
+	friend class AMyBondageLifeGameMode;
+
 	/** The host left the room: this client returns to the main menu. */
 	UFUNCTION(Client, Reliable)
 	void ClientHostLeftRoom();
@@ -837,6 +839,8 @@ public:
 	void ShowFurnitureHint(const FString& Text);
 
 	TWeakObjectPtr<AActor> NearbyFurnitureInteractionTarget;
+	FString NearbyFurnitureFollowerAccount;
+	bool bFurnitureFollowerTransferPending = false;
 
 	/** 靠近的门。 */
 	TWeakObjectPtr<AMyBondageLifeDoor> NearbyDoor;

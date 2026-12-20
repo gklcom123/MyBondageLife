@@ -28,6 +28,8 @@ public:
 		const FOnPreLoginCompleteDelegate& OnComplete) override;
 	virtual FString InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId,
 		const FString& Options, const FString& Portal = TEXT("")) override;
+	virtual void PostLogin(APlayerController* NewPlayer) override;
+	virtual void Logout(AController* Exiting) override;
 
 	bool IsManagedDedicatedRoom() const;
 
@@ -35,11 +37,13 @@ private:
 	struct FAdmission
 	{
 		FString Account;
+		FString CharacterName;
 		FString UniqueId;
 		double ExpiresAt = 0;
 	};
 
 	void PublishDedicatedStatus();
+	void BroadcastDedicatedPresence(const FString& Message, const AController* Excluded = nullptr) const;
 	void RefreshDedicatedRoomState();
 	bool ApplyDedicatedRoomState(const FJsonObject& Snapshot, bool bFull);
 	void PreLoginWhenRoomStateReady(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId,
@@ -60,6 +64,7 @@ private:
 	int32 Generation = 0;
 	uint32 SupervisorPid = 0;
 	TMap<FString, FAdmission> PendingAdmissions;
+	TMap<TWeakObjectPtr<AController>, FString> DedicatedPresenceNames;
 	FTimerHandle DedicatedStatusTimer;
 	FTimerHandle DedicatedRoomStateTimer;
 };

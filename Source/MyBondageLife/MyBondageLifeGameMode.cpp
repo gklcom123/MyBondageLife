@@ -2,6 +2,7 @@
 
 #include "MyBondageLifeGameMode.h"
 #include "MyBondageLifeCharacter.h"
+#include "MyBondageLifePlayerController.h"
 
 #include "Dom/JsonObject.h"
 #include "Engine/World.h"
@@ -251,7 +252,9 @@ void AMyBondageLifeGameMode::PreLoginWhenRoomStateReady(const FString& Options, 
 				return;
 			}
 
-			Mode->PendingAdmissions.Add(Ticket, { MoveTemp(Account), NetId, FPlatformTime::Seconds() + 20.0 });
+			FString CharacterName;
+			Result->TryGetStringField(TEXT("characterName"), CharacterName);
+			Mode->PendingAdmissions.Add(Ticket, { MoveTemp(Account), MoveTemp(CharacterName), NetId, FPlatformTime::Seconds() + 20.0 });
 			OnComplete.ExecuteIfBound(FString());
 		});
 	if (!Request->ProcessRequest())
@@ -280,6 +283,41 @@ FString AMyBondageLifeGameMode::InitNewPlayer(APlayerController* NewPlayerContro
 	if (bManaged && Error.IsEmpty() && NewPlayerController->PlayerState)
 	{
 		Super::ChangeName(NewPlayerController, Admission.Account, false);
+		DedicatedPresenceNames.Add(NewPlayerController,
+			Admission.CharacterName.IsEmpty() ? Admission.Account : Admission.CharacterName);
 	}
 	return Error;
+}
+
+void AMyBondageLifeGameMode::PostLogin(APlayerController* NewPlayer)
+{
+	Super::PostLogin(NewPlayer);
+	if (const FString* Name = DedicatedPresenceNames.Find(NewPlayer))
+	{
+		BroadcastDedicatedPresence(FString::Printf(TEXT("%s进入了房间"), **Name));
+	}
+}
+
+void AMyBondageLifeGameMode::Logout(AController* Exiting)
+{
+	FString Name;
+	if (DedicatedPresenceNames.RemoveAndCopyValue(Exiting, Name))
+	{
+		BroadcastDedicatedPresence(FString::Printf(TEXT("%s离开了房间"), *Name), Exiting);
+	}
+	Super::Logout(Exiting);
+}
+
+void AMyBondageLifeGameMode::BroadcastDedicatedPresence(const FString& Message, const AController* Excluded) const
+{
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (AMyBondageLifePlayerController* Controller = Cast<AMyBondageLifePlayerController>(It->Get()))
+		{
+			if (Controller != Excluded)
+			{
+				Controller->ClientReceiveSystemMessage(Message);
+			}
+		}
+	}
 }

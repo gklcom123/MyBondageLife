@@ -5,6 +5,8 @@
 #include "IWebSocket.h"
 #include "Json.h"
 #include "MyBondageLife.h"
+#include "Network/MyBondageLifeRoomSubsystem.h"
+#include "Network/MyBondageLifeSessionSubsystem.h"
 #include "TimerManager.h"
 #include "WebSocketsModule.h"
 
@@ -213,6 +215,24 @@ void UMyBondageLifeAccountSubsystem::HandleRealtimeMessage(const FString& InMess
 	if (Type == TEXT("traction.started") || Type == TEXT("traction.ended"))
 	{
 		RefreshTractionState();
+		return;
+	}
+
+	if (Type == TEXT("furniture.updated"))
+	{
+		const UGameInstance* GameInstance = GetGameInstance();
+		const auto* Rooms = GameInstance ? GameInstance->GetSubsystem<UMyBondageLifeRoomSubsystem>() : nullptr;
+		const auto* Session = GameInstance ? GameInstance->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr;
+		FString HostAccount;
+		FString MapName;
+		if (Rooms && Session && Session->IsInSession()
+			&& Json->TryGetStringField(TEXT("hostAccount"), HostAccount) && !HostAccount.IsEmpty()
+			&& HostAccount.Equals(Rooms->GetCurrentRoomHostAccount(), ESearchCase::IgnoreCase)
+			&& (!Session->IsDedicatedConnection()
+				|| (Json->TryGetStringField(TEXT("mapName"), MapName) && MapName == Session->GetDedicatedMapName())))
+		{
+			RefreshFurnitureState(HostAccount);
+		}
 		return;
 	}
 

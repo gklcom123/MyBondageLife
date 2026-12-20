@@ -619,7 +619,9 @@ public:
 	void RespondToRomanceRequest(const FString& RequestId, bool bAccept);
 
 	// ---- 牵引 ----
-	void StartTraction(const FString& TargetAccount);
+	void StartTraction(const FString& TargetAccount, TFunction<void()> OnStarted);
+	bool CanStartTraction() const { return TractionFollowers.IsEmpty() && !bTractionStartPending; }
+	bool HasTractionFollower(const FString& TargetAccount) const;
 	void StopTraction(const FString& TargetAccount);
 	void RefreshTractionState();
 
@@ -635,6 +637,8 @@ public:
 	void RequestDoorOpen(const FString& HostAccount, const FString& DoorName, bool bOpen);
 	void RequestDoorLock(const FString& HostAccount, const FString& DoorName, bool bLocked);
 	void EnterFurniture(const FString& FurnitureId, const FString& HostAccount);
+	void EnterFurnitureWithFollower(const FString& FurnitureId, const FString& HostAccount,
+		const FString& TargetAccount, TFunction<void(bool)> OnDone);
 	void ExitFurniture(const FString& FurnitureId, const FString& HostAccount);
 	void LockFurniture(const FString& FurnitureId, const FString& HostAccount);
 	void UnlockFurniture(const FString& FurnitureId, const FString& HostAccount);
@@ -739,6 +743,9 @@ public:
 	FMyBondageLifeTractionFailed OnTractionFailed;
 
 	TArray<FString> TractionFollowers;
+	bool bTractionStartPending = false;
+	uint64 FurnitureRequestSequence = 0;
+	uint64 AppliedFurnitureRequestSequence = 0;
 	FString TractionLeader;
 	uint64 TractionRequestSequence = 0;
 	uint64 AppliedTractionRequestSequence = 0;
