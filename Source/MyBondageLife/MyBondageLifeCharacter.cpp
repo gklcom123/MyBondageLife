@@ -3686,6 +3686,25 @@ void AMyBondageLifeCharacter::ApplySkinColor()
 	if (!BodyTexture && !HeadTexture) { return; }
 
 	static const FName SkinBaseParam(TEXT("SkinBase"));
+	auto ApplyTexture = [this](UMaterialInterface* Material, UTexture2D* Texture) -> UMaterialInstanceDynamic*
+	{
+		UTexture* Existing = nullptr;
+		if (!Material || !Texture || !Material->GetTextureParameterValue(FMaterialParameterInfo(SkinBaseParam), Existing))
+		{
+			return nullptr;
+		}
+		auto* Mid = Cast<UMaterialInstanceDynamic>(Material);
+		if (!Mid)
+		{
+			Mid = UMaterialInstanceDynamic::Create(Material, this);
+		}
+		if (Mid)
+		{
+			Mid->SetTextureParameterValue(SkinBaseParam, Texture);
+		}
+		return Mid;
+	};
+
 	TArray<FName> SlotNames = BodyMesh->GetMaterialSlotNames();
 
 	for (int32 MaterialIndex = 0; MaterialIndex < BodyMesh->GetNumMaterials(); ++MaterialIndex)
@@ -3711,20 +3730,42 @@ void AMyBondageLifeCharacter::ApplySkinColor()
 			continue;
 		}
 
-		UMaterialInterface* Material = BodyMesh->GetMaterial(MaterialIndex);
-		if (!Material) { continue; }
-
-		UTexture* Existing = nullptr;
-		if (!Material->GetTextureParameterValue(FMaterialParameterInfo(SkinBaseParam), Existing)) { continue; }
-
-		UMaterialInstanceDynamic* Mid = Cast<UMaterialInstanceDynamic>(Material);
-		if (!Mid)
+		if (auto* Mid = ApplyTexture(BodyMesh->GetMaterial(MaterialIndex), Target))
 		{
-			Mid = UMaterialInstanceDynamic::Create(Material, this);
-			if (!Mid) { continue; }
 			BodyMesh->SetMaterial(MaterialIndex, Mid);
 		}
-		Mid->SetTextureParameterValue(SkinBaseParam, Target);
+	}
+
+	const auto* Shoes = OutfitComponents.Find(10);
+	USkeletalMeshComponent* ShoeMesh = Shoes ? Shoes->Get() : nullptr;
+	if (!ShoeMesh || !BodyTexture)
+	{
+		return;
+	}
+	auto* BaseMaterials = OutfitBaseMaterials.Find(ShoeMesh);
+	const TArray<FName> ShoeSlots = ShoeMesh->GetMaterialSlotNames();
+	for (int32 Index = 0; Index < ShoeSlots.Num(); ++Index)
+	{
+		if (ShoeSlots[Index] != TEXT("feet") && ShoeSlots[Index] != TEXT("body_feet"))
+		{
+			continue;
+		}
+		UMaterialInterface* Material = ShoeMesh->GetMaterial(Index);
+		if (HiddenBodyMaterial && Material == HiddenBodyMaterial.Get())
+		{
+			// Update the material that will be restored when the feet are unhidden.
+			if (BaseMaterials && BaseMaterials->IsValidIndex(Index))
+			{
+				if (auto* Mid = ApplyTexture((*BaseMaterials)[Index].Get(), BodyTexture))
+				{
+					(*BaseMaterials)[Index] = Mid;
+				}
+			}
+		}
+		else if (auto* Mid = ApplyTexture(Material, BodyTexture))
+		{
+			ShoeMesh->SetMaterial(Index, Mid);
+		}
 	}
 }
 

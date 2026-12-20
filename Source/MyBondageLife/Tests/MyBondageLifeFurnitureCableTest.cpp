@@ -9,8 +9,11 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Core/MyBondageLifeSeatBase.h"
 #include "Core/MyBondageLifeFurnitureBase.h"
+#include "Core/MyBondageLifeSkinColorCatalog.h"
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/Texture2D.h"
+#include "Materials/MaterialInterface.h"
 #include "MyBondageLifePlayerController.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
@@ -151,7 +154,34 @@ bool FMyBondageLifeFurnitureCableTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	Pawn->GetMesh()->SetSkeletalMeshAsset(BodyAsset);
-	Pawn->SetOutfits({0}, {FName(TEXT("1"))});
+	const TArray<FMyBondageLifeSkinColorItem>& SkinColors = FMyBondageLifeSkinColorCatalog::GetItems();
+	if (!TestTrue(TEXT("Two skin colors are available"), SkinColors.Num() >= 2))
+	{
+		return false;
+	}
+	Pawn->SetSkinColorIndex(SkinColors[1].Id);
+	Pawn->SetOutfits({10}, {FName(TEXT("1"))});
+	USkeletalMeshComponent* Shoes = Pawn->OutfitComponents.FindRef(10);
+	if (!TestNotNull(TEXT("High heel component"), Shoes))
+	{
+		return false;
+	}
+	const int32 FeetIndex = Shoes->GetMaterialIndex(TEXT("feet"));
+	if (!TestTrue(TEXT("High heels have a feet material slot"), FeetIndex != INDEX_NONE))
+	{
+		return false;
+	}
+	const auto CheckFeetTexture = [this, Shoes, FeetIndex](const TCHAR* Label, int32 SkinColorId)
+	{
+		UTexture2D* Expected = FMyBondageLifeSkinColorCatalog::LoadBodyTexture(SkinColorId);
+		UTexture* Actual = nullptr;
+		UMaterialInterface* Material = Shoes->GetMaterial(FeetIndex);
+		TestTrue(Label, Expected && Material &&
+			Material->GetTextureParameterValue(FMaterialParameterInfo(TEXT("SkinBase")), Actual) && Actual == Expected);
+	};
+	CheckFeetTexture(TEXT("Wear high heels after changing skin color"), SkinColors[1].Id);
+	Pawn->SetSkinColorIndex(SkinColors[0].Id);
+	CheckFeetTexture(TEXT("Change skin color while wearing high heels"), SkinColors[0].Id);
 	TestEqual(TEXT("Heels raise the network smoothing base"), Pawn->GetBaseTranslationOffset().Z, BaseMeshZ + 9.0);
 	TestTrue(TEXT("Heels preserve root position and collision height"), Pawn->GetActorLocation().Equals(BeforeShoes)
 		&& FMath::IsNearlyEqual(Pawn->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight(), BaseCapsuleHeight));
