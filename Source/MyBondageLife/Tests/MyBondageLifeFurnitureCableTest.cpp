@@ -3,6 +3,8 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "CableComponent.h"
+#include "Animation/AnimInstance.h"
+#include "BoneControllers/AnimNode_ModifyBone.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/BoxComponent.h"
@@ -154,6 +156,40 @@ bool FMyBondageLifeFurnitureCableTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	Pawn->GetMesh()->SetSkeletalMeshAsset(BodyAsset);
+	UClass* BodyAnimClass = LoadClass<UAnimInstance>(nullptr,
+		TEXT("/Game/Characters/MainCharc/FinalYab/Animation/metahuman_base_skel_AnimBlueprint_f.metahuman_base_skel_AnimBlueprint_f_C"));
+	if (!TestNotNull(TEXT("Body animation Blueprint"), BodyAnimClass))
+	{
+		return false;
+	}
+	Pawn->GetMesh()->SetAnimInstanceClass(BodyAnimClass);
+	UAnimInstance* BodyAnim = Pawn->GetMesh()->GetAnimInstance();
+	const auto* ButtScale = FindFProperty<FStructProperty>(BodyAnimClass, TEXT("ButtScale"));
+	if (!TestNotNull(TEXT("Body animation instance"), BodyAnim) || !TestNotNull(TEXT("ButtScale vector"), ButtScale))
+	{
+		return false;
+	}
+	const TPair<int32, double> ButtSizes[] = { {1, 1.0}, {0, 0.1}, {2, 2.0} };
+	for (const auto& Size : ButtSizes)
+	{
+		Pawn->ServerSetButtIndex_Implementation(Size.Key);
+		TestTrue(TEXT("Butt size updates the animation vector"),
+			ButtScale->ContainerPtrToValuePtr<FVector>(BodyAnim)->Equals(FVector(Size.Value)));
+	}
+	TSet<FName> ButtBones;
+	for (TFieldIterator<FStructProperty> It(BodyAnimClass); It; ++It)
+	{
+		if (It->Struct == FAnimNode_ModifyBone::StaticStruct())
+		{
+			const auto* Node = It->ContainerPtrToValuePtr<FAnimNode_ModifyBone>(BodyAnim);
+			if (Node->ScaleMode != BMM_Ignore)
+			{
+				ButtBones.Add(Node->BoneToModify.BoneName);
+			}
+		}
+	}
+	TestTrue(TEXT("Animation Blueprint scales both butt bones"), ButtBones.Contains(TEXT("butt_l")) && ButtBones.Contains(TEXT("butt_r")));
+	Pawn->SetButtIndex(1);
 	const TArray<FMyBondageLifeSkinColorItem>& SkinColors = FMyBondageLifeSkinColorCatalog::GetItems();
 	if (!TestTrue(TEXT("Two skin colors are available"), SkinColors.Num() >= 2))
 	{

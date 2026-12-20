@@ -1826,6 +1826,8 @@ void AMyBondageLifePlayerController::OnPossess(APawn* InPawn)
 				LocalCharacter->SetBodyProportions(AccountSub->GetBreastIndex(), AccountSub->GetWaistIndex(), AccountSub->GetThighIndex(), AccountSub->GetShoulderIndex());
 				// 同步给服务端：否则服务端角色仍是默认值，复制回来会覆盖掉本地设置。
 				LocalCharacter->ServerSetBodyProportions(AccountSub->GetBreastIndex(), AccountSub->GetWaistIndex(), AccountSub->GetThighIndex(), AccountSub->GetShoulderIndex());
+				LocalCharacter->SetButtIndex(AccountSub->GetButtIndex());
+				LocalCharacter->ServerSetButtIndex(AccountSub->GetButtIndex());
 			}
 		}
 	}

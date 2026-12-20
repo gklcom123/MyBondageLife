@@ -703,6 +703,7 @@ void UMyBondageLifeWardrobeWidget::RefreshBodyFromAccount()
 	BreastSizeIndex = Account ? FMath::Clamp(Account->GetBreastIndex(), 0, 3) : 1;
 	WaistSizeIndex = Account ? FMath::Clamp(Account->GetWaistIndex(), 0, 2) : 1;
 	ThighSizeIndex = Account ? FMath::Clamp(Account->GetThighIndex(), 0, 2) : 1;
+	ButtSizeIndex = Account ? FMath::Clamp(Account->GetButtIndex(), 0, 2) : 1;
 	ShoulderSizeIndex = Account ? FMath::Clamp(Account->GetShoulderIndex(), 0, 1) : 0;
 	IdlePoseIndex = Account ? FMath::Clamp(Account->GetIdlePose(), 0, 2) : 0;
 	WalkPoseIndex = Account ? FMath::Clamp(Account->GetWalkPose(), 0, 1) : 0;
@@ -2721,6 +2722,9 @@ bool UMyBondageLifeWardrobeWidget::TryAdoptBlueprintLayout()
 	ThighValueLabel = FindEither<UTextBlock>(WidgetTree, TEXT("W_Thigh_Value"), TEXT("ThighValueLabel"));
 	ThighDownButton = FindNamedButton(WidgetTree, TEXT("W_Thigh_Down"), TEXT("ThighDownButton"));
 	ThighUpButton = FindNamedButton(WidgetTree, TEXT("W_Thigh_Up"), TEXT("ThighUpButton"));
+	ButtValueLabel = FindEither<UTextBlock>(WidgetTree, TEXT("W_Butt_Value"), TEXT("ButtValueLabel"));
+	ButtDownButton = FindNamedButton(WidgetTree, TEXT("W_Butt_Down"), TEXT("ButtDownButton"));
+	ButtUpButton = FindNamedButton(WidgetTree, TEXT("W_Butt_Up"), TEXT("ButtUpButton"));
 	ShoulderValueLabel = FindEither<UTextBlock>(WidgetTree, TEXT("W_Shoulder_Value"), TEXT("ShoulderValueLabel"));
 	IdlePoseValueLabel = FindEither<UTextBlock>(WidgetTree, TEXT("W_IdlePose_Value"), TEXT("IdlePoseValueLabel"));
 	IdlePoseDownButton = FindNamedButton(WidgetTree, TEXT("W_IdlePose_Down"), TEXT("IdlePoseDownButton"));
@@ -2837,6 +2841,8 @@ void UMyBondageLifeWardrobeWidget::WireAdoptedLayout()
 	if (WaistUpButton) { WaistUpButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleWaistUpClicked); }
 	if (ThighDownButton) { ThighDownButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleThighDownClicked); }
 	if (ThighUpButton) { ThighUpButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleThighUpClicked); }
+	if (ButtDownButton) { ButtDownButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleButtDownClicked); }
+	if (ButtUpButton) { ButtUpButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleButtUpClicked); }
 	if (SkinColorDownButton) { SkinColorDownButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleSkinColorDownClicked); }
 	if (SkinColorUpButton) { SkinColorUpButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleSkinColorUpClicked); }
 	}
@@ -3645,6 +3651,10 @@ void UMyBondageLifeWardrobeWidget::RefreshBodyProportionLabels()
 	if (WaistUpButton) { WaistUpButton->SetIsEnabled(WaistSizeIndex < 2); }
 	if (ThighDownButton) { ThighDownButton->SetIsEnabled(ThighSizeIndex > 0); }
 	if (ThighUpButton) { ThighUpButton->SetIsEnabled(ThighSizeIndex < 2); }
+	static const TCHAR* ButtNames[] = { TEXT("较小"), TEXT("正常"), TEXT("丰满") };
+	if (ButtValueLabel) { ButtValueLabel->SetText(FText::FromString(ButtNames[ButtSizeIndex])); }
+	if (ButtDownButton) { ButtDownButton->SetIsEnabled(ButtSizeIndex > 0); }
+	if (ButtUpButton) { ButtUpButton->SetIsEnabled(ButtSizeIndex < 2); }
 }
 
 void UMyBondageLifeWardrobeWidget::StepBodyProportion(int32 Kind, int32 Delta)
@@ -3676,6 +3686,36 @@ void UMyBondageLifeWardrobeWidget::HandleWaistDownClicked() { StepBodyProportion
 void UMyBondageLifeWardrobeWidget::HandleWaistUpClicked() { StepBodyProportion(1, 1); }
 void UMyBondageLifeWardrobeWidget::HandleThighDownClicked() { StepBodyProportion(2, -1); }
 void UMyBondageLifeWardrobeWidget::HandleThighUpClicked() { StepBodyProportion(2, 1); }
+void UMyBondageLifeWardrobeWidget::HandleButtDownClicked() { StepButtSize(-1); }
+void UMyBondageLifeWardrobeWidget::HandleButtUpClicked() { StepButtSize(1); }
+
+void UMyBondageLifeWardrobeWidget::StepButtSize(int32 Delta)
+{
+	const int32 NewIndex = FMath::Clamp(ButtSizeIndex + Delta, 0, 2);
+	if (NewIndex == ButtSizeIndex)
+	{
+		return;
+	}
+	ButtSizeIndex = NewIndex;
+	RefreshBodyProportionLabels();
+
+	if (auto* Character = Cast<AMyBondageLifeCharacter>(GetOwningPlayerPawn()))
+	{
+		Character->SetButtIndex(NewIndex);
+		if (!Character->HasAuthority())
+		{
+			Character->ServerSetButtIndex(NewIndex);
+		}
+	}
+	if (UGameInstance* GameInstance = GetGameInstance())
+	{
+		if (auto* Account = GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>())
+		{
+			Account->RequestUpdateButtIndex(NewIndex);
+		}
+	}
+}
+
 void UMyBondageLifeWardrobeWidget::HandleShoulderDownClicked() { StepBodyProportion(3, -1); }
 void UMyBondageLifeWardrobeWidget::HandleShoulderUpClicked() { StepBodyProportion(3, 1); }
 

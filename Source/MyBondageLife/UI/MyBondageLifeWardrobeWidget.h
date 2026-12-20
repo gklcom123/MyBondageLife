@@ -301,6 +301,10 @@ protected:
 	int32 BreastSizeIndex = 1;
 	int32 WaistSizeIndex = 1;
 	int32 ThighSizeIndex = 1;
+	UPROPERTY(Transient) TObjectPtr<UButton> ButtDownButton;
+	UPROPERTY(Transient) TObjectPtr<UButton> ButtUpButton;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> ButtValueLabel;
+	int32 ButtSizeIndex = 1;
 	UPROPERTY(Transient) TObjectPtr<UButton> ShoulderDownButton;
 	UPROPERTY(Transient) TObjectPtr<UButton> ShoulderUpButton;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> ShoulderValueLabel;
@@ -323,6 +327,9 @@ protected:
 	UFUNCTION() void HandleWaistUpClicked();
 	UFUNCTION() void HandleThighDownClicked();
 	UFUNCTION() void HandleThighUpClicked();
+	UFUNCTION() void HandleButtDownClicked();
+	UFUNCTION() void HandleButtUpClicked();
+	void StepButtSize(int32 Delta);
 	UFUNCTION() void HandleShoulderDownClicked();
 	UFUNCTION() void HandleIdlePoseDownClicked();
 	UFUNCTION() void HandleIdlePoseUpClicked();

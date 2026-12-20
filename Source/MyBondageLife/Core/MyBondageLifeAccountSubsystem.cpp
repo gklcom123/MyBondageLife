@@ -318,6 +318,9 @@ bool UMyBondageLifeAccountSubsystem::ApplyAuthPayload(const TSharedPtr<FJsonObje
 		{
 			ThighIndex = FMath::Clamp(static_cast<int32>(ThighValue), 0, 2);
 		}
+		int32 SavedButtIndex = 1;
+		(*UserObject)->TryGetNumberField(TEXT("buttIndex"), SavedButtIndex);
+		ButtIndex = FMath::Clamp(SavedButtIndex, 0, 2);
 		double ShoulderValue = 0.0;
 		if ((*UserObject)->TryGetNumberField(TEXT("shoulderIndex"), ShoulderValue))
 		{
@@ -468,7 +471,7 @@ void UMyBondageLifeAccountSubsystem::LogOut()
 	CharacterClass = 1;
 	CreatedAt = FDateTime();
 	HeightScale = 1.0f;
-	HairIndex = MakeupIndex = EyeIndex = BreastIndex = WaistIndex = ThighIndex = 1;
+	HairIndex = MakeupIndex = EyeIndex = BreastIndex = WaistIndex = ThighIndex = ButtIndex = 1;
 	ShoulderIndex = IdlePose = WalkPose = 0;
 	SkinId = SkinColorIndex = LastBgmId = OrgasmControl = 1;
 	bKneelForced = false;
@@ -4356,6 +4359,29 @@ void UMyBondageLifeAccountSubsystem::RequestUpdateBodyProportions(int32 NewBreas
 			Self->WaistIndex = Waist;
 			Self->ThighIndex = Thigh;
 			if (Shoulder >= 0) { Self->ShoulderIndex = Shoulder; }
+		});
+}
+
+void UMyBondageLifeAccountSubsystem::RequestUpdateButtIndex(int32 NewIndex)
+{
+	const int32 Value = FMath::Clamp(NewIndex, 0, 2);
+	auto Body = MakeShared<FJsonObject>();
+	Body->SetNumberField(TEXT("buttIndex"), Value);
+	const TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	QueueBodyRequest(TEXT("PATCH"), TEXT("/users/me/body-proportions"), Body,
+		[WeakThis, Value](bool bOk, int32 Status, const TSharedPtr<FJsonObject>&)
+		{
+			if (auto* Self = WeakThis.Get())
+			{
+				if (bOk)
+				{
+					Self->ButtIndex = Value;
+				}
+				else
+				{
+					UE_LOG(LogMyBondageLife, Warning, TEXT("BodyProportions: buttIndex update rejected (%d)."), Status);
+				}
+			}
 		});
 }
 

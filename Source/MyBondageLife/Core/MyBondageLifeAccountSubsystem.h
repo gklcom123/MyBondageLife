@@ -519,6 +519,7 @@ public:
 	int32 GetBreastIndex() const { return BreastIndex; }
 	int32 GetWaistIndex() const { return WaistIndex; }
 	int32 GetThighIndex() const { return ThighIndex; }
+	int32 GetButtIndex() const { return ButtIndex; }
 	int32 GetShoulderIndex() const { return ShoulderIndex; }
 	int32 GetOrgasmControl() const { return OrgasmControl; }
 	static const TCHAR* GetOrgasmControlLabel(int32 Level);
@@ -544,6 +545,7 @@ public:
 	FOnBodyPresetApplied OnBodyPresetApplied;
 
 	/** NewShoulder < 0 表示本次不修改肩宽。 */
+	void RequestUpdateButtIndex(int32 NewIndex);
 	void RequestUpdateBodyProportions(int32 NewBreast, int32 NewWaist, int32 NewThigh, int32 NewShoulder = -1);
 
 	int32 GetSkinColorIndex() const { return SkinColorIndex; }
@@ -1146,6 +1148,7 @@ private:
 	int32 BreastIndex = 1;
 	int32 WaistIndex = 1;
 	int32 ThighIndex = 1;
+	int32 ButtIndex = 1;
 	int32 ShoulderIndex = 0;
 	int32 IdlePose = 0;
 	int32 WalkPose = 0;

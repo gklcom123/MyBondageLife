@@ -19,6 +19,7 @@ struct FMyBondageLifeBodyProfile
 	UPROPERTY() int32 BreastIndex = 1;
 	UPROPERTY() int32 WaistIndex = 1;
 	UPROPERTY() int32 ThighIndex = 1;
+	UPROPERTY() int32 ButtIndex = 1;
 	UPROPERTY() int32 ShoulderIndex = 0;
 	UPROPERTY() int32 IdlePose = 0;
 	UPROPERTY() int32 WalkPose = 0;

@@ -215,6 +215,7 @@ void AMyBondageLifeCharacter::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	DOREPLIFETIME(AMyBondageLifeCharacter, WaistIndex);
 	DOREPLIFETIME(AMyBondageLifeCharacter, ThighIndex);
 	DOREPLIFETIME(AMyBondageLifeCharacter, ShoulderIndex);
+	DOREPLIFETIME(AMyBondageLifeCharacter, ButtIndex);
 	DOREPLIFETIME(AMyBondageLifeCharacter, IdlePoseType);
 	DOREPLIFETIME(AMyBondageLifeCharacter, WalkPoseType);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bEmoteIgnoreHeel);
@@ -2054,6 +2055,7 @@ void AMyBondageLifeCharacter::ApplyBodyPreset(const FMyBondageLifeBodyProfile& P
 	WaistIndex = Profile.WaistIndex;
 	ThighIndex = Profile.ThighIndex;
 	ShoulderIndex = Profile.ShoulderIndex;
+	ButtIndex = Profile.ButtIndex;
 	IdlePoseType = Profile.IdlePose;
 	WalkPoseType = Profile.WalkPose;
 
@@ -3546,6 +3548,17 @@ void AMyBondageLifeCharacter::ServerSetBodyProportions_Implementation(int32 NewB
 	SetBodyProportions(NewBreast, NewWaist, NewThigh, NewShoulder);
 }
 
+void AMyBondageLifeCharacter::SetButtIndex(int32 NewIndex)
+{
+	ButtIndex = FMath::Clamp(NewIndex, 0, 2);
+	ApplyBodyProportions();
+}
+
+void AMyBondageLifeCharacter::ServerSetButtIndex_Implementation(int32 NewIndex)
+{
+	SetButtIndex(NewIndex);
+}
+
 void AMyBondageLifeCharacter::ApplyBodyProportions()
 {
 	USkeletalMeshComponent* BodyMesh = GetMesh();
@@ -3595,6 +3608,8 @@ void AMyBondageLifeCharacter::ApplyBodyProportions()
 	SetIntProperty(TEXT("BreastIndex"), BreastIndex);
 	SetIntProperty(TEXT("WaistIndex"), WaistIndex);
 	SetIntProperty(TEXT("ThighIndex"), ThighIndex);
+	static constexpr float ButtScales[] = { 0.1f, 1.0f, 2.0f };
+	SetVectorProperty(TEXT("ButtScale"), FVector(ButtScales[FMath::Clamp(ButtIndex, 0, 2)]));
 	SetIntProperty(TEXT("IdlePoseType"), IdlePoseType);
 	SetIntProperty(TEXT("WalkPoseType"), WalkPoseType);
 	SetVectorProperty(TEXT("BreastScale"), GetBodyBoneScale(TEXT("breast_l"), BreastIndex, WaistIndex, ThighIndex));

@@ -41,6 +41,7 @@ namespace
 			&& ReadInteger(Json, TEXT("breastIndex"), Out.BreastIndex)
 			&& ReadInteger(Json, TEXT("waistIndex"), Out.WaistIndex)
 			&& ReadInteger(Json, TEXT("thighIndex"), Out.ThighIndex)
+			&& (!Json.HasField(TEXT("buttIndex")) || ReadInteger(Json, TEXT("buttIndex"), Out.ButtIndex))
 			&& ReadInteger(Json, TEXT("shoulderIndex"), Out.ShoulderIndex)
 			&& ReadInteger(Json, TEXT("idlePose"), Out.IdlePose)
 			&& ReadInteger(Json, TEXT("walkPose"), Out.WalkPose)
@@ -111,6 +112,7 @@ bool FMyBondageLifeBodyProfile::IsValid() const
 		&& FMath::IsWithinInclusive(BreastIndex, 0, 3)
 		&& FMath::IsWithinInclusive(WaistIndex, 0, 2)
 		&& FMath::IsWithinInclusive(ThighIndex, 0, 2)
+		&& FMath::IsWithinInclusive(ButtIndex, 0, 2)
 		&& FMath::IsWithinInclusive(ShoulderIndex, 0, 1)
 		&& FMath::IsWithinInclusive(IdlePose, 0, 2)
 		&& FMath::IsWithinInclusive(WalkPose, 0, 1);
@@ -136,6 +138,12 @@ void UMyBondageLifeAccountSubsystem::SendNextBodyRequest()
 	const uint64 Generation = AccountSessionGeneration;
 	auto Finish = [this, Generation, Request](bool bOk, int32 Status, const TSharedPtr<FJsonObject>& Json)
 	{
+		if (bOk && Request.Verb == TEXT("PATCH") && Request.Payload && Request.Payload->HasField(TEXT("buttIndex")))
+		{
+			int32 SavedIndex = INDEX_NONE;
+			bOk = Json && ReadInteger(*Json, TEXT("buttIndex"), SavedIndex)
+				&& SavedIndex == Request.Payload->GetIntegerField(TEXT("buttIndex"));
+		}
 		if (Request.Verb == TEXT("PATCH") && Request.Payload)
 		{
 			for (const auto& Field : Request.Payload->Values)
@@ -422,6 +430,7 @@ FMyBondageLifeBodyProfile UMyBondageLifeAccountSubsystem::GetBodyProfile() const
 	Profile.BreastIndex = BreastIndex;
 	Profile.WaistIndex = WaistIndex;
 	Profile.ThighIndex = ThighIndex;
+	Profile.ButtIndex = ButtIndex;
 	Profile.ShoulderIndex = ShoulderIndex;
 	Profile.IdlePose = IdlePose;
 	Profile.WalkPose = WalkPose;
@@ -439,6 +448,7 @@ void UMyBondageLifeAccountSubsystem::ApplyBodyPresetProfile(const FMyBondageLife
 	BreastIndex = Profile.BreastIndex;
 	WaistIndex = Profile.WaistIndex;
 	ThighIndex = Profile.ThighIndex;
+	ButtIndex = Profile.ButtIndex;
 	ShoulderIndex = Profile.ShoulderIndex;
 	IdlePose = Profile.IdlePose;
 	WalkPose = Profile.WalkPose;
