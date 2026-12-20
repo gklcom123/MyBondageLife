@@ -824,6 +824,11 @@ void AMyBondageLifeCharacter::ApplyMoveSpeed()
 	}
 
 	float Speed = bRunning ? RunSpeed : WalkSpeed;
+	if (bRestraintLeg)
+	{
+		// 缓行：腿部有拘束时，行走速度为正常步行的 50%。
+		Speed *= 0.5f;
+	}
 	if (bInPetMode)
 	{
 		Speed *= 0.4f;

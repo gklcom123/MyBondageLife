@@ -33,8 +33,9 @@ void UMyBondageLifeRestraintStatusWidget::BuildLayout()
 	ArmIcon = Cast<UImage>(WidgetTree->FindWidget(TEXT("W_StatusArm")));
 	LegIcon = Cast<UImage>(WidgetTree->FindWidget(TEXT("W_StatusLeg")));
 	CantMoveIcon = Cast<UImage>(WidgetTree->FindWidget(TEXT("W_StatusCantMove")));
+	SlowIcon = Cast<UImage>(WidgetTree->FindWidget(TEXT("W_StatusSlow")));
 
-	if (!GagIcon && !ArmIcon && !LegIcon && !CantMoveIcon)
+	if (!GagIcon && !ArmIcon && !LegIcon && !CantMoveIcon && !BlindIcon && !SlowIcon)
 	{
 		// Default look: a shrink-wrapped column of four 56px icons, stacked top-left.
 		UVerticalBox* Column = Cast<UVerticalBox>(WidgetTree->RootWidget);
@@ -114,6 +115,10 @@ void UMyBondageLifeRestraintStatusWidget::BuildLayout()
 		{
 			BlindIcon = MakeIcon(TEXT("W_StatusBlind"), TEXT("\u89C6\u91CE\u53D7\u9650"), CaptionRed, BlindTexture);
 		}
+		if (!SlowIcon)
+		{
+			SlowIcon = MakeIcon(TEXT("W_StatusSlow"), TEXT("缓行"), CaptionRed, SlowTexture);
+		}
 	}
 
 	bLayoutBuilt = true;
@@ -144,8 +149,9 @@ void UMyBondageLifeRestraintStatusWidget::UpdateStates(float InDeltaTime)
 	const bool bLeg = Character->GetLegActive();
 	const bool bCantMove = Character->GetCantMoveActive();
 	const bool bBlind = Character->GetBlindActive();
+	const bool bSlow = bLeg && !bCantMove;
 
-	const bool bAny = bGag || bArm || bLeg || bCantMove || bBlind;
+	const bool bAny = bGag || bArm || bLeg || bCantMove || bBlind || bSlow;
 	PulseTime = bAny ? PulseTime + InDeltaTime : 0.0f;
 
 	// Breathing: 1.0 +- 0.1 (0.9 .. 1.1).
@@ -171,4 +177,5 @@ void UMyBondageLifeRestraintStatusWidget::UpdateStates(float InDeltaTime)
 	ApplyUnit(2, bLeg);
 	ApplyUnit(3, bCantMove);
 	ApplyUnit(4, bBlind);
+	ApplyUnit(5, bSlow);
 }
