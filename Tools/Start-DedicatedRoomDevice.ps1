@@ -236,11 +236,17 @@ function Start-RoomProcess($Configuration) {
 
 $lock = [System.IO.File]::Open((Join-Path $stateRoot 'device.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 $controlTemporary = "$controlFile.$stopToken.tmp"
+$bindingTemporary = "$bindingFile.$stopToken.tmp"
+$migrateOfficialBinding = $false
 try {
     if (Test-Path -LiteralPath $bindingFile) {
         $binding = Get-Content -LiteralPath $bindingFile -Raw | ConvertFrom-Json
         if ($binding.apiBase -ne $baseUrl) {
-            throw 'Select a separate state directory when switching APIs.'
+            $migrateOfficialBinding = $binding.apiBase -eq 'https://empathy-lilac-junior.ngrok-free.dev' -and
+                $baseUrl -eq 'https://api.mblifeserver.com'
+            if (!$migrateOfficialBinding) {
+                throw 'Select a separate state directory when switching APIs.'
+            }
         }
         $deviceCredential = ConvertFrom-SecureString (ConvertTo-SecureString $binding.credential) -AsPlainText
     }
@@ -366,6 +372,14 @@ try {
             Write-RoomRunnerEvent "Device authorization rejected (HTTP $($beat.Code))."
             throw 'The device credential was rejected. Re-pair this device before running it again.'
         }
+        if ($migrateOfficialBinding -and ($beat.Code -eq 200 -or
+            ($beat.Code -eq 409 -and $beat.Body.error.code -eq 'STALE_GENERATION'))) {
+            $binding.apiBase = $baseUrl
+            $binding | ConvertTo-Json -Compress | Set-Content -LiteralPath $bindingTemporary -Encoding utf8
+            [IO.File]::Move($bindingTemporary, $bindingFile, $true)
+            $migrateOfficialBinding = $false
+            Write-RoomRunnerEvent 'Saved the existing binding for the new official API domain.'
+        }
         if ($beat.Code -eq 409 -and $beat.Body.error.code -eq 'STALE_GENERATION') {
             Write-RoomRunnerEvent "Official API invalidated generation $generation. New generation: $($beat.Body.generation)."
             Stop-RoomProcess
@@ -423,7 +437,7 @@ finally {
             Write-RoomRunnerEvent "Stopping game PID $($child.Id) as the launcher exits."
         }
         Stop-RoomProcess
-        foreach ($file in @($controlFile, $controlTemporary, $stopRequest)) {
+        foreach ($file in @($controlFile, $controlTemporary, $bindingTemporary, $stopRequest)) {
             if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
         }
     }
