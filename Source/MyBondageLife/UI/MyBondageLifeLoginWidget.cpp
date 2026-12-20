@@ -12,12 +12,18 @@
 #include "Components/EditableTextBox.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Core/MyBondageLifeAccountSubsystem.h"
+#include "Dom/JsonObject.h"
+#include "HttpModule.h"
+#include "Interfaces/IHttpResponse.h"
 #include "MyBondageLife.h"
+#include "Serialization/JsonSerializer.h"
+#include "TimerManager.h"
 #include "UI/MyBondageLifeUIStyle.h"
 #include "MyBondageLifePlayerController.h"
 
@@ -366,6 +372,110 @@ void UMyBondageLifeLoginWidget::BuildLayout()
 		RegisterStatusSlot->SetHorizontalAlignment(HAlign_Center);
 		RegisterStatusSlot->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 0.0f));
 	}
+	BuildServerAnnouncement();
+}
+
+void UMyBondageLifeLoginWidget::BuildServerAnnouncement()
+{
+	ServerAnnouncementPanel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("W_ServerAnnouncementPanel"));
+	ServerAnnouncementPanel->SetBrushColor(FLinearColor(0.058f, 0.064f, 0.086f, 0.94f));
+	ServerAnnouncementPanel->SetPadding(FMargin(15.0f, 12.0f));
+	ServerAnnouncementPanel->SetVisibility(ESlateVisibility::Collapsed);
+	auto* AnnouncementSlot = RootCanvas->AddChildToCanvas(ServerAnnouncementPanel);
+	AnnouncementSlot->SetAnchors(FAnchors(0.72f, 1.0f, 1.0f, 1.0f));
+	AnnouncementSlot->SetAlignment(FVector2D(0.0f, 1.0f));
+	AnnouncementSlot->SetOffsets(FMargin(0.0f, -20.0f, 20.0f, 196.0f));
+	AnnouncementSlot->SetZOrder(2);
+
+	auto* Column = WidgetTree->ConstructWidget<UVerticalBox>();
+	ServerAnnouncementPanel->SetContent(Column);
+	auto* Heading = WidgetTree->ConstructWidget<UTextBlock>();
+	Heading->SetText(NSLOCTEXT("Login", "ServerAnnouncement", "服务器公告"));
+	Heading->SetFont(MyBondageLifeUI::Font(22));
+	Column->AddChildToVerticalBox(Heading)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
+
+	auto* Scroll = WidgetTree->ConstructWidget<UScrollBox>();
+	Column->AddChildToVerticalBox(Scroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	ServerAnnouncementText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("W_ServerAnnouncementText"));
+	ServerAnnouncementText->SetFont(MyBondageLifeUI::Font(18));
+	ServerAnnouncementText->SetColorAndOpacity(FSlateColor(FLinearColor(0.87f, 0.89f, 0.94f)));
+	ServerAnnouncementText->SetAutoWrapText(true);
+	ServerAnnouncementText->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
+	Scroll->AddChild(ServerAnnouncementText);
+}
+
+void UMyBondageLifeLoginWidget::UpdateServerAnnouncementVisibility()
+{
+	if (ServerAnnouncementPanel)
+	{
+		const bool bShow = LoginPanel && LoginPanel->IsVisible() && !ServerAnnouncementText->GetText().IsEmpty();
+		ServerAnnouncementPanel->SetVisibility(bShow ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
+}
+
+void UMyBondageLifeLoginWidget::RefreshServerAnnouncement()
+{
+	if (!LoginPanel || !LoginPanel->IsVisible() || ServerAnnouncementRequest.IsValid())
+	{
+		return;
+	}
+
+	const auto Request = FHttpModule::Get().CreateRequest();
+	Request->SetURL(UMyBondageLifeAccountSubsystem::GetServerUrl().TrimEnd() + TEXT("/announcements/current"));
+	Request->SetVerb(TEXT("GET"));
+	Request->SetHeader(TEXT("Accept"), TEXT("application/json"));
+	Request->SetHeader(TEXT("ngrok-skip-browser-warning"), TEXT("1"));
+	Request->SetTimeout(8.0f);
+	Request->OnProcessRequestComplete().BindWeakLambda(this,
+		[this](FHttpRequestPtr Completed, FHttpResponsePtr Response, bool bConnected)
+		{
+			if (ServerAnnouncementRequest != Completed)
+			{
+				return;
+			}
+			ServerAnnouncementRequest.Reset();
+			if (!bConnected || !Response.IsValid() || Response->GetResponseCode() != 200 || !ServerAnnouncementText)
+			{
+				return;
+			}
+
+			TSharedPtr<FJsonObject> Root;
+			if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Response->GetContentAsString()), Root) || !Root.IsValid())
+			{
+				return;
+			}
+			const TSharedPtr<FJsonValue> Announcement = Root->TryGetField(TEXT("announcement"));
+			if (!Announcement.IsValid())
+			{
+				return;
+			}
+
+			FString Text;
+			if (!Announcement->IsNull())
+			{
+				const TSharedPtr<FJsonObject>* Body = nullptr;
+				if (!Announcement->TryGetObject(Body) || !Body || !Body->IsValid()
+					|| !(*Body)->TryGetStringField(TEXT("text"), Text) || Text.Len() > 2000)
+				{
+					return;
+				}
+			}
+			Text.TrimStartAndEndInline();
+			if (ServerAnnouncementText->GetText().ToString() != Text)
+			{
+				ServerAnnouncementText->SetText(FText::AsCultureInvariant(Text));
+				if (auto* Scroll = Cast<UScrollBox>(ServerAnnouncementText->GetParent()))
+				{
+					Scroll->ScrollToStart();
+				}
+			}
+			UpdateServerAnnouncementVisibility();
+		});
+	ServerAnnouncementRequest = Request;
+	if (!Request->ProcessRequest())
+	{
+		ServerAnnouncementRequest.Reset();
+	}
 }
 
 void UMyBondageLifeLoginWidget::NativeConstruct()
@@ -377,6 +487,12 @@ void UMyBondageLifeLoginWidget::NativeConstruct()
 	}
 
 	Super::NativeConstruct();
+	UpdateServerAnnouncementVisibility();
+	RefreshServerAnnouncement();
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(ServerAnnouncementTimer, this, &ThisClass::RefreshServerAnnouncement, 60.0f, true);
+	}
 	RestoreSavedLogin();
 
 	if (UGameInstance* GameInstance = GetGameInstance())
@@ -396,6 +512,17 @@ void UMyBondageLifeLoginWidget::NativeConstruct()
 
 void UMyBondageLifeLoginWidget::NativeDestruct()
 {
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ServerAnnouncementTimer);
+		World->GetTimerManager().ClearTimer(OnlineCountTimer);
+	}
+	if (ServerAnnouncementRequest.IsValid())
+	{
+		ServerAnnouncementRequest->OnProcessRequestComplete().Unbind();
+		ServerAnnouncementRequest->CancelRequest();
+		ServerAnnouncementRequest.Reset();
+	}
 	if (UGameInstance* GameInstance = GetGameInstance())
 	{
 		if (UMyBondageLifeAccountSubsystem* Account = GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>())
@@ -418,6 +545,7 @@ void UMyBondageLifeLoginWidget::ShowRegisterPanel()
 	{
 		RegisterPanel->SetVisibility(ESlateVisibility::Visible);
 	}
+	UpdateServerAnnouncementVisibility();
 	if (RegisterStatusLabel)
 	{
 		RegisterStatusLabel->SetText(FText::GetEmpty());
@@ -438,6 +566,8 @@ void UMyBondageLifeLoginWidget::ShowLoginPanel()
 	{
 		LoginPanel->SetVisibility(ESlateVisibility::Visible);
 	}
+	UpdateServerAnnouncementVisibility();
+	RefreshServerAnnouncement();
 	if (AccountBox)
 	{
 		AccountBox->SetKeyboardFocus();

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Components/EditableTextBox.h"
+#include "Interfaces/IHttpRequest.h"
 #include "MyBondageLifeLoginWidget.generated.h"
 
 class UBorder;
@@ -58,6 +59,14 @@ protected:
 	virtual void NativeDestruct() override;
 
 	void BuildLayout();
+	void BuildServerAnnouncement();
+	void RefreshServerAnnouncement();
+	void UpdateServerAnnouncementVisibility();
+
+	UPROPERTY(Transient) TObjectPtr<UBorder> ServerAnnouncementPanel;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> ServerAnnouncementText;
+	FHttpRequestPtr ServerAnnouncementRequest;
+	FTimerHandle ServerAnnouncementTimer;
 
 	UFUNCTION()
 	void RefreshOnlineCount();
