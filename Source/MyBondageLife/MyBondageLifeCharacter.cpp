@@ -824,9 +824,9 @@ void AMyBondageLifeCharacter::ApplyMoveSpeed()
 	}
 
 	float Speed = bRunning ? RunSpeed : WalkSpeed;
-	if (bRestraintLeg)
+	if (bRestraintLeg && (LegBoundType == 0 || LegBoundType == 1))
 	{
-		// 缓行：腿部有拘束时，行走速度为正常步行的 50%。
+		// 缓行：仅 Leg_Free / Leg_Together 的腿部拘束，行走速度为正常步行的 50%。
 		Speed *= 0.5f;
 	}
 	if (bInPetMode)
@@ -992,6 +992,7 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 
 	// The owning client must apply it immediately as well (replication may be a tick late).
 	RefreshRestraintPose();
+	LegBoundType = NewLegBoundType;
 	ApplyRestraintMovementLimits();
 	RefreshGagPose();
 	RefreshGagAudio();
@@ -1014,7 +1015,6 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 	}
 
 	RestraintHiddenParts = HiddenParts;
-	LegBoundType = NewLegBoundType;
 	ApplySkin();
 	ApplyRestraintColors();
 	ApplyBodyPartHiding();
