@@ -16,6 +16,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "MyBondageLifePlayerController.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
@@ -221,6 +222,48 @@ bool FMyBondageLifeFurnitureCableTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Heels raise the network smoothing base"), Pawn->GetBaseTranslationOffset().Z, BaseMeshZ + 9.0);
 	TestTrue(TEXT("Heels preserve root position and collision height"), Pawn->GetActorLocation().Equals(BeforeShoes)
 		&& FMath::IsNearlyEqual(Pawn->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight(), BaseCapsuleHeight));
+
+	const auto MakeSockSlots = [Pawn](UMaterialInterface* First, UMaterialInterface* Second)
+	{
+		auto* Mesh = NewObject<USkeletalMesh>(Pawn);
+		FSkeletalMaterial Slot1;
+		Slot1.MaterialSlotName = TEXT("sock1");
+		Slot1.MaterialInterface = First;
+		FSkeletalMaterial Slot2;
+		Slot2.MaterialSlotName = TEXT("sock2");
+		Slot2.MaterialInterface = Second;
+		Mesh->SetMaterials({Slot1, Slot2});
+		auto* Component = NewObject<USkeletalMeshComponent>(Pawn);
+		Component->SetSkeletalMeshAsset(Mesh);
+		return Component;
+	};
+	UMaterialInterface* ShoeOriginal = Shoes->GetMaterial(FeetIndex);
+	auto* Sock1 = UMaterialInstanceDynamic::Create(ShoeOriginal, Pawn);
+	auto* Sock2 = UMaterialInstanceDynamic::Create(ShoeOriginal, Pawn);
+	auto* TestSocks = MakeSockSlots(Sock1, Sock2);
+	auto* TestShoes = MakeSockSlots(ShoeOriginal, ShoeOriginal);
+	Pawn->OutfitComponents.Add(9, TestSocks);
+	Pawn->OutfitComponents.Add(10, TestShoes);
+	Pawn->OutfitBaseMaterials.Add(TestSocks, {Sock1, Sock2});
+	UMaterialInterface* HiddenMaterial = Pawn->HiddenBodyMaterial.Get();
+	if (!TestNotNull(TEXT("Hidden material for socks"), HiddenMaterial))
+	{
+		return false;
+	}
+	TestSocks->SetMaterial(0, HiddenMaterial);
+	Pawn->ApplyOutfitColors();
+	TestTrue(TEXT("Only a hidden sock slot supplies its own material to the shoe"),
+		TestShoes->GetMaterial(0) == Sock1 && TestShoes->GetMaterial(1) == ShoeOriginal);
+	TestSocks->SetMaterial(1, HiddenMaterial);
+	Pawn->ApplyOutfitColors();
+	TestTrue(TEXT("Both hidden sock slots map to their matching shoe slots"),
+		TestShoes->GetMaterial(0) == Sock1 && TestShoes->GetMaterial(1) == Sock2);
+	Pawn->OutfitComponents.Remove(9);
+	Pawn->ApplyOutfitColors();
+	TestTrue(TEXT("Removing socks restores the shoe materials"),
+		TestShoes->GetMaterial(0) == ShoeOriginal && TestShoes->GetMaterial(1) == ShoeOriginal);
+	Pawn->OutfitBaseMaterials.Remove(TestSocks);
+	Pawn->OutfitComponents.Add(10, Shoes);
 
 	UClass* SeatClass = LoadClass<AMyBondageLifeSeatBase>(nullptr,
 		TEXT("/Game/FunctionActor_BP/Actor_InteractiveFurniture.Actor_InteractiveFurniture_C"));

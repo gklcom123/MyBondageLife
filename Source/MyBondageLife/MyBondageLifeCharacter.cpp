@@ -1684,60 +1684,6 @@ void AMyBondageLifeCharacter::ApplyOutfits()
 	OutfitFeetOffset = FeetOffset;
 	RefreshMeshPlacement();
 	ApplySkin();
-	ApplyOutfitColors();
-	// 鞋子的 sock1/sock2：袜子有 sock1/sock2（覆盖鞋面的袜子）时用袜子 sock0 的材质；否则保留/还原鞋子原材质。
-	{
-		const TObjectPtr<USkeletalMeshComponent>* SocksPtr = OutfitComponents.Find(9);
-		const TObjectPtr<USkeletalMeshComponent>* ShoesPtr = OutfitComponents.Find(10);
-		USkeletalMeshComponent* SocksMesh = SocksPtr ? SocksPtr->Get() : nullptr;
-		USkeletalMeshComponent* ShoesMesh = ShoesPtr ? ShoesPtr->Get() : nullptr;
-		if (ShoesMesh && ShoesMesh->GetSkeletalMeshAsset())
-		{
-			bool bSocksCoverShoe = false;
-			UMaterialInterface* Sock0Material = nullptr;
-			if (SocksMesh && SocksMesh->GetSkeletalMeshAsset())
-			{
-				const TArray<FSkeletalMaterial>& SockMats = SocksMesh->GetSkeletalMeshAsset()->GetMaterials();
-				for (int32 SockIndex = 0; SockIndex < SockMats.Num(); ++SockIndex)
-				{
-					const FString Name = SockMats[SockIndex].MaterialSlotName.ToString();
-					if (Name.Equals(TEXT("sock1"), ESearchCase::IgnoreCase) || Name.Equals(TEXT("sock2"), ESearchCase::IgnoreCase))
-					{
-						bSocksCoverShoe = true;
-						break;
-					}
-				}
-				if (bSocksCoverShoe)
-				{
-					for (int32 SockIndex = 0; SockIndex < SockMats.Num(); ++SockIndex)
-					{
-						if (SockMats[SockIndex].MaterialSlotName.ToString().Equals(TEXT("sock0"), ESearchCase::IgnoreCase))
-						{
-							Sock0Material = SocksMesh->GetMaterial(SockIndex);
-							break;
-						}
-					}
-				}
-			}
-
-			const TArray<FSkeletalMaterial>& ShoeMats = ShoesMesh->GetSkeletalMeshAsset()->GetMaterials();
-			const TArray<TObjectPtr<UMaterialInterface>>* ShoeBase = OutfitBaseMaterials.Find(ShoesMesh);
-			for (int32 ShoeIndex = 0; ShoeIndex < ShoeMats.Num(); ++ShoeIndex)
-			{
-				const FString SlotText = ShoeMats[ShoeIndex].MaterialSlotName.ToString();
-				if (!SlotText.Equals(TEXT("sock1"), ESearchCase::IgnoreCase) && !SlotText.Equals(TEXT("sock2"), ESearchCase::IgnoreCase)) { continue; }
-				if (Sock0Material)
-				{
-					ShoesMesh->SetMaterial(ShoeIndex, Sock0Material);
-				}
-				else if (ShoeBase && ShoeBase->IsValidIndex(ShoeIndex) && (*ShoeBase)[ShoeIndex])
-				{
-					ShoesMesh->SetMaterial(ShoeIndex, (*ShoeBase)[ShoeIndex].Get());
-				}
-			}
-		}
-	}
-
 	ApplyBodyPartHiding();
 	// 避免拿到隐藏逻辑写入的透明材质。
 }
@@ -2113,24 +2059,27 @@ void AMyBondageLifeCharacter::ApplyOutfitColors()
 
 			for (int32 MaterialIndex = 0; MaterialIndex < Component->GetNumMaterials(); ++MaterialIndex)
 			{
-				UMaterialInterface* Material = Component->GetMaterial(MaterialIndex);
-				if (!Material)
+				const FName SlotName = ComponentSlotNames.IsValidIndex(MaterialIndex) ? ComponentSlotNames[MaterialIndex] : NAME_None;
+				const bool bCoveredSockSlot = SlotName == TEXT("sock1") || SlotName == TEXT("sock2");
+				if (Pair.Key == 10 && bCoveredSockSlot)
 				{
 					continue;
 				}
 
-				// Only tint materials that actually expose ColorN.
-				FLinearColor DummyColor;
-				if (Pair.Key == 10)
+				UMaterialInterface* Material = Component->GetMaterial(MaterialIndex);
+				TObjectPtr<UMaterialInterface>* HiddenSockSource = nullptr;
+				if (Pair.Key == 9 && bCoveredSockSlot && HiddenBodyMaterial && Material == HiddenBodyMaterial.Get())
 				{
-					const FName MatSlotName = ComponentSlotNames.IsValidIndex(MaterialIndex) ? ComponentSlotNames[MaterialIndex] : NAME_None;
-					const FString MatSlotText = MatSlotName.ToString();
-					if (MatSlotText.Equals(TEXT("sock1"), ESearchCase::IgnoreCase) || MatSlotText.Equals(TEXT("sock2"), ESearchCase::IgnoreCase))
+					if (auto* BaseMaterials = OutfitBaseMaterials.Find(Component); BaseMaterials && BaseMaterials->IsValidIndex(MaterialIndex))
 					{
-						continue;
+						HiddenSockSource = &(*BaseMaterials)[MaterialIndex];
+						Material = HiddenSockSource->Get();
 					}
 				}
 
+				// Only tint materials that actually expose ColorN.
+				if (!Material) { continue; }
+				FLinearColor DummyColor;
 				if (!Material->GetVectorParameterValue(FMaterialParameterInfo(ParameterName), DummyColor))
 				{
 					continue;
@@ -2144,84 +2093,49 @@ void AMyBondageLifeCharacter::ApplyOutfitColors()
 					{
 						continue;
 					}
-					Component->SetMaterial(MaterialIndex, Mid);
+					if (HiddenSockSource)
+					{
+						*HiddenSockSource = Mid;
+					}
+					else
+					{
+						Component->SetMaterial(MaterialIndex, Mid);
+					}
 				}
 				Mid->SetVectorParameterValue(ParameterName, Color);
 			}
 		}
 	}
-	// 袜子染色后，把颜色同步到鞋子复制过来的 sock1/sock2 材质上（复制早于染色时需要）。
+	USkeletalMeshComponent* Shoes = OutfitComponents.FindRef(10);
+	USkeletalMeshComponent* Socks = OutfitComponents.FindRef(9);
+	const USkeletalMesh* ShoeAsset = Shoes ? Shoes->GetSkeletalMeshAsset() : nullptr;
+	if (!ShoeAsset)
 	{
-		const TObjectPtr<USkeletalMeshComponent>* ShoesPtr3 = OutfitComponents.Find(10);
-		USkeletalMeshComponent* ShoesMesh3 = ShoesPtr3 ? ShoesPtr3->Get() : nullptr;
-		if (ShoesMesh3)
-		{
-			TArray<FName> ShoeSlots3 = ShoesMesh3->GetMaterialSlotNames();
-			for (int32 ShoeIndex3 = 0; ShoeIndex3 < ShoeSlots3.Num(); ++ShoeIndex3)
-			{
-				const FString SlotText3 = ShoeSlots3[ShoeIndex3].ToString();
-				if (!SlotText3.Equals(TEXT("sock1"), ESearchCase::IgnoreCase)
-					&& !SlotText3.Equals(TEXT("sock2"), ESearchCase::IgnoreCase))
-				{
-					continue;
-				}
-
-				UMaterialInterface* Material3 = ShoesMesh3->GetMaterial(ShoeIndex3);
-				UMaterialInstanceDynamic* Mid3 = Cast<UMaterialInstanceDynamic>(Material3);
-				if (!Mid3)
-				{
-					continue;
-				}
-
-				for (int32 Channel = 1; Channel <= 3; ++Channel)
-				{
-					const int32 SockColorIndex = 9 * 3 + (Channel - 1);
-					if (!OutfitColorHex.IsValidIndex(SockColorIndex) || OutfitColorHex[SockColorIndex].IsEmpty())
-					{
-						continue;
-					}
-					const FName Param(*FString::Printf(TEXT("Color%d"), Channel));
-					Mid3->SetVectorParameterValue(Param, FLinearColor::FromSRGBColor(FColor::FromHex(OutfitColorHex[SockColorIndex])));
-				}
-			}
-		}
+		return;
 	}
-	// 染色之后同步：有覆盖鞋面的袜子用 sock0（带染色），否则还原鞋子原材质。
-	{
-		const TObjectPtr<USkeletalMeshComponent>* ShoesPtr4 = OutfitComponents.Find(10);
-		USkeletalMeshComponent* ShoesMesh4 = ShoesPtr4 ? ShoesPtr4->Get() : nullptr;
-		if (ShoesMesh4 && ShoesMesh4->GetSkeletalMeshAsset())
-		{
-			const TObjectPtr<USkeletalMeshComponent>* SocksPtr4 = OutfitComponents.Find(9);
-			USkeletalMeshComponent* SocksMesh4 = SocksPtr4 ? SocksPtr4->Get() : nullptr;
-			bool bCover4 = false;
-			UMaterialInterface* Sock0Material4 = nullptr;
-			if (SocksMesh4 && SocksMesh4->GetSkeletalMeshAsset())
-			{
-				const TArray<FSkeletalMaterial>& SockMats4 = SocksMesh4->GetSkeletalMeshAsset()->GetMaterials();
-				for (int32 SockIndex4 = 0; SockIndex4 < SockMats4.Num(); ++SockIndex4)
-				{
-					const FString Name4 = SockMats4[SockIndex4].MaterialSlotName.ToString();
-					if (Name4.Equals(TEXT("sock1"), ESearchCase::IgnoreCase) || Name4.Equals(TEXT("sock2"), ESearchCase::IgnoreCase)) { bCover4 = true; break; }
-				}
-				if (bCover4)
-				{
-					for (int32 SockIndex4 = 0; SockIndex4 < SockMats4.Num(); ++SockIndex4)
-					{
-						if (SockMats4[SockIndex4].MaterialSlotName.ToString().Equals(TEXT("sock0"), ESearchCase::IgnoreCase)) { Sock0Material4 = SocksMesh4->GetMaterial(SockIndex4); break; }
-					}
-				}
-			}
 
-			const TArray<FSkeletalMaterial>& ShoeMats4 = ShoesMesh4->GetSkeletalMeshAsset()->GetMaterials();
-			const TArray<TObjectPtr<UMaterialInterface>>* ShoeBase4 = OutfitBaseMaterials.Find(ShoesMesh4);
-			for (int32 ShoeIndex4 = 0; ShoeIndex4 < ShoeMats4.Num(); ++ShoeIndex4)
-			{
-				const FString SlotText4 = ShoeMats4[ShoeIndex4].MaterialSlotName.ToString();
-				if (!SlotText4.Equals(TEXT("sock1"), ESearchCase::IgnoreCase) && !SlotText4.Equals(TEXT("sock2"), ESearchCase::IgnoreCase)) { continue; }
-				if (Sock0Material4) { ShoesMesh4->SetMaterial(ShoeIndex4, Sock0Material4); }
-				else if (ShoeBase4 && ShoeBase4->IsValidIndex(ShoeIndex4) && (*ShoeBase4)[ShoeIndex4]) { ShoesMesh4->SetMaterial(ShoeIndex4, (*ShoeBase4)[ShoeIndex4].Get()); }
-			}
+	const auto* SockMaterials = Socks ? OutfitBaseMaterials.Find(Socks) : nullptr;
+	static const FName CoveredSockSlots[] = { TEXT("sock1"), TEXT("sock2") };
+	for (const FName Slot : CoveredSockSlots)
+	{
+		const int32 ShoeIndex = Shoes->GetMaterialIndex(Slot);
+		const int32 SockIndex = Socks ? Socks->GetMaterialIndex(Slot) : INDEX_NONE;
+		if (!ShoeAsset->GetMaterials().IsValidIndex(ShoeIndex)
+			|| (HiddenBodyMaterial && Shoes->GetMaterial(ShoeIndex) == HiddenBodyMaterial.Get()))
+		{
+			continue;
+		}
+
+		UMaterialInterface* Material = ShoeAsset->GetMaterials()[ShoeIndex].MaterialInterface;
+		if (HiddenBodyMaterial && SockMaterials && SockMaterials->IsValidIndex(SockIndex)
+			&& Socks->GetMaterial(SockIndex) == HiddenBodyMaterial.Get()
+			&& (*SockMaterials)[SockIndex] && (*SockMaterials)[SockIndex] != HiddenBodyMaterial)
+		{
+			Material = (*SockMaterials)[SockIndex].Get();
+		}
+		if (Shoes->GetMaterial(ShoeIndex) != Material)
+		{
+			Shoes->SetMaterial(ShoeIndex, Material);
 		}
 	}
 
