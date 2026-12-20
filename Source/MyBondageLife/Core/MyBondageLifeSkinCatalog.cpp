@@ -138,16 +138,10 @@ void FMyBondageLifeSkinCatalog::Refresh()
 			Item.Id = FCString::Atoi(*RowName.ToString());
 		}
 		Item.Name = ReadDisplayName(RowStruct, RowData);
-		for (TFieldIterator<FBoolProperty> It(RowStruct); It; ++It)
-		{
-			if (MatchesName(*It, { TEXT("IgnoreUnderwear") }))
-			{
-				Item.bIgnoreUnderwear = It->GetPropertyValue_InContainer(RowData);
-				break;
-			}
-		}
 		ReadMaterial(RowStruct, RowData, { TEXT("Skin_BodyMat"), TEXT("BodyMat") }, Item.BodyMaterial);
 		ReadMaterial(RowStruct, RowData, { TEXT("Skin_YatoeMat"), TEXT("YatoeMat") }, Item.YatoeMaterial);
+		ReadMaterial(RowStruct, RowData, { TEXT("Skin_body_bra") }, Item.BraMaterial);
+		ReadMaterial(RowStruct, RowData, { TEXT("Skin_body_underwear") }, Item.UnderwearMaterial);
 
 		Items.Add(Item);
 	}

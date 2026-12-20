@@ -1386,7 +1386,7 @@ void AMyBondageLifeCharacter::ApplyBodyPartHiding()
 			if (MeshComponent->GetMaterial(MaterialIndex) != HiddenBodyMaterial) { continue; }
 			const FName SlotName = AssetMaterials[MaterialIndex].MaterialSlotName;
 			UMaterialInterface* Visible = nullptr;
-			if (const TObjectPtr<UMaterialInstanceDynamic>* SkinMaterial = SkinBodyMaterials.Find(SlotName))
+			if (const TObjectPtr<UMaterialInterface>* SkinMaterial = SkinBodyMaterials.Find(SlotName))
 			{
 				Visible = *SkinMaterial;
 			}
@@ -1447,15 +1447,6 @@ void AMyBondageLifeCharacter::ApplyBodyPartHiding()
 		HairComponent->SetHiddenInGame(bHairHiddenByOutfit, true);
 	}
 
-	// 皮肤只隐藏身体自带的内衣，不影响独立穿戴的衣物。
-	TSet<FName> AllPartsForOutfits = AllParts;
-	if (const FMyBondageLifeSkinItem* Skin = FMyBondageLifeSkinCatalog::Find(SkinId);
-		Skin && Skin->bIgnoreUnderwear)
-	{
-		AllParts.Add(TEXT("body_bra"));
-		AllParts.Add(TEXT("body_underwear"));
-	}
-
 	for (const FName& PartName : AllParts)
 	{
 		const int32 MaterialIndex = MeshComponent->GetMaterialIndex(PartName);
@@ -1505,7 +1496,7 @@ void AMyBondageLifeCharacter::ApplyBodyPartHiding()
 					const TSet<FName>* OwnParts = OutfitComponentHideParts.Find(OutfitMesh);
 					const bool bHidesItself = OwnParts && OwnParts->Contains(SlotName);
 					// 只隐藏"其他衣物"的同名槽，自己的槽不隐藏（bHidesItself）。
-					const bool bHideSlot = AllPartsForOutfits.Contains(SlotName) && !bHidesItself;
+				const bool bHideSlot = AllParts.Contains(SlotName) && !bHidesItself;
 					if (SlotName.ToString().Contains(TEXT("sock"), ESearchCase::IgnoreCase))
 					{
 						FString OwnList;
@@ -1946,6 +1937,23 @@ void AMyBondageLifeCharacter::ApplySkin()
 	UMaterialInterface* YatoeMaterial = Skin ? Skin->YatoeMaterial.LoadSynchronous() : nullptr;
 
 	SkinBodyMaterials.Reset();
+
+	auto ApplyUnderwearMaterial = [this, BodyMesh](FName SlotName, UMaterialInterface* Material)
+	{
+		const int32 Index = BodyMesh->GetMaterialIndex(SlotName);
+		if (Index == INDEX_NONE)
+		{
+			return;
+		}
+		// A blank table field clears the previous skin override and uses the mesh material.
+		BodyMesh->SetMaterial(Index, Material);
+		if (Material)
+		{
+			SkinBodyMaterials.Add(SlotName, Material);
+		}
+	};
+	ApplyUnderwearMaterial(TEXT("body_bra"), Skin ? Skin->BraMaterial.LoadSynchronous() : nullptr);
+	ApplyUnderwearMaterial(TEXT("body_underwear"), Skin ? Skin->UnderwearMaterial.LoadSynchronous() : nullptr);
 
 	static const FName BodySlots[] = { TEXT("upbody"), TEXT("leg"), TEXT("hand"), TEXT("feet") };
 
@@ -3655,9 +3663,9 @@ void AMyBondageLifeCharacter::ApplySkinColor()
 
 		if (SlotName == EarSkinSlot)
 		{
-			if (const TObjectPtr<UMaterialInstanceDynamic>* EarMaterial = SkinBodyMaterials.Find(EarSkinSlot))
+			if (auto* EarMaterial = Cast<UMaterialInstanceDynamic>(SkinBodyMaterials.FindRef(EarSkinSlot).Get()))
 			{
-				(*EarMaterial)->SetTextureParameterValue(SkinBaseParam, Target);
+				EarMaterial->SetTextureParameterValue(SkinBaseParam, Target);
 			}
 			continue;
 		}

@@ -947,7 +947,7 @@ public:
 	void ServerApplyBodyPreset(const FMyBondageLifeBodyProfile& Profile);
 
 	UPROPERTY(Transient)
-	TMap<FName, TObjectPtr<class UMaterialInstanceDynamic>> SkinBodyMaterials;
+	TMap<FName, TObjectPtr<class UMaterialInterface>> SkinBodyMaterials;
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UMaterialInstanceDynamic> HiddenBodyMaterial;
