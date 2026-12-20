@@ -10,6 +10,7 @@
 #include "MyBondageLifeServerConfig.h"
 #include "Core/MyBondageLifeRestraintCatalog.h"
 #include "Core/MyBondageLifeOutfitCatalog.h"
+#include "Core/MyBondageLifeClientVersion.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -156,6 +157,7 @@ void UMyBondageLifeAccountSubsystem::SendAuthRequest(const FString& Path, const 
 	Request->SetVerb(TEXT("POST"));
 	Request->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
 	Request->SetHeader(TEXT("Accept"), TEXT("application/json"));
+	Request->SetHeader(TEXT("X-Client-Version"), MyBondageLifeClientVersion::Number);
 	Request->SetContentAsString(Body);
 	Request->SetTimeout(AuthRequestTimeoutSeconds);
 
@@ -214,6 +216,7 @@ void UMyBondageLifeAccountSubsystem::HandleAuthResponse(FHttpRequestPtr Request,
 	// Error payload: { "error": { "code": "...", "message": "..." } }
 	FString ErrorCode;
 	FString ServerMessage;
+	FString RequiredVersion;
 	TSharedPtr<FJsonObject> Json;
 	const TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Body);
 	if (FJsonSerializer::Deserialize(Reader, Json) && Json.IsValid())
@@ -223,12 +226,21 @@ void UMyBondageLifeAccountSubsystem::HandleAuthResponse(FHttpRequestPtr Request,
 		{
 			(*ErrorObject)->TryGetStringField(TEXT("code"), ErrorCode);
 			(*ErrorObject)->TryGetStringField(TEXT("message"), ServerMessage);
+			(*ErrorObject)->TryGetStringField(TEXT("requiredVersion"), RequiredVersion);
 		}
 	}
 
 	UE_LOG(LogMyBondageLife, Warning, TEXT("Account: request failed (%d) code='%s' message='%s'"),
 		StatusCode, *ErrorCode, *ServerMessage);
 
+	if (StatusCode == 426 || ErrorCode == TEXT("CLIENT_VERSION_MISMATCH"))
+	{
+		FailAuth(MyBondageLifeClientVersion::IsValid(RequiredVersion)
+			? FText::Format(NSLOCTEXT("Authentication", "ClientVersionMismatch", "当前版本 V{0}，服务器要求 V{1}，请下载对应版本后重试。"),
+				FText::AsCultureInvariant(MyBondageLifeClientVersion::Number), FText::AsCultureInvariant(RequiredVersion))
+			: NSLOCTEXT("Authentication", "ClientVersionMismatchUnknown", "客户端版本与服务器要求不一致，请下载对应版本后重试。"));
+		return;
+	}
 	FailAuth(MakeErrorText(StatusCode, ErrorCode, ServerMessage, bIsRegistration));
 }
 

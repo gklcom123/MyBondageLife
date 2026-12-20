@@ -18,6 +18,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Core/MyBondageLifeAccountSubsystem.h"
+#include "Core/MyBondageLifeClientVersion.h"
 #include "Dom/JsonObject.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpResponse.h"
@@ -180,6 +181,15 @@ void UMyBondageLifeLoginWidget::BuildLayout()
 		TitleSlot->SetHorizontalAlignment(HAlign_Center);
 		TitleSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
 	}
+
+	UTextBlock* VersionLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("W_ClientVersion"));
+	VersionLabel->SetText(FText::AsCultureInvariant(FString::Printf(TEXT("V%s"), MyBondageLifeClientVersion::Number)));
+	VersionLabel->SetFont(MyBondageLifeUI::Font(20));
+	VersionLabel->SetColorAndOpacity(FSlateColor(FLinearColor(0.75f, 0.78f, 0.85f)));
+	VersionLabel->SetJustification(ETextJustify::Center);
+	auto* VersionSlot = LoginPanel->AddChildToVerticalBox(VersionLabel);
+	VersionSlot->SetHorizontalAlignment(HAlign_Center);
+	VersionSlot->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
 
 	UTextBlock* SubtitleLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("SubtitleLabel"));
 	// "账号登录"
@@ -384,7 +394,7 @@ void UMyBondageLifeLoginWidget::BuildServerAnnouncement()
 	auto* AnnouncementSlot = RootCanvas->AddChildToCanvas(ServerAnnouncementPanel);
 	AnnouncementSlot->SetAnchors(FAnchors(0.72f, 1.0f, 1.0f, 1.0f));
 	AnnouncementSlot->SetAlignment(FVector2D(0.0f, 1.0f));
-	AnnouncementSlot->SetOffsets(FMargin(0.0f, -20.0f, 20.0f, 196.0f));
+	AnnouncementSlot->SetOffsets(FMargin(0.0f, -20.0f, 20.0f, 392.0f));
 	AnnouncementSlot->SetZOrder(2);
 
 	auto* Column = WidgetTree->ConstructWidget<UVerticalBox>();
