@@ -96,6 +96,7 @@
 #include "UI/MyBondageLifeWardrobeWidget.h"
 #include "UI/MyBondageLifeUIStyle.h"
 #include "UI/MyBondageLifeSettingsWidget.h"
+#include "Core/MyBondageLifeLocalSettings.h"
 #include "Core/MyBondageLifeAudioSubsystem.h"
 #include "UI/MyBondageLifeWardrobeButtonWidget.h"
 #include "UI/MyBondageLifePlayerInfoEntryWidget.h"
@@ -4423,7 +4424,7 @@ void AMyBondageLifePlayerController::ToggleSettings()
 
 	if (!SettingsWidget)
 	{
-		SettingsWidget = CreateWidget<UMyBondageLifeSettingsWidget>(this, UMyBondageLifeSettingsWidget::StaticClass());
+		SettingsWidget = UMyBondageLifeSettingsWidget::CreatePanel(this);
 		if (SettingsWidget)
 		{
 			SettingsWidget->AddToViewport(600);
@@ -4635,7 +4636,6 @@ void AMyBondageLifePlayerController::ApplyUIFontsPass()
 	ApplyTo(PlayerInfoWidget);
 	ApplyTo(FriendListWidget);
 	ApplyTo(MessageCenterWidget);
-	ApplyTo(SettingsWidget);
 	ApplyTo(LoginWidget);
 	ApplyTo(GameMenuWidget);
 	ApplyTo(HostInfoWidget);
@@ -5556,7 +5556,7 @@ bool AMyBondageLifePlayerController::TryStartStruggleFromSlot(int32 Slot)
 	}
 
 	const FName ItemId = StrugglingChar->GetRestraintItemIdForSlot(Slot);
-	if (ItemId.IsNone())
+	if (ItemId.IsNone() || !MyBondageLifeLocalSettings::GetToggle(MyBondageLifeLocalSettings::StruggleMinigame))
 	{
 		return false;
 	}

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Core/MyBondageLifeAudioSubsystem.h"
+#include "Core/MyBondageLifeLocalSettings.h"
 
 #include "AudioDevice.h"
 #include "Blueprint/UserWidget.h"
@@ -128,6 +129,7 @@ UMyBondageLifeAudioSubsystem::UMyBondageLifeAudioSubsystem()
 void UMyBondageLifeAudioSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	bEarMufflingEnabled = MyBondageLifeLocalSettings::GetToggle(MyBondageLifeLocalSettings::EarMuffling);
 	if (FSlateApplication::IsInitialized() && !IsRunningDedicatedServer() && !IsRunningCommandlet())
 	{
 		UIButtonInputProcessor = MakeShared<FUIButtonClickInputProcessor>(*this);
@@ -211,7 +213,7 @@ void UMyBondageLifeAudioSubsystem::BindToWorld(const UWorld& World)
 		ApplyVolume(static_cast<EMyBondageLifeVolumeChannel>(Index), 0.0f);
 	}
 	AudioDevice->PushSoundMixModifier(VolumeMix);
-	if (bEarOccluded)
+	if (IsEarMixActive())
 	{
 		AudioDevice->PushSoundMixModifier(EarOcclusionMix);
 	}
@@ -246,15 +248,24 @@ void UMyBondageLifeAudioSubsystem::SetVolume(EMyBondageLifeVolumeChannel Channel
 
 void UMyBondageLifeAudioSubsystem::SetEarOccluded(bool bOccluded)
 {
-	if (bEarOccluded == bOccluded)
-	{
-		return;
-	}
-
+	const bool bWasActive = IsEarMixActive();
 	bEarOccluded = bOccluded;
-	if (AudioDevice.IsValid())
+	UpdateEarMix(bWasActive);
+}
+
+void UMyBondageLifeAudioSubsystem::SetEarMufflingEnabled(bool bEnabled)
+{
+	const bool bWasActive = IsEarMixActive();
+	bEarMufflingEnabled = bEnabled;
+	UpdateEarMix(bWasActive);
+}
+
+void UMyBondageLifeAudioSubsystem::UpdateEarMix(bool bWasActive)
+{
+	const bool bIsActive = IsEarMixActive();
+	if (AudioDevice.IsValid() && bWasActive != bIsActive)
 	{
-		if (bEarOccluded)
+		if (bIsActive)
 		{
 			AudioDevice->PushSoundMixModifier(EarOcclusionMix);
 		}
@@ -269,7 +280,7 @@ void UMyBondageLifeAudioSubsystem::ReleaseAudioDevice()
 {
 	if (AudioDevice.IsValid())
 	{
-		if (bEarOccluded)
+		if (IsEarMixActive())
 		{
 			AudioDevice->PopSoundMixModifier(EarOcclusionMix);
 		}

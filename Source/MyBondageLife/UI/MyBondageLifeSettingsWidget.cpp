@@ -2,60 +2,28 @@
 
 #include "UI/MyBondageLifeSettingsWidget.h"
 
-#include "Blueprint/WidgetTree.h"
-#include "Core/MyBondageLifeAudioSubsystem.h"
-#include "Engine/GameInstance.h"
-#include "Components/Border.h"
 #include "Components/Button.h"
-#include "Components/CanvasPanel.h"
-#include "Components/CanvasPanelSlot.h"
+#include "Components/CheckBox.h"
 #include "Components/ComboBoxString.h"
-#include "Components/HorizontalBox.h"
-#include "Components/HorizontalBoxSlot.h"
-#include "Components/ScrollBox.h"
 #include "Components/Slider.h"
 #include "Components/TextBlock.h"
-#include "Components/SizeBox.h"
-#include "Components/VerticalBox.h"
-#include "Components/VerticalBoxSlot.h"
 #include "Components/WidgetSwitcher.h"
+#include "Core/MyBondageLifeAudioSubsystem.h"
+#include "Core/MyBondageLifeLocalSettings.h"
+#include "Engine/GameInstance.h"
 #include "GameFramework/GameUserSettings.h"
+#include "GameFramework/PlayerController.h"
 #include "Internationalization/Internationalization.h"
-#include "Misc/ConfigCacheIni.h"
 #include "MyBondageLife.h"
-#include "MyBondageLifeUIStyle.h"
-#include "Styling/CoreStyle.h"
 
 namespace
 {
 	const TCHAR* SettingsSection = TEXT("/Script/MyBondageLife.Settings");
 	const TCHAR* SettingsFile = TEXT("Game");
 
-	FSlateFontInfo MakeFont(int32 Size, bool bBold = false)
+	void ShowVolume(UTextBlock* Label, float Value)
 	{
-		// 必须带字体对象：只设置 Size 会得到空字体，中文全部显示为方块。
-		return MyBondageLifeUI::Font(Size);
-	}
-
-	UTextBlock* MakeLabel(UWidgetTree* Tree, const FString& Text, int32 Size, const FLinearColor& Color)
-	{
-		UTextBlock* Label = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-		Label->SetText(FText::FromString(Text));
-		Label->SetColorAndOpacity(FSlateColor(Color));
-		Label->SetFont(MakeFont(Size));
-		return Label;
-	}
-
-	UButton* MakeButton(UWidgetTree* Tree, const FString& Caption, const FLinearColor& Tint)
-	{
-		UButton* Button = Tree->ConstructWidget<UButton>(UButton::StaticClass());
-		Button->SetBackgroundColor(Tint);
-		Button->SetClickMethod(EButtonClickMethod::MouseDown);
-
-		UTextBlock* Label = MakeLabel(Tree, Caption, 30, FLinearColor(0.05f, 0.05f, 0.05f));
-		Label->SetJustification(ETextJustify::Center);
-		Button->AddChild(Label);
-		return Button;
+		Label->SetText(FText::AsPercent(Value));
 	}
 
 	const TArray<FString>& QualityNames()
@@ -85,291 +53,149 @@ namespace
 	}
 }
 
-TSharedRef<SWidget> UMyBondageLifeSettingsWidget::RebuildWidget()
+UMyBondageLifeSettingsWidget* UMyBondageLifeSettingsWidget::CreatePanel(APlayerController* Owner)
 {
-	// 纯代码 UI：必须在 Super 之前构建 WidgetTree，否则 Slate 控件已经生成，后加的树不会显示。
-	if (!bLayoutBuilt)
+	if (!Owner)
 	{
-		if (!WidgetTree)
-		{
-			WidgetTree = NewObject<UWidgetTree>(this, TEXT("WidgetTree"));
-		}
-
-		bLayoutBuilt = true;
-		BuildLayout();
+		return nullptr;
 	}
-
-	return Super::RebuildWidget();
+	const auto WidgetClass = LoadClass<UMyBondageLifeSettingsWidget>(
+		nullptr, TEXT("/Game/UI/WBP_Settings.WBP_Settings_C"));
+	if (!WidgetClass)
+	{
+		UE_LOG(LogMyBondageLife, Error, TEXT("Settings: cannot load WBP_Settings."));
+		return nullptr;
+	}
+	return CreateWidget<UMyBondageLifeSettingsWidget>(Owner, WidgetClass);
 }
 
-void UMyBondageLifeSettingsWidget::BuildLayout()
+void UMyBondageLifeSettingsWidget::NativeOnInitialized()
 {
-	UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("SettingsRoot"));
-	WidgetTree->RootWidget = Root;
+	Super::NativeOnInitialized();
 
-	UBorder* Backdrop = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
-	Backdrop->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.55f));
-	Backdrop->SetHorizontalAlignment(HAlign_Center);
-	Backdrop->SetVerticalAlignment(VAlign_Center);
-	if (UCanvasPanelSlot* BackdropSlot = Root->AddChildToCanvas(Backdrop))
-	{
-		BackdropSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
-		BackdropSlot->SetOffsets(FMargin(0.0f));
-	}
+	W_Close->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleCloseClicked);
+	W_Tab_Picture->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleTab0Clicked);
+	W_Tab_Sound->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleTab1Clicked);
+	W_Tab_LanguageGame->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleTab2Clicked);
 
-	UBorder* Panel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
-	Panel->SetBrushColor(FLinearColor(0.93f, 0.90f, 0.90f, 1.0f));
-	Panel->SetPadding(FMargin(48.0f, 32.0f));
-	Backdrop->AddChild(Panel);
-
-	USizeBox* PanelSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-	PanelSize->SetWidthOverride(1200.0f);
-	Panel->AddChild(PanelSize);
-
-	UVerticalBox* Column = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
-	PanelSize->AddChild(Column);
-
-	// 标题 + 关闭
-	UHorizontalBox* Header = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-	Column->AddChildToVerticalBox(Header);
-
-	UTextBlock* Title = MakeLabel(WidgetTree, TEXT("游戏设置"), 44, FLinearColor(0.08f, 0.08f, 0.09f));
-	Title->SetFont(MakeFont(44, true));
-	if (UHorizontalBoxSlot* TitleSlot = Header->AddChildToHorizontalBox(Title))
-	{
-		TitleSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		TitleSlot->SetVerticalAlignment(VAlign_Center);
-	}
-
-	UButton* CloseButton = MakeButton(WidgetTree, TEXT("关闭"), FLinearColor(0.78f, 0.78f, 0.80f, 1.0f));
-	if (UHorizontalBoxSlot* CloseSlot = Header->AddChildToHorizontalBox(CloseButton))
-	{
-		CloseSlot->SetPadding(FMargin(8.0f, 0.0f));
-	}
-	CloseButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeSettingsWidget::HandleCloseClicked);
-
-	// 页签
-	UHorizontalBox* Tabs = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-	if (UVerticalBoxSlot* TabsSlot = Column->AddChildToVerticalBox(Tabs))
-	{
-		TabsSlot->SetPadding(FMargin(0.0f, 14.0f, 0.0f, 10.0f));
-	}
-
-	const TCHAR* TabCaptions[] = { TEXT("画面"), TEXT("声音"), TEXT("语言") };
-	for (int32 Index = 0; Index < 3; ++Index)
-	{
-		UButton* Tab = MakeButton(WidgetTree, TabCaptions[Index], FLinearColor(0.85f, 0.82f, 0.86f, 1.0f));
-		if (UHorizontalBoxSlot* TabSlot = Tabs->AddChildToHorizontalBox(Tab))
-		{
-			TabSlot->SetPadding(FMargin(6.0f, 0.0f));
-		}
-		TabButtons.Add(Tab);
-	}
-
-	TabButtons[0]->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeSettingsWidget::HandleTab0Clicked);
-	TabButtons[1]->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeSettingsWidget::HandleTab1Clicked);
-	TabButtons[2]->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeSettingsWidget::HandleTab2Clicked);
-
-	// 内容
-	TabSwitcher = WidgetTree->ConstructWidget<UWidgetSwitcher>(UWidgetSwitcher::StaticClass());
-	if (UVerticalBoxSlot* SwitcherSlot = Column->AddChildToVerticalBox(TabSwitcher))
-	{
-		SwitcherSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-	}
-
-	auto MakePage = [this](const TCHAR* Name) -> UVerticalBox*
-	{
-		UScrollBox* Scroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), Name);
-		UVerticalBox* Page = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
-		Scroll->AddChild(Page);
-		TabSwitcher->AddChild(Scroll);
-		return Page;
-	};
-
-	PicturePage = MakePage(TEXT("PicturePage"));
-	SoundPage = MakePage(TEXT("SoundPage"));
-	LanguagePage = MakePage(TEXT("LanguagePage"));
-
-	// ---------------------------------------------------------------- 画面
-	UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
-
-	int32 OverallLevel = Settings ? Settings->GetOverallScalabilityLevel() : 2;
-	if (OverallLevel < 0 && Settings)
-	{
-		// 自定义画质时 VS 返回 -1，用抗锯齿档位兜底，避免误显示为「非常低」。
-		OverallLevel = Settings->GetAntiAliasingQuality();
-	}
-	OverallLevel = FMath::Clamp(OverallLevel, 0, 4);
-	AddComboRow(PicturePage, TEXT("画质等级"), QualityNames(), FMath::Clamp(OverallLevel, 0, 4),
+	const UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
+	const int32 AALevel = Settings ? Settings->GetAntiAliasingQuality() : 2;
+	const int32 OverallLevel = Settings ? Settings->GetOverallScalabilityLevel() : 2;
+	BindCombo(W_Quality, QualityNames(), OverallLevel >= 0 ? OverallLevel : AALevel,
 		[this](int32 Index) { ApplyQualityLevel(Index); });
+	BindCombo(W_AntiAliasing, QualityNames(), AALevel, [this](int32 Index) { ApplyAntiAliasing(Index); });
+	BindCombo(W_VSync, { TEXT("开"), TEXT("关") }, !Settings || Settings->IsVSyncEnabled() ? 0 : 1,
+		[this](int32 Index) { ApplyVSync(Index == 0); });
 
+	const FIntPoint Resolution = Settings ? Settings->GetScreenResolution() : FIntPoint(1920, 1080);
+	const FString ResolutionText = FString::Printf(TEXT("%dx%d"), Resolution.X, Resolution.Y);
+	TArray<FString> ResolutionOptions = ResolutionNames();
+	if (!ResolutionOptions.Contains(ResolutionText))
 	{
-		FIntPoint CurrentResolution(1920, 1080);
-		if (Settings)
-		{
-			CurrentResolution = Settings->GetScreenResolution();
-		}
-
-		const FString CurrentText = FString::Printf(TEXT("%dx%d"), CurrentResolution.X, CurrentResolution.Y);
-
-		// 用"当前实际分辨率 + 常见列表"生成选项：当前值不在列表时补进去并选中它。
-		TArray<FString> ResolutionOptions = ResolutionNames();
-		int32 Selected = ResolutionOptions.IndexOfByKey(CurrentText);
-		if (Selected == INDEX_NONE)
-		{
-			Selected = ResolutionOptions.Add(CurrentText);
-			ResolutionOptions.Sort([](const FString& A, const FString& B)
-			{
-				return FCString::Atoi(*A) < FCString::Atoi(*B);
-			});
-			Selected = ResolutionOptions.IndexOfByKey(CurrentText);
-		}
-
-		AddComboRow(PicturePage, TEXT("分辨率"), ResolutionOptions, Selected,
-			[this, ResolutionOptions](int32 Index)
-			{
-				if (ResolutionOptions.IsValidIndex(Index))
-				{
-					ApplyResolution(ResolutionOptions[Index]);
-				}
-			});
+		ResolutionOptions.Add(ResolutionText);
+		ResolutionOptions.Sort([](const FString& A, const FString& B) { return FCString::Atoi(*A) < FCString::Atoi(*B); });
 	}
+	BindCombo(W_Resolution, ResolutionOptions, ResolutionOptions.IndexOfByKey(ResolutionText),
+		[this, ResolutionOptions](int32 Index) { ApplyResolution(ResolutionOptions[Index]); });
 
+	int32 ModeIndex = 2;
+	if (Settings)
 	{
-		int32 ModeIndex = 2;
-		if (Settings)
+		switch (Settings->GetFullscreenMode())
 		{
-			switch (Settings->GetFullscreenMode())
-			{
-			case EWindowMode::Fullscreen: ModeIndex = 0; break;
-			case EWindowMode::WindowedFullscreen: ModeIndex = 1; break;
-			default: ModeIndex = 2; break;
-			}
+		case EWindowMode::Fullscreen: ModeIndex = 0; break;
+		case EWindowMode::WindowedFullscreen: ModeIndex = 1; break;
+		default: break;
 		}
-
-		AddComboRow(PicturePage, TEXT("窗口模式"), WindowModeNames(), ModeIndex,
-			[this](int32 Index) { ApplyWindowMode(Index); });
 	}
+	BindCombo(W_WindowMode, WindowModeNames(), ModeIndex, [this](int32 Index) { ApplyWindowMode(Index); });
 
-	{
-		const bool bVSync = Settings ? Settings->IsVSyncEnabled() : true;
-		AddComboRow(PicturePage, TEXT("垂直同步"), { TEXT("开"), TEXT("关") }, bVSync ? 0 : 1,
-			[this](int32 Index) { ApplyVSync(Index == 0); });
-	}
+	BindVolume(W_MasterVolume, W_MasterVolumeValue, EMyBondageLifeVolumeChannel::Master);
+	BindVolume(W_MusicVolume, W_MusicVolumeValue, EMyBondageLifeVolumeChannel::Music);
+	BindVolume(W_EffectsVolume, W_EffectsVolumeValue, EMyBondageLifeVolumeChannel::Effects);
+	BindVolume(W_UIVolume, W_UIVolumeValue, EMyBondageLifeVolumeChannel::UI);
 
+	const FString SavedLanguage = LoadString(TEXT("Language"), TEXT("zh-Hans"));
+	int32 LanguageIndex = 0;
+	for (int32 Index = 0; Index < LanguageNames().Num(); ++Index)
 	{
-		const int32 AALevel = Settings ? Settings->GetAntiAliasingQuality() : 2;
-		AddComboRow(PicturePage, TEXT("抗锯齿质量"), QualityNames(), FMath::Clamp(AALevel, 0, 4),
-			[this](int32 Index) { ApplyAntiAliasing(Index); });
-	}
-
-	// ---------------------------------------------------------------- 声音
-	UMyBondageLifeAudioSubsystem* Audio = GetGameInstance()
-		? GetGameInstance()->GetSubsystem<UMyBondageLifeAudioSubsystem>() : nullptr;
-	auto AddSliderRow = [this, Audio](UVerticalBox* Parent, const TCHAR* LabelText, EMyBondageLifeVolumeChannel Channel)
-	{
-		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-		if (UVerticalBoxSlot* RowSlot = Parent->AddChildToVerticalBox(Row))
+		if (SavedLanguage.Equals(LanguageCode(Index), ESearchCase::IgnoreCase))
 		{
-			RowSlot->SetPadding(FMargin(0.0f, 10.0f));
+			LanguageIndex = Index;
+			break;
 		}
-
-		UTextBlock* Label = MakeLabel(WidgetTree, LabelText, 32, FLinearColor(0.1f, 0.1f, 0.11f));
-		Label->SetMinDesiredWidth(260.0f);
-		Row->AddChildToHorizontalBox(Label);
-
-		const float Volume = Audio ? Audio->GetVolume(Channel) : 1.0f;
-		USlider* Slider = WidgetTree->ConstructWidget<USlider>(USlider::StaticClass());
-		Slider->SetValue(Volume);
-		if (UHorizontalBoxSlot* SliderSlot = Row->AddChildToHorizontalBox(Slider))
-		{
-			SliderSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-			SliderSlot->SetVerticalAlignment(VAlign_Center);
-			SliderSlot->SetPadding(FMargin(10.0f, 0.0f));
-		}
-
-		UTextBlock* ValueLabel = MakeLabel(WidgetTree,
-			FString::Printf(TEXT("%d%%"), FMath::RoundToInt(Volume * 100.0f)),
-			28, FLinearColor(0.25f, 0.25f, 0.27f));
-		ValueLabel->SetMinDesiredWidth(110.0f);
-		Row->AddChildToHorizontalBox(ValueLabel);
-
-		UMyBondageLifeSettingsActionProxy* SliderProxy = NewObject<UMyBondageLifeSettingsActionProxy>(this);
-		SliderProxy->OnValueChanged = [ValueLabel, WeakAudio = TWeakObjectPtr<UMyBondageLifeAudioSubsystem>(Audio), Channel](float NewValue)
-		{
-			ValueLabel->SetText(FText::FromString(FString::Printf(TEXT("%d%%"), FMath::RoundToInt(NewValue * 100.0f))));
-			if (UMyBondageLifeAudioSubsystem* AudioSubsystem = WeakAudio.Get())
-			{
-				AudioSubsystem->SetVolume(Channel, NewValue);
-			}
-		};
-		ActionProxies.Add(SliderProxy);
-		Slider->OnValueChanged.AddDynamic(SliderProxy, &UMyBondageLifeSettingsActionProxy::HandleSliderChanged);
-	};
-
-	AddSliderRow(SoundPage, TEXT("总音量"), EMyBondageLifeVolumeChannel::Master);
-	AddSliderRow(SoundPage, TEXT("背景音量"), EMyBondageLifeVolumeChannel::Music);
-	AddSliderRow(SoundPage, TEXT("音效音量"), EMyBondageLifeVolumeChannel::Effects);
-	AddSliderRow(SoundPage, TEXT("UI音量"), EMyBondageLifeVolumeChannel::UI);
-
-	// ---------------------------------------------------------------- 语言
-	{
-		const FString SavedLanguage = LoadString(TEXT("Language"), TEXT("zh-Hans"));
-		int32 LanguageIndex = 0;
-		for (int32 Index = 0; Index < LanguageNames().Num(); ++Index)
-		{
-			if (SavedLanguage.Equals(LanguageCode(Index), ESearchCase::IgnoreCase))
-			{
-				LanguageIndex = Index;
-				break;
-			}
-		}
-
-		AddComboRow(LanguagePage, TEXT("语言"), LanguageNames(), LanguageIndex,
-			[](int32 Index)
-			{
-				const TCHAR* Code = LanguageCode(Index);
-				SaveString(TEXT("Language"), FString(Code));
-				FInternationalization::Get().SetCurrentLanguage(Code);
-			});
 	}
+	BindCombo(W_Language, LanguageNames(), LanguageIndex, [](int32 Index)
+	{
+		const TCHAR* Code = LanguageCode(Index);
+		SaveString(TEXT("Language"), FString(Code));
+		FInternationalization::Get().SetCurrentLanguage(Code);
+	});
+	W_EnableEarMuffling->SetIsChecked(MyBondageLifeLocalSettings::GetToggle(MyBondageLifeLocalSettings::EarMuffling));
+	W_EnableStruggleMinigame->SetIsChecked(MyBondageLifeLocalSettings::GetToggle(MyBondageLifeLocalSettings::StruggleMinigame));
+	W_EnableEarMuffling->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleEarMufflingChanged);
+	W_EnableStruggleMinigame->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleStruggleMinigameChanged);
 
-	SetVisibility(ESlateVisibility::Collapsed);
+	ClosePanel();
 }
 
-void UMyBondageLifeSettingsWidget::AddQualityRow(UVerticalBox* Parent, const TCHAR* Label, TFunction<int32()> Getter, TFunction<void(int32)> Setter)
-{
-	AddComboRow(Parent, Label, QualityNames(), FMath::Clamp(Getter(), 0, 4), MoveTemp(Setter));
-}
-
-void UMyBondageLifeSettingsWidget::AddComboRow(UVerticalBox* Parent, const TCHAR* Label, const TArray<FString>& Options,
+void UMyBondageLifeSettingsWidget::BindCombo(UComboBoxString* Combo, const TArray<FString>& Options,
 	int32 CurrentIndex, TFunction<void(int32)> OnChanged)
 {
-	UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-	Parent->AddChildToVerticalBox(Row);
-
-	UTextBlock* LabelText = MakeLabel(WidgetTree, Label, 32, FLinearColor(0.1f, 0.1f, 0.11f));
-	LabelText->SetMinDesiredWidth(300.0f);
-	Row->AddChildToHorizontalBox(LabelText);
-
-	UComboBoxString* Combo = WidgetTree->ConstructWidget<UComboBoxString>(UComboBoxString::StaticClass());
+	Combo->ClearOptions();
 	for (const FString& Option : Options)
 	{
 		Combo->AddOption(Option);
 	}
 	Combo->SetSelectedIndex(FMath::Clamp(CurrentIndex, 0, Options.Num() - 1));
 
-	if (UHorizontalBoxSlot* ComboSlot = Row->AddChildToHorizontalBox(Combo))
-	{
-		ComboSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
-		ComboSlot->SetPadding(FMargin(10.0f, 0.0f));
-	}
+	auto* Proxy = NewObject<UMyBondageLifeSettingsActionProxy>(this);
+	Proxy->Options = Options;
+	Proxy->OnIndexChanged = MoveTemp(OnChanged);
+	ActionProxies.Add(Proxy);
+	Combo->OnSelectionChanged.AddUniqueDynamic(Proxy, &UMyBondageLifeSettingsActionProxy::HandleComboChanged);
+}
 
-	UMyBondageLifeSettingsActionProxy* ComboProxy = NewObject<UMyBondageLifeSettingsActionProxy>(this);
-	ComboProxy->Options = Options;
-	ComboProxy->OnIndexChanged = OnChanged;
-	ActionProxies.Add(ComboProxy);
-	Combo->OnSelectionChanged.AddDynamic(ComboProxy, &UMyBondageLifeSettingsActionProxy::HandleComboChanged);
+UMyBondageLifeAudioSubsystem* UMyBondageLifeSettingsWidget::GetAudio() const
+{
+	return GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAudioSubsystem>() : nullptr;
+}
+
+void UMyBondageLifeSettingsWidget::BindVolume(USlider* Slider, UTextBlock* ValueLabel, EMyBondageLifeVolumeChannel Channel)
+{
+	auto* Audio = GetAudio();
+	const float Volume = Audio ? Audio->GetVolume(Channel) : 1.0f;
+	Slider->SetValue(Volume);
+	ShowVolume(ValueLabel, Volume);
+
+	auto* Proxy = NewObject<UMyBondageLifeSettingsActionProxy>(this);
+	Proxy->OnValueChanged = [WeakLabel = TWeakObjectPtr(ValueLabel), WeakAudio = TWeakObjectPtr(Audio), Channel](float Value)
+	{
+		if (auto* Label = WeakLabel.Get())
+		{
+			ShowVolume(Label, Value);
+		}
+		if (auto* Subsystem = WeakAudio.Get())
+		{
+			Subsystem->SetVolume(Channel, Value);
+		}
+	};
+	ActionProxies.Add(Proxy);
+	Slider->OnValueChanged.AddUniqueDynamic(Proxy, &UMyBondageLifeSettingsActionProxy::HandleSliderChanged);
+}
+
+void UMyBondageLifeSettingsWidget::HandleEarMufflingChanged(bool bEnabled)
+{
+	MyBondageLifeLocalSettings::SetToggle(MyBondageLifeLocalSettings::EarMuffling, bEnabled);
+	if (auto* Audio = GetAudio())
+	{
+		Audio->SetEarMufflingEnabled(bEnabled);
+	}
+}
+
+void UMyBondageLifeSettingsWidget::HandleStruggleMinigameChanged(bool bEnabled)
+{
+	MyBondageLifeLocalSettings::SetToggle(MyBondageLifeLocalSettings::StruggleMinigame, bEnabled);
 }
 
 void UMyBondageLifeSettingsWidget::ApplyQualityLevel(int32 Level)
@@ -436,20 +262,10 @@ void UMyBondageLifeSettingsWidget::ApplyAntiAliasing(int32 Level)
 
 void UMyBondageLifeSettingsWidget::SwitchTab(int32 TabIndex)
 {
-	if (TabSwitcher)
-	{
-		TabSwitcher->SetActiveWidgetIndex(FMath::Clamp(TabIndex, 0, 2));
-	}
-
-	for (int32 Index = 0; Index < TabButtons.Num(); ++Index)
-	{
-		if (TabButtons[Index])
-		{
-			TabButtons[Index]->SetBackgroundColor(Index == TabIndex
-				? FLinearColor(0.95f, 0.85f, 0.72f, 1.0f)
-				: FLinearColor(0.85f, 0.82f, 0.86f, 1.0f));
-		}
-	}
+	W_TabSwitcher->SetActiveWidgetIndex(TabIndex);
+	W_Tab_Picture->SetIsEnabled(TabIndex != 0);
+	W_Tab_Sound->SetIsEnabled(TabIndex != 1);
+	W_Tab_LanguageGame->SetIsEnabled(TabIndex != 2);
 }
 
 void UMyBondageLifeSettingsWidget::OpenPanel()

@@ -38,6 +38,7 @@ public:
 	float GetVolume(EMyBondageLifeVolumeChannel Channel) const;
 	void SetVolume(EMyBondageLifeVolumeChannel Channel, float Value);
 	void SetEarOccluded(bool bOccluded);
+	void SetEarMufflingEnabled(bool bEnabled);
 
 	UFUNCTION()
 	void PlayUIButtonClick();
@@ -45,6 +46,8 @@ public:
 private:
 	void ReleaseAudioDevice();
 	void ApplyVolume(EMyBondageLifeVolumeChannel Channel, float FadeSeconds);
+	bool IsEarMixActive() const { return bEarOccluded && bEarMufflingEnabled; }
+	void UpdateEarMix(bool bWasActive);
 
 	UPROPERTY()
 	TObjectPtr<USoundClass> MusicClass;
@@ -71,4 +74,5 @@ private:
 	TSharedPtr<IInputProcessor> UIButtonInputProcessor;
 	float Volumes[static_cast<int32>(EMyBondageLifeVolumeChannel::Count)] = {};
 	bool bEarOccluded = false;
+	bool bEarMufflingEnabled = true;
 };

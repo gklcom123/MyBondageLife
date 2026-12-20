@@ -7,20 +7,23 @@
 #include "MyBondageLifeSettingsWidget.generated.h"
 
 class UButton;
+class UCheckBox;
 class UComboBoxString;
+class USlider;
 class UTextBlock;
-class UVerticalBox;
 class UWidgetSwitcher;
+class UMyBondageLifeAudioSubsystem;
+enum class EMyBondageLifeVolumeChannel : uint8;
 
 /**
- *  游戏设置面板（代码生成 UI）：画面 / 声音 / 语言 三个页签。
+ *  WBP_Settings 的逻辑父类。控件布局和样式由蓝图维护。
  *
  *  画面：画质等级、分辨率、窗口模式、垂直同步、抗锯齿质量（直接作用于 GameUserSettings）。
  *  声音：总音量 / 背景 / 音效 / UI 音量滑条（实时应用并保存到本机）。
  *  语言：中文简体 / 中文繁体 / 英语 / 日语 / 韩语（写入 Internationalization 并保存）。
  */
 
-/** 动态委托代理：让代码生成的组合框/滑条能回调 lambda。 */
+/** 动态委托代理：把组合框与滑块的委托转给各自的设置。 */
 UCLASS()
 class UMyBondageLifeSettingsActionProxy : public UObject
 {
@@ -46,7 +49,7 @@ class MYBONDAGELIFE_API UMyBondageLifeSettingsWidget : public UUserWidget
 
 public:
 
-	virtual TSharedRef<SWidget> RebuildWidget() override;
+	static UMyBondageLifeSettingsWidget* CreatePanel(APlayerController* Owner);
 
 	void OpenPanel();
 	void ClosePanel();
@@ -55,11 +58,12 @@ public:
 
 protected:
 
-	void BuildLayout();
+	virtual void NativeOnInitialized() override;
 
 	/** 画面页 */
-	void AddQualityRow(UVerticalBox* Parent, const TCHAR* Label, TFunction<int32()> Getter, TFunction<void(int32)> Setter);
-	void AddComboRow(UVerticalBox* Parent, const TCHAR* Label, const TArray<FString>& Options, int32 CurrentIndex, TFunction<void(int32)> OnChanged);
+	void BindCombo(UComboBoxString* Combo, const TArray<FString>& Options, int32 CurrentIndex, TFunction<void(int32)> OnChanged);
+	void BindVolume(USlider* Slider, UTextBlock* ValueLabel, EMyBondageLifeVolumeChannel Channel);
+	UMyBondageLifeAudioSubsystem* GetAudio() const;
 	void ApplyQualityLevel(int32 Level);
 	void ApplyResolution(const FString& ResolutionText);
 	void ApplyWindowMode(int32 Mode);
@@ -78,14 +82,30 @@ protected:
 	UFUNCTION() void HandleTab1Clicked();
 	UFUNCTION() void HandleTab2Clicked();
 
-	UPROPERTY(Transient) TObjectPtr<UWidgetSwitcher> TabSwitcher;
-	UPROPERTY(Transient) TObjectPtr<UVerticalBox> PicturePage;
-	UPROPERTY(Transient) TObjectPtr<UVerticalBox> SoundPage;
-	UPROPERTY(Transient) TObjectPtr<UVerticalBox> LanguagePage;
+	UFUNCTION() void HandleEarMufflingChanged(bool bEnabled);
+	UFUNCTION() void HandleStruggleMinigameChanged(bool bEnabled);
 
-	UPROPERTY(Transient) TArray<TObjectPtr<UButton>> TabButtons;
-
-	bool bLayoutBuilt = false;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidgetSwitcher> W_TabSwitcher;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> W_Close;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> W_Tab_Picture;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> W_Tab_Sound;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> W_Tab_LanguageGame;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UComboBoxString> W_Quality;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UComboBoxString> W_Resolution;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UComboBoxString> W_WindowMode;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UComboBoxString> W_VSync;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UComboBoxString> W_AntiAliasing;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UComboBoxString> W_Language;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<USlider> W_MasterVolume;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<USlider> W_MusicVolume;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<USlider> W_EffectsVolume;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<USlider> W_UIVolume;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> W_MasterVolumeValue;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> W_MusicVolumeValue;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> W_EffectsVolumeValue;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> W_UIVolumeValue;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UCheckBox> W_EnableEarMuffling;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UCheckBox> W_EnableStruggleMinigame;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMyBondageLifeSettingsActionProxy>> ActionProxies;

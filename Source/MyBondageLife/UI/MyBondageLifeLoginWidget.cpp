@@ -19,7 +19,7 @@
 #include "Core/MyBondageLifeAccountSubsystem.h"
 #include "MyBondageLife.h"
 #include "UI/MyBondageLifeUIStyle.h"
-#include "UI/MyBondageLifeSettingsWidget.h"
+#include "MyBondageLifePlayerController.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
@@ -883,19 +883,8 @@ void UMyBondageLifeLoginWidget::HandleQuitClicked()
 
 void UMyBondageLifeLoginWidget::HandleSettingsClicked()
 {
-	if (!SettingsWidget)
+	if (auto* PC = Cast<AMyBondageLifePlayerController>(GetOwningPlayer()))
 	{
-		APlayerController* OwnerPC = GetOwningPlayer();
-		if (!OwnerPC && GetGameInstance()) { OwnerPC = GetGameInstance()->GetFirstLocalPlayerController(); }
-		SettingsWidget = CreateWidget<UMyBondageLifeSettingsWidget>(OwnerPC, UMyBondageLifeSettingsWidget::StaticClass());
-		if (SettingsWidget)
-		{
-			SettingsWidget->AddToViewport(600);
-		}
-	}
-
-	if (SettingsWidget)
-	{
-		SettingsWidget->TogglePanel();
+		PC->ToggleSettings();
 	}
 }
