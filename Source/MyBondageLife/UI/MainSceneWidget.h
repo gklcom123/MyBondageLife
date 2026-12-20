@@ -107,6 +107,7 @@ protected:
 	UFUNCTION() void HandleDedicatedDownload();
 	UFUNCTION() void HandleDedicatedChecksumDownload();
 	UFUNCTION() void HandleDedicatedInstallHelp();
+	UFUNCTION() void HandleDedicatedInstallHelpClose();
 	UFUNCTION() void HandleDedicatedSettings();
 	UFUNCTION() void HandleDedicatedStart();
 	UFUNCTION() void HandleExplicitEos();
@@ -124,7 +125,7 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<UButton> DedicatedDownloadButton;
 	UPROPERTY(Transient) TObjectPtr<UButton> DedicatedChecksumButton;
 	UPROPERTY(Transient) TObjectPtr<UButton> DedicatedInstallHelpButton;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> DedicatedInstallHelpText;
+	UPROPERTY(Transient) TObjectPtr<UBorder> DedicatedInstallHelpPanel;
 	UPROPERTY(Transient) TObjectPtr<UButton> DedicatedSettingsButton;
 	FString DedicatedRoomId;
 	FString DedicatedBindingStatus;

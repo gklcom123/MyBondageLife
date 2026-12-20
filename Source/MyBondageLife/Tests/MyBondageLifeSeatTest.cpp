@@ -8,6 +8,7 @@
 #include "Core/MyBondageLifeSeatBase.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
@@ -45,16 +46,19 @@ bool FMyBondageLifeSeatOccupancyTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("The original Blueprint has one legacy seat"), Seat->GetSitPoints().Num(), 1);
 
-	const auto AddSitPoint = [Seat](FName Name, double X)
+	const auto AddSitPoint = [Seat](FName Name, double X, double Yaw = 0.0)
 	{
 		USceneComponent* Component = NewObject<USceneComponent>(Seat, Name);
 		Seat->AddInstanceComponent(Component);
 		Component->SetupAttachment(Seat->GetRootComponent());
 		Component->SetRelativeLocation(FVector(X, 0.0, 45.0));
+		Component->SetRelativeRotation(FRotator(0.0, Yaw, 0.0));
 		Component->RegisterComponent();
 	};
-	AddSitPoint(TEXT("SitPoint_0"), 0.0);
-	AddSitPoint(TEXT("SitPoint_1"), 75.0);
+	const FRotator FirstSeatRotation(0.0, 110.0, 0.0);
+	const FRotator SecondSeatRotation(0.0, -40.0, 0.0);
+	AddSitPoint(TEXT("SitPoint_0"), 0.0, SecondSeatRotation.Yaw);
+	AddSitPoint(TEXT("SitPoint_1"), 75.0, FirstSeatRotation.Yaw);
 	AddSitPoint(TEXT("SitPoint_Marker"), 0.0);
 	TestEqual(TEXT("Two numbered points replace the legacy point"), Seat->GetSitPoints().Num(), 2);
 
@@ -84,12 +88,19 @@ bool FMyBondageLifeSeatOccupancyTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
+	const ENetworkSmoothingMode WalkingSmoothing = Second->GetCharacterMovement()->NetworkSmoothingMode;
 	First->ServerSitOnSeat_Implementation(Seat);
 	Second->ServerSitOnSeat_Implementation(Seat);
 	Third->ServerSitOnSeat_Implementation(Seat);
 	TestEqual(TEXT("The first player gets the closer numbered point"), First->GetOccupiedSeatPoint(), FName(TEXT("SitPoint_1")));
 	TestEqual(TEXT("A same-frame claimant gets the other free point"), Second->GetOccupiedSeatPoint(), FName(TEXT("SitPoint_0")));
 	TestFalse(TEXT("A third player cannot sit when both points are occupied"), Third->IsSitting());
+	TestTrue(TEXT("Each player faces the selected seat point"),
+		First->GetActorRotation().Equals(FirstSeatRotation) && Second->GetActorRotation().Equals(SecondSeatRotation));
+	First->SetActorRotation(FRotator::ZeroRotator);
+	static_cast<ACharacter*>(First)->OnRep_ReplicatedMovement();
+	TestTrue(TEXT("A late movement update cannot leave the character facing the walking direction"),
+		First->GetActorRotation().Equals(FirstSeatRotation));
 
 	USpringArmComponent* Boom = First->GetCameraBoom();
 	AActor* Wall = World->SpawnActor<AActor>();
@@ -115,6 +126,8 @@ bool FMyBondageLifeSeatOccupancyTest::RunTest(const FString& Parameters)
 	const FVector LegacyExit = Second->GetActorLocation();
 	Second->ServerStandUp_Implementation();
 	TestEqual(TEXT("A chair with no ExitPoint preserves the original exit position"), Second->GetActorLocation(), LegacyExit);
+	TestTrue(TEXT("Standing up restores the previous network smoothing mode"),
+		Second->GetCharacterMovement()->NetworkSmoothingMode == WalkingSmoothing);
 	if (BlueprintExit) { BlueprintExit->Rename(*ExitName.ToString()); }
 	Third->ServerSitOnSeat_Implementation(Seat);
 	TestEqual(TEXT("Standing up releases only the vacated point"), Third->GetOccupiedSeatPoint(), FName(TEXT("SitPoint_0")));

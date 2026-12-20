@@ -713,6 +713,10 @@ protected:
 	virtual void PostInitializeComponents() override;
 
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void OnRep_ReplicatedMovement() override;
+
+	void KeepSeatFacing();
+	TOptional<ENetworkSmoothingMode> SeatPreviousSmoothingMode;
 
 	/** Replicates CharacterName so every client sees the same name. */
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;

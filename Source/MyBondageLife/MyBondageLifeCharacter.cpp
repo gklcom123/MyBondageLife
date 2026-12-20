@@ -432,6 +432,7 @@ void AMyBondageLifeCharacter::ZoomOut()
 void AMyBondageLifeCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	KeepSeatFacing();
 
 	USpringArmComponent* Boom = GetCameraBoom();
 	if (Boom && TargetArmLength > 0.0f)
@@ -2296,6 +2297,20 @@ void AMyBondageLifeCharacter::OnRep_Sitting()
 	ApplySitting();
 }
 
+void AMyBondageLifeCharacter::OnRep_ReplicatedMovement()
+{
+	Super::OnRep_ReplicatedMovement();
+	KeepSeatFacing();
+}
+
+void AMyBondageLifeCharacter::KeepSeatFacing()
+{
+	if (bSitting && !GetActorRotation().Equals(SittingRotation, 0.1))
+	{
+		SetActorRotation(SittingRotation, ETeleportType::TeleportPhysics);
+	}
+}
+
 void AMyBondageLifeCharacter::ApplySitting()
 {
 	UAnimInstance* AnimInstance = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
@@ -2312,16 +2327,25 @@ void AMyBondageLifeCharacter::ApplySitting()
 	RefreshMeshPlacement();
 	ApplyPetCameraOffset();
 
-	if (bSitting && GetLocalRole() != ROLE_SimulatedProxy)
+	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
 	{
-		const float CapsuleHalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-		SetActorLocationAndRotation(SittingLocation + FVector(0.0f, 0.0f, CapsuleHalfHeight),
-			SittingRotation, false, nullptr, ETeleportType::TeleportPhysics);
-	}
-
-	if (GetLocalRole() != ROLE_SimulatedProxy)
-	{
-		if (UCharacterMovementComponent* Movement = GetCharacterMovement())
+		if (bSitting && !SeatPreviousSmoothingMode.IsSet())
+		{
+			// Discard the last walking rotation still being interpolated onto the seated mesh.
+			SeatPreviousSmoothingMode = Movement->NetworkSmoothingMode;
+			Movement->NetworkSmoothingMode = ENetworkSmoothingMode::Disabled;
+			Movement->bNetworkSmoothingComplete = true;
+			if (USkeletalMeshComponent* BodyMesh = GetMesh())
+			{
+				BodyMesh->SetRelativeLocationAndRotation(GetBaseTranslationOffset(), GetBaseRotationOffset());
+			}
+		}
+		else if (!bSitting && SeatPreviousSmoothingMode.IsSet())
+		{
+			Movement->NetworkSmoothingMode = SeatPreviousSmoothingMode.GetValue();
+			SeatPreviousSmoothingMode.Reset();
+		}
+		if (GetLocalRole() != ROLE_SimulatedProxy)
 		{
 			if (bSitting)
 			{
@@ -2334,6 +2358,14 @@ void AMyBondageLifeCharacter::ApplySitting()
 			}
 		}
 	}
+
+	if (bSitting && GetLocalRole() != ROLE_SimulatedProxy)
+	{
+		const float CapsuleHalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		SetActorLocationAndRotation(SittingLocation + FVector(0.0f, 0.0f, CapsuleHalfHeight),
+			SittingRotation, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	KeepSeatFacing();
 
 	if (IsLocallyControlled())
 	{
