@@ -938,6 +938,7 @@ public:
 	/** GET /friends */
 	UFUNCTION(BlueprintCallable, Category = "Friends")
 	void RefreshFriendsFromServer();
+	void FetchFriends(TFunction<void(bool)> OnDone);
 
 	/** POST /friends/requests */
 	UFUNCTION(BlueprintCallable, Category = "Friends")
@@ -1002,6 +1003,7 @@ public:
 	/** GET /users/{account}: public profile, including who owns this character. */
 	UFUNCTION(BlueprintCallable, Category = "Contract")
 	void RequestUserProfile(const FString& InAccountName);
+	void FetchUserProfile(const FString& InAccountName, TFunction<void(const FMyBondageLifeUserProfile*)> OnDone);
 
 	/** Cached public profile; false when it was never fetched. */
 	UFUNCTION(BlueprintPure, Category = "Contract")

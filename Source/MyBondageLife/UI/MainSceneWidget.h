@@ -18,6 +18,7 @@ class UVerticalBox;
 class UMyBondageLifeRoomRowAction;
 class UMyBondageLifeMapAction;
 class UMyBondageLifeRoomSubsystem;
+class UMyBondageLifeAccountSubsystem;
 
 /** Which room list the browser is showing. */
 enum class ERoomBrowserMode : uint8
@@ -203,6 +204,21 @@ protected:
 
 	void BindVisitModeCheckboxes();
 	void BindUidInputFilters();
+	void BindRoomUidQuickAddButtons();
+	enum class ERoomUidRelation : uint8 { Friend, Lover, Master };
+	struct FRoomUidQuickAddRequest;
+	void QuickAddRoomUids(bool bWhitelist, ERoomUidRelation Relation);
+	void ResolveRoomQuickAddUids(UMyBondageLifeAccountSubsystem& Account, const TSharedRef<FRoomUidQuickAddRequest>& Request);
+	void FinishRoomQuickAdd(const FRoomUidQuickAddRequest& Request);
+	bool IsRoomQuickAddCurrent(uint32 Serial) const;
+	bool bRoomUidQuickAddPending = false;
+	TArray<TWeakObjectPtr<UButton>> RoomUidQuickAddButtons;
+	UFUNCTION() void HandleQuickAddAdminFriends();
+	UFUNCTION() void HandleQuickAddAdminLovers();
+	UFUNCTION() void HandleQuickAddAdminContracts();
+	UFUNCTION() void HandleQuickAddWhitelistFriends();
+	UFUNCTION() void HandleQuickAddWhitelistLovers();
+	UFUNCTION() void HandleQuickAddWhitelistContracts();
 	UFUNCTION() void HandleAdminInputChanged(const FText& Text);
 	UFUNCTION() void HandleWhitelistInputChanged(const FText& Text);
 	UFUNCTION() void HandleBlacklistInputChanged(const FText& Text);

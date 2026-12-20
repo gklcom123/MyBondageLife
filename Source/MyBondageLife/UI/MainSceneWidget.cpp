@@ -1792,6 +1792,194 @@ void UMainSceneWidget::BindUidInputFilters()
 	else if (UMultiLineEditableTextBox* MBox = Cast<UMultiLineEditableTextBox>(FindWidgetDeep(RoomInfoWidget->WidgetTree, TEXT("W_Room_RoomBlacklistInput")))) { MBox->OnTextChanged.AddUniqueDynamic(this, &UMainSceneWidget::HandleBlacklistInputChanged); }
 }
 
+struct UMainSceneWidget::FRoomUidQuickAddRequest
+{
+	TArray<FString> Accounts;
+	TArray<FString> Uids;
+	uint32 Serial = 0;
+	int32 NextAccount = 0;
+	int32 InFlight = 0;
+	bool bWhitelist = false;
+	bool bResolving = false;
+};
+
+void UMainSceneWidget::BindRoomUidQuickAddButtons()
+{
+	const TPair<const TCHAR*, FName> Bindings[] = {
+		{ TEXT("W_RoomAdmin_QuickAdd_Friend"), GET_FUNCTION_NAME_CHECKED(ThisClass, HandleQuickAddAdminFriends) },
+		{ TEXT("W_RoomAdmin_QuickAdd_Lover"), GET_FUNCTION_NAME_CHECKED(ThisClass, HandleQuickAddAdminLovers) },
+		{ TEXT("W_RoomAdmin_QuickAdd_Master"), GET_FUNCTION_NAME_CHECKED(ThisClass, HandleQuickAddAdminContracts) },
+		{ TEXT("W_WhiteList_QuickAdd_Friend"), GET_FUNCTION_NAME_CHECKED(ThisClass, HandleQuickAddWhitelistFriends) },
+		{ TEXT("W_WhiteList_QuickAdd_Lover"), GET_FUNCTION_NAME_CHECKED(ThisClass, HandleQuickAddWhitelistLovers) },
+		{ TEXT("W_WhiteList_QuickAdd_Master"), GET_FUNCTION_NAME_CHECKED(ThisClass, HandleQuickAddWhitelistContracts) },
+	};
+	RoomUidQuickAddButtons.Reset();
+	for (const auto& Binding : Bindings)
+	{
+		if (auto* Button = Cast<UButton>(FindWidgetDeep(RoomInfoWidget->WidgetTree, Binding.Key)))
+		{
+			FScriptDelegate Handler;
+			Handler.BindUFunction(this, Binding.Value);
+			Button->OnClicked.AddUnique(Handler);
+			RoomUidQuickAddButtons.Add(Button);
+		}
+	}
+}
+
+void UMainSceneWidget::HandleQuickAddAdminFriends() { QuickAddRoomUids(false, ERoomUidRelation::Friend); }
+void UMainSceneWidget::HandleQuickAddAdminLovers() { QuickAddRoomUids(false, ERoomUidRelation::Lover); }
+void UMainSceneWidget::HandleQuickAddAdminContracts() { QuickAddRoomUids(false, ERoomUidRelation::Master); }
+void UMainSceneWidget::HandleQuickAddWhitelistFriends() { QuickAddRoomUids(true, ERoomUidRelation::Friend); }
+void UMainSceneWidget::HandleQuickAddWhitelistLovers() { QuickAddRoomUids(true, ERoomUidRelation::Lover); }
+void UMainSceneWidget::HandleQuickAddWhitelistContracts() { QuickAddRoomUids(true, ERoomUidRelation::Master); }
+
+bool UMainSceneWidget::IsRoomQuickAddCurrent(uint32 Serial) const
+{
+	return RoomInfoRequestSerial == Serial && RoomInfoWidget && RoomInfoWidget->IsVisible();
+}
+
+void UMainSceneWidget::QuickAddRoomUids(bool bWhitelist, ERoomUidRelation Relation)
+{
+	if (!bRoomInfoReady || bRoomInfoUpdatePending || bRoomUidQuickAddPending || !IsRoomQuickAddCurrent(RoomInfoRequestSerial))
+	{
+		return;
+	}
+	auto* Account = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	if (!Account || !Account->IsLoggedIn())
+	{
+		ShowRoomInfoError(TEXT("请先登录再快速添加名单"));
+		return;
+	}
+
+	bRoomUidQuickAddPending = true;
+	SetRoomInfoReady(true);
+	const auto Request = MakeShared<FRoomUidQuickAddRequest>();
+	Request->Serial = RoomInfoRequestSerial;
+	Request->bWhitelist = bWhitelist;
+	Account->FetchFriends([WeakThis = TWeakObjectPtr(this), WeakAccount = TWeakObjectPtr(Account), Request, Relation](bool bLoaded)
+	{
+		auto* Self = WeakThis.Get();
+		auto* AccountSubsystem = WeakAccount.Get();
+		if (!Self || !AccountSubsystem || !Self->IsRoomQuickAddCurrent(Request->Serial))
+		{
+			return;
+		}
+		if (!bLoaded)
+		{
+			Self->bRoomUidQuickAddPending = false;
+			Self->SetRoomInfoReady(true);
+			Self->ShowRoomInfoError(TEXT("读取关系名单失败，请重试"));
+			return;
+		}
+
+		for (const FMyBondageLifeFriendEntry& Friend : AccountSubsystem->GetFriends())
+		{
+			const bool bMatches = Relation == ERoomUidRelation::Friend
+				|| (Relation == ERoomUidRelation::Lover && (Friend.RomanceStage == TEXT("lover") || Friend.RomanceStage == TEXT("married")))
+				|| (Relation == ERoomUidRelation::Master && Friend.ContractRole != EMyBondageLifeContractRole::None);
+			if (bMatches)
+			{
+				Request->Accounts.Add(Friend.AccountName);
+			}
+		}
+		Request->Uids.SetNum(Request->Accounts.Num());
+		Self->ResolveRoomQuickAddUids(*AccountSubsystem, Request);
+	});
+}
+
+void UMainSceneWidget::ResolveRoomQuickAddUids(UMyBondageLifeAccountSubsystem& Account, const TSharedRef<FRoomUidQuickAddRequest>& Request)
+{
+	if (Request->bResolving || !IsRoomQuickAddCurrent(Request->Serial))
+	{
+		return;
+	}
+	// A fresh cache hit may complete inline. Only the outer call advances the queue in that case.
+	TGuardValue<bool> Resolving(Request->bResolving, true);
+	while (Request->InFlight < 4 && Request->NextAccount < Request->Accounts.Num())
+	{
+		const int32 Index = Request->NextAccount++;
+		const FString& Name = Request->Accounts[Index];
+		FMyBondageLifeUserProfile Cached;
+		if (Account.GetUserProfile(Name, Cached) && IsDigitsOnly(Cached.Uid))
+		{
+			Request->Uids[Index] = MoveTemp(Cached.Uid);
+			continue;
+		}
+
+		++Request->InFlight;
+		Account.FetchUserProfile(Name,
+			[WeakThis = TWeakObjectPtr(this), WeakAccount = TWeakObjectPtr(&Account), Request, Index](const FMyBondageLifeUserProfile* Profile)
+			{
+				if (Profile && IsDigitsOnly(Profile->Uid))
+				{
+					Request->Uids[Index] = Profile->Uid;
+				}
+				--Request->InFlight;
+				if (auto* Self = WeakThis.Get())
+				{
+					if (auto* AccountSubsystem = WeakAccount.Get())
+					{
+						Self->ResolveRoomQuickAddUids(*AccountSubsystem, Request);
+					}
+				}
+			});
+	}
+	if (Request->InFlight == 0)
+	{
+		FinishRoomQuickAdd(*Request);
+	}
+}
+
+void UMainSceneWidget::FinishRoomQuickAdd(const FRoomUidQuickAddRequest& Request)
+{
+	bRoomUidQuickAddPending = false;
+	SetRoomInfoReady(true);
+	if (Request.Uids.ContainsByPredicate([](const FString& Uid) { return Uid.IsEmpty(); }))
+	{
+		ShowRoomInfoError(TEXT("部分 UID 获取失败，请重试"));
+		return;
+	}
+	if (Request.Uids.IsEmpty())
+	{
+		return;
+	}
+
+	UWidget* Input = FindWidgetDeep(RoomInfoWidget->WidgetTree,
+		Request.bWhitelist ? TEXT("W_Room_RoomWhitelistInput") : TEXT("W_Room_RoomAdminInput"));
+	FString Current = ReadInputText(Input);
+	Current.ReplaceInline(TEXT("\r"), TEXT(","));
+	Current.ReplaceInline(TEXT("\n"), TEXT(","));
+	TArray<FString> Existing;
+	Current.ParseIntoArray(Existing, TEXT(","), true);
+
+	TArray<FString> Merged;
+	TSet<FString> Seen;
+	for (FString& Entry : Existing)
+	{
+		Entry.TrimStartAndEndInline();
+		if (!Entry.IsEmpty() && !Seen.Contains(Entry))
+		{
+			Seen.Add(Entry);
+			Merged.Add(Entry);
+		}
+	}
+	// The room API caps each list at 50 entries.
+	constexpr int32 MaxRoomListEntries = 50;
+	int32 Skipped = 0;
+	for (const FString& Uid : Request.Uids)
+	{
+		if (Seen.Contains(Uid)) { continue; }
+		Seen.Add(Uid);
+		if (Merged.Num() < MaxRoomListEntries) { Merged.Add(Uid); }
+		else { ++Skipped; }
+	}
+	SetInputText(Input, FString::Join(Merged, TEXT(",")));
+	if (Skipped > 0)
+	{
+		ShowRoomInfoError(FString::Printf(TEXT("名单最多可保存 50 位玩家，另有 %d 位未添加"), Skipped));
+	}
+}
+
 void UMainSceneWidget::HandleAdminInputChanged(const FText& Text)
 {
 	{
@@ -1988,6 +2176,8 @@ bool UMainSceneWidget::EnsureRoomInfoPanel(int32 ZOrder)
 	}
 
 	++RoomInfoRequestSerial;
+	bRoomUidQuickAddPending = false;
+	BindRoomUidQuickAddButtons();
 	SetRoomInfoReady(false);
 	if (auto* Box = Cast<UEditableTextBox>(FindWidgetDeep(RoomInfoWidget->WidgetTree, TEXT("W_Room_Input_RoomName"))))
 	{
@@ -2010,7 +2200,14 @@ void UMainSceneWidget::SetRoomInfoReady(bool bReady)
 	{
 		if (auto* ConfirmButton = Cast<UButton>(FindWidgetDeep(RoomInfoWidget->WidgetTree, TEXT("W_Confirm"))))
 		{
-			ConfirmButton->SetIsEnabled(bReady);
+			ConfirmButton->SetIsEnabled(bReady && !bRoomUidQuickAddPending);
+		}
+	}
+	for (const TWeakObjectPtr<UButton>& Button : RoomUidQuickAddButtons)
+	{
+		if (Button.IsValid())
+		{
+			Button->SetIsEnabled(bReady && !bRoomUidQuickAddPending);
 		}
 	}
 }
@@ -2124,7 +2321,7 @@ void UMainSceneWidget::HandleRoomInfoCloseClicked()
 
 void UMainSceneWidget::HandleRoomInfoConfirmClicked()
 {
-	if (!bRoomInfoReady || bRoomInfoUpdatePending || !RoomInfoWidget || !RoomInfoWidget->IsVisible())
+	if (!bRoomInfoReady || bRoomInfoUpdatePending || bRoomUidQuickAddPending || !RoomInfoWidget || !RoomInfoWidget->IsVisible())
 	{
 		return;
 	}

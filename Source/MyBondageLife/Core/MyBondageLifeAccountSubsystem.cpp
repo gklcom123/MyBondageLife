@@ -853,20 +853,27 @@ void UMyBondageLifeAccountSubsystem::SendFriendApiRequest(
 
 void UMyBondageLifeAccountSubsystem::RefreshFriendsFromServer()
 {
+	FetchFriends({});
+}
+
+void UMyBondageLifeAccountSubsystem::FetchFriends(TFunction<void(bool)> OnDone)
+{
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 
 	SendFriendApiRequest(TEXT("GET"), TEXT("/friends"), nullptr,
-		[WeakThis](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, OnDone = MoveTemp(OnDone)](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
 			if (!Self || !bOk || !Json.IsValid())
 			{
+				if (OnDone) { OnDone(false); }
 				return;
 			}
 
 			const TArray<TSharedPtr<FJsonValue>>* FriendsJson = nullptr;
 			if (!Json->TryGetArrayField(TEXT("friends"), FriendsJson) || !FriendsJson)
 			{
+				if (OnDone) { OnDone(false); }
 				return;
 			}
 
@@ -919,7 +926,8 @@ void UMyBondageLifeAccountSubsystem::RefreshFriendsFromServer()
 				}
 			}
 
-			Self->Friends = NewFriends;
+			Self->Friends = MoveTemp(NewFriends);
+			if (OnDone) { OnDone(true); }
 			Self->OnFriendsChanged.Broadcast();
 		});
 }
@@ -1441,8 +1449,15 @@ bool UMyBondageLifeAccountSubsystem::IsAccountKnownOwned(const FString& InAccoun
 
 void UMyBondageLifeAccountSubsystem::RequestUserProfile(const FString& InAccountName)
 {
+	FetchUserProfile(InAccountName, {});
+}
+
+void UMyBondageLifeAccountSubsystem::FetchUserProfile(const FString& InAccountName,
+	TFunction<void(const FMyBondageLifeUserProfile*)> OnDone)
+{
 	if (InAccountName.IsEmpty())
 	{
+		if (OnDone) { OnDone(nullptr); }
 		return;
 	}
 
@@ -1452,9 +1467,13 @@ void UMyBondageLifeAccountSubsystem::RequestUserProfile(const FString& InAccount
 	const double Now = FPlatformTime::Seconds();
 	if (const double* LastFetch = UserProfileFetchSeconds.Find(InAccountName))
 	{
-		if (Now - *LastFetch < 10.0 && UserProfiles.Contains(InAccountName))
+		if (Now - *LastFetch < 10.0)
 		{
-			return;
+			if (const FMyBondageLifeUserProfile* Cached = UserProfiles.Find(InAccountName))
+			{
+				if (OnDone) { OnDone(Cached); }
+				return;
+			}
 		}
 	}
 
@@ -1462,11 +1481,12 @@ void UMyBondageLifeAccountSubsystem::RequestUserProfile(const FString& InAccount
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 
 	SendFriendApiRequest(TEXT("GET"), Path, nullptr,
-		[WeakThis, InAccountName](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, InAccountName, OnDone = MoveTemp(OnDone)](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
 			if (!Self || !bOk || !Json.IsValid())
 			{
+				if (OnDone) { OnDone(nullptr); }
 				return;
 			}
 
@@ -1556,6 +1576,7 @@ void UMyBondageLifeAccountSubsystem::RequestUserProfile(const FString& InAccount
 
 			Self->UserProfiles.Add(InAccountName, Profile);
 			Self->UserProfileFetchSeconds.Add(InAccountName, FPlatformTime::Seconds());
+			if (OnDone) { OnDone(&Profile); }
 			Self->OnUserProfileUpdated.Broadcast(InAccountName);
 		});
 }
