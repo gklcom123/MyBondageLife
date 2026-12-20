@@ -28,7 +28,7 @@ MyBondageLife Windows 自建服务器安装说明
 更新服务器
 
 1. 在游戏中打开「我的服务器」→「关闭服务器房间」，然后双击旧解压目录里的 StopServer.bat，等启动器和服务进程退出。保留现有设备绑定。
-2. 下载与玩家客户端同一发行版本的 MyBondageLife-DedicatedServer-Win64.zip 和 MyBondageLife-DedicatedServer-Win64.zip.sha256。在下载目录打开 PowerShell，运行以下两条命令并核对两行输出中的 SHA256 值。
+2. 下载与玩家客户端同一发行版本的 MyBondageLife-DedicatedServer-Win64.zip。完整性校验是可选操作，可以额外下载同版本的 MyBondageLife-DedicatedServer-Win64.zip.sha256，在下载目录打开 PowerShell，运行以下两条命令并核对两行输出中的 SHA256 值。
 
    (Get-FileHash -LiteralPath '.\MyBondageLife-DedicatedServer-Win64.zip' -Algorithm SHA256).Hash
    Get-Content -LiteralPath '.\MyBondageLife-DedicatedServer-Win64.zip.sha256'
