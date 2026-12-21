@@ -6610,12 +6610,13 @@ void AMyBondageLifePlayerController::RefreshShopGrid()
 		}
 
 		// 兼容 GridPanel / UniformGridPanel / 普通容器。
+		constexpr int32 ShopGridColumns = 6;
 		if (UGridPanel* GridPanel = Cast<UGridPanel>(Grid))
 		{
 			if (UGridSlot* Slot = GridPanel->AddChildToGrid(ItemWidget))
 			{
-				Slot->SetColumn(Index % 10);
-				Slot->SetRow(Index / 10);
+				Slot->SetColumn(Index % ShopGridColumns);
+				Slot->SetRow(Index / ShopGridColumns);
 				Slot->SetPadding(FMargin(6.0f));
 			}
 	}
@@ -6623,8 +6624,8 @@ void AMyBondageLifePlayerController::RefreshShopGrid()
 	{
 		if (UUniformGridSlot* Slot = UniformGrid->AddChildToUniformGrid(ItemWidget))
 		{
-			Slot->SetRow(Index / 10);
-			Slot->SetColumn(Index % 10);
+			Slot->SetRow(Index / ShopGridColumns);
+			Slot->SetColumn(Index % ShopGridColumns);
 		}
 	}
 	else
