@@ -75,6 +75,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Animation/AnimMontage.h"
 #include "UI/MyBondageLifeEmoteWidgets.h"
+#include "UI/MyBondageLifeRemoteWidgets.h"
 #include "Core/MyBondageLifeEmoteCatalog.h"
 #include "UI/MyBondageLifeSitHintWidget.h"
 #include "UI/MyBondageLifeQTEWidget.h"
@@ -711,39 +712,6 @@ void AMyBondageLifePlayerController::ExecuteChatCommand(const FString& CommandLi
 		return;
 	}
 
-	if (Name == TEXT("allgear"))
-	{
-		const FString GearArg = Args.TrimStartAndEnd();
-		if (GearArg.IsEmpty() || !GearArg.IsNumeric())
-		{
-			ShowSystemChatMessage(TEXT("\u7528\u6CD5\uFF1A/AllGear 1~3"));
-			return;
-		}
-		const int32 RequestedGear = FMath::Clamp(FCString::Atoi(*GearArg), 1, 3);
-		const TMap<int32, FString> Equipped = Account->GetEquippedRestraints();
-		int32 AppliedCount = 0;
-		for (const TPair<int32, FString>& Pair : Equipped)
-		{
-			const FMyBondageLifeRestraintItem* Item = FMyBondageLifeRestraintCatalog::Find(FName(*Pair.Value));
-			if (!Item || Item->GetEffectiveMaxGear() <= 1)
-			{
-				continue;
-			}
-			const int32 TargetGear = FMath::Clamp(RequestedGear, 1, Item->GetEffectiveMaxGear());
-			Account->SetRestraintGearFor(FString(), Pair.Key, TargetGear);
-			++AppliedCount;
-		}
-		if (AppliedCount == 0)
-		{
-			ShowSystemChatMessage(TEXT("\u6CA1\u6709\u53EF\u8C03\u8282\u6863\u4F4D\u7684\u62D8\u675F"));
-		}
-		else
-		{
-			ShowSystemChatMessage(FString::Printf(TEXT("\u5DF2\u5C06 %d \u4EF6\u62D8\u675F\u8C03\u6574\u5230 %d \u6863"), AppliedCount, RequestedGear));
-		}
-		return;
-	}
-
 	if (Name == TEXT("removeallrestraint"))
 	{
 		AMyBondageLifeCharacter* RemoveChar = Cast<AMyBondageLifeCharacter>(GetPawn());
@@ -1088,7 +1056,7 @@ void AMyBondageLifePlayerController::RefreshChatInputState()
 
 	const bool bBlocked = bChatTextInput || bAltMouseMode || bPlayerInfoOpen || bFriendPanelOpen
 		|| bFriendRequestPending || bWardrobeOpen || bSocialModalOpen || bMessageCenterOpen
-		|| bEmotePanelOpen || bRulePanelOpen || bRuleDetailOpen || bShopOpen || bQuestOpen;
+		|| bEmotePanelOpen || bRemotePanelOpen || bRulePanelOpen || bRuleDetailOpen || bShopOpen || bQuestOpen;
 
 	SetGameplayInputBlocked(bBlocked);
 
@@ -1102,7 +1070,7 @@ void AMyBondageLifePlayerController::RefreshChatInputState()
 		// Alt and the panels free the mouse; typing keeps the cursor hidden.
 		bShowMouseCursor = bAltMouseMode || bPlayerInfoOpen || bFriendPanelOpen
 			|| bFriendRequestPending || bWardrobeOpen || bSocialModalOpen || bMessageCenterOpen
-			|| bEmotePanelOpen || bRulePanelOpen || bRuleDetailOpen || bShopOpen || bQuestOpen;
+			|| bEmotePanelOpen || bRemotePanelOpen || bRulePanelOpen || bRuleDetailOpen || bShopOpen || bQuestOpen;
 	}
 	else
 	{
@@ -2184,6 +2152,9 @@ void AMyBondageLifePlayerController::SetupInputComponent()
 	// 衣柜面板：B 键与底部入口同效。
 	InputComponent->BindKey(EKeys::B, IE_Pressed, this, &AMyBondageLifePlayerController::HandleWardrobeKeyPressed);
 
+	// 遥控器面板：M 键与底部入口同效。
+	InputComponent->BindKey(EKeys::M, IE_Pressed, this, &AMyBondageLifePlayerController::HandleRemoteKeyPressed);
+
 	// N：商店（与其它面板相同：绑定键 + 状态开关）
 	// The viewport console handles its shortcut before player input.
 	TArray<FKey>& ConsoleKeys = GetMutableDefault<UInputSettings>()->ConsoleKeys;
@@ -3247,6 +3218,11 @@ void AMyBondageLifePlayerController::ShowHudEntries()
 				continue;
 			}
 
+			if (Button->GetName().Contains(TEXT("Remote"), ESearchCase::IgnoreCase))
+			{
+				Button->SetEntryAction(EMyBondageLifeHudEntryAction::Remote);
+				Button->SetRedDotVisible(false);
+			}
 			Button->OnClicked.AddUniqueDynamic(this, &AMyBondageLifePlayerController::HandleHudButtonClicked);
 			HudEntries.Add(Button);
 		}
@@ -3844,6 +3820,9 @@ void AMyBondageLifePlayerController::HandleHudButtonClicked(EMyBondageLifeHudEnt
 	case EMyBondageLifeHudEntryAction::Emote:
 		ToggleEmoteList();
 		break;
+	case EMyBondageLifeHudEntryAction::Remote:
+		ToggleRemote();
+		break;
 	default:
 		TogglePlayerInfo();
 		break;
@@ -3858,6 +3837,86 @@ void AMyBondageLifePlayerController::CloseEmotePanel()
 	}
 
 	bEmotePanelOpen = false;
+	SetShowMouseCursor(false);
+
+	// 面板可能加过移动/视角忽略，这里全部清干净，避免关闭后无法操作。
+	SetIgnoreMoveInput(false);
+	ResetIgnoreMoveInput();
+	ResetIgnoreLookInput();
+	SetInputMode(FInputModeGameOnly());
+	RefreshChatInputState();
+}
+
+void AMyBondageLifePlayerController::ToggleRemote()
+{
+	if (bInFurniture) { return; }
+	if (bTractionFollower || bKneelApplied) { return; }
+	if (bClimaxLocked)
+	{
+		return;
+	}
+
+	if (!RemoteWidget)
+	{
+		UClass* RemoteClass = LoadClass<UUserWidget>(nullptr, TEXT("/Game/UI/WBP_Remote.WBP_Remote_C"));
+		if (!RemoteClass || !RemoteClass->IsChildOf(UMyBondageLifeRemoteWidget::StaticClass()))
+		{
+			RemoteClass = UMyBondageLifeRemoteWidget::StaticClass();
+		}
+
+		RemoteWidget = CreateWidget<UMyBondageLifeRemoteWidget>(this, RemoteClass);
+		if (!RemoteWidget)
+		{
+			return;
+		}
+		RemoteWidget->OnCloseRequested.AddUniqueDynamic(this, &AMyBondageLifePlayerController::HandleRemotePanelClosed);
+		RemoteWidget->SetVisibility(ESlateVisibility::Collapsed);
+		RemoteWidget->AddToViewport(150);
+	}
+
+	if (bRemotePanelOpen)
+	{
+		CloseRemotePanel();
+		return;
+	}
+
+	RemoteWidget->SetVisibility(ESlateVisibility::Visible);
+	RemoteWidget->OpenPanel();
+	bRemotePanelOpen = true;
+	RefreshChatInputState();
+}
+
+void AMyBondageLifePlayerController::HandleRemoteKeyPressed()
+{
+	if (bChatTextInput || IsGameMenuOpen())
+	{
+		return;
+	}
+
+	const bool bWasOpen = bRemotePanelOpen;
+	ToggleRemote();
+	if (bRemotePanelOpen != bWasOpen)
+	{
+		PlayUIShortcutClick();
+	}
+}
+
+void AMyBondageLifePlayerController::HandleRemotePanelClosed()
+{
+	if (bRemotePanelOpen)
+	{
+		CloseRemotePanel();
+	}
+}
+
+void AMyBondageLifePlayerController::CloseRemotePanel()
+{
+	if (RemoteWidget)
+	{
+		RemoteWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	bRemotePanelOpen = false;
 	SetShowMouseCursor(false);
 
 	// 面板可能加过移动/视角忽略，这里全部清干净，避免关闭后无法操作。
@@ -4080,6 +4139,12 @@ bool AMyBondageLifePlayerController::HandleEscapePanels()
 	// 高潮期间忽略所有快捷键（含 ESC）。
 	if (bClimaxLocked)
 	{
+		return true;
+	}
+
+	if (bRemotePanelOpen)
+	{
+		CloseRemotePanel();
 		return true;
 	}
 

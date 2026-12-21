@@ -37,6 +37,8 @@ namespace
 			return { TEXT("/Game/2DAssest/UI/UI_Wardrobe.UI_Wardrobe"), TEXT("\u8863\u67DC\uFF08B\uFF09") };
 		case EMyBondageLifeHudEntryAction::Emote:
 			return { TEXT("/Game/2DAssest/UI/UI_Emote.UI_Emote"), TEXT("\u8868\u60C5\u52A8\u4F5C\uFF08Z\uFF09") };
+		case EMyBondageLifeHudEntryAction::Remote:
+			return { TEXT("/Game/2DAssest/UI/UI_Remote.UI_Remote"), TEXT("\u9065\u63A7\u5668\uFF08M\uFF09") };
 		default:
 			return { TEXT("/Game/2DAssest/UI/UI_HeadIcon.UI_HeadIcon"), TEXT("\u4E2A\u4EBA\u4FE1\u606F\uFF08C\uFF09") };
 
@@ -252,6 +254,9 @@ void UMyBondageLifeHudEntryWidget::HandleClicked()
 		break;
 	case EMyBondageLifeHudEntryAction::Wardrobe:
 		Controller->ToggleWardrobe();
+		break;
+	case EMyBondageLifeHudEntryAction::Remote:
+		Controller->ToggleRemote();
 		break;
 	default:
 		Controller->TogglePlayerInfo();

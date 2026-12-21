@@ -41,6 +41,8 @@ namespace
 			return { TEXT("/Game/2DAssest/UI/UI_Shop.UI_Shop"), TEXT("商店（N）") };
 		case EMyBondageLifeHudEntryAction::Quest:
 			return { TEXT("/Game/2DAssest/UI/UI_Quest.UI_Quest"), TEXT("任务（X）") };
+		case EMyBondageLifeHudEntryAction::Remote:
+			return { TEXT("/Game/2DAssest/UI/UI_Remote.UI_Remote"), TEXT("\u9065\u63A7\u5668\uFF08M\uFF09") };
 		default:
 			return { TEXT("/Game/2DAssest/UI/UI_HeadIcon.UI_HeadIcon"), TEXT("\u4E2A\u4EBA\u4FE1\u606F\uFF08C\uFF09") };
 		}
@@ -191,6 +193,15 @@ void UMyBondageLifeHudButtonWidget::HandleClicked()
 void UMyBondageLifeHudButtonWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+
+	// The designer instance is named WBP_HudButton_Remote; make sure it uses the new
+	// Remote action even if its serialized EntryAction value predates the enum entry.
+	if (EntryAction != EMyBondageLifeHudEntryAction::Remote
+		&& GetName().Contains(TEXT("Remote"), ESearchCase::IgnoreCase))
+	{
+		EntryAction = EMyBondageLifeHudEntryAction::Remote;
+		RefreshAppearance();
+	}
 
 	if (EntryAction == EMyBondageLifeHudEntryAction::Message)
 	{

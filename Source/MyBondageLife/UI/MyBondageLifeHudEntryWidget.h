@@ -19,7 +19,8 @@ enum class EMyBondageLifeHudEntryAction : uint8
 	Wardrobe,
 	Emote,
 	Shop,
-	Quest
+	Quest,
+	Remote
 };
 
 /**

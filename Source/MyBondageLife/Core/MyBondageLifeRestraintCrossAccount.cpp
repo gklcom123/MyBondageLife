@@ -5,6 +5,31 @@
 
 #include "MyBondageLife.h"
 
+namespace
+{
+	bool SameRemoteEntries(const TArray<FMyBondageLifeRemoteRestraintEntry>& A,
+		const TArray<FMyBondageLifeRemoteRestraintEntry>& B)
+	{
+		if (A.Num() != B.Num())
+		{
+			return false;
+		}
+		for (int32 Index = 0; Index < A.Num(); ++Index)
+		{
+			const FMyBondageLifeRemoteRestraintEntry& L = A[Index];
+			const FMyBondageLifeRemoteRestraintEntry& R = B[Index];
+			if (L.Slot != R.Slot || L.ItemId != R.ItemId || L.Gear != R.Gear
+				|| L.AllowGroup != R.AllowGroup || L.bCanControlGear != R.bCanControlGear
+				|| L.bCanChangeAllowGroup != R.bCanChangeAllowGroup
+				|| L.AllowGroupMin != R.AllowGroupMin || L.AllowGroupMax != R.AllowGroupMax)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+}
+
 /**
  *  Cross-account wardrobe access.
  *
@@ -71,6 +96,7 @@ void UMyBondageLifeAccountSubsystem::RefreshRestraintsFor(const FString& InAccou
 		ViewedRestraints.Reset();
 		ViewedLocks.Reset();
 		ViewedRestraintGears.Reset();
+		ViewedRestraintAllowGroups.Reset();
 		bHasViewedRestraints = false;
 		ViewedRestraintsAppliedRequest = ViewedRestraintsRequest;
 	}
@@ -100,6 +126,7 @@ void UMyBondageLifeAccountSubsystem::RefreshRestraintsFor(const FString& InAccou
 			Self->ViewedRestraints.Reset();
 			Self->ViewedLocks.Reset();
 			Self->ViewedRestraintGears.Reset();
+			Self->ViewedRestraintAllowGroups.Reset();
 
 			for (const TSharedPtr<FJsonValue>& Value : *Equipped)
 			{
@@ -121,6 +148,9 @@ void UMyBondageLifeAccountSubsystem::RefreshRestraintsFor(const FString& InAccou
 				double GearValue = 1.0;
 				Item->TryGetNumberField(TEXT("gear"), GearValue);
 				Self->ViewedRestraintGears.Add(SlotIndex, FMath::Clamp(static_cast<int32>(GearValue), 1, 3));
+				double AllowGroupValue = 1.0;
+				Item->TryGetNumberField(TEXT("allowGroup"), AllowGroupValue);
+				Self->ViewedRestraintAllowGroups.Add(SlotIndex, FMath::Clamp(static_cast<int32>(AllowGroupValue), 1, 4));
 
 				const TSharedPtr<FJsonObject>* LockObject = nullptr;
 				if (!Item->TryGetObjectField(TEXT("lock"), LockObject) || !LockObject || !LockObject->IsValid())
@@ -181,7 +211,157 @@ int32 UMyBondageLifeAccountSubsystem::GetViewedRestraintGear(int32 Slot) const
 	return 1;
 }
 
-void UMyBondageLifeAccountSubsystem::SetRestraintGearFor(const FString& InAccountName, int32 Slot, int32 Gear)
+int32 UMyBondageLifeAccountSubsystem::GetViewedRestraintAllowGroup(int32 Slot) const
+{
+	if (const int32* Found = ViewedRestraintAllowGroups.Find(Slot))
+	{
+		return FMath::Clamp(*Found, 1, 4);
+	}
+	return 1;
+}
+
+FMyBondageLifeRemoteRestraintEntry* UMyBondageLifeAccountSubsystem::FindRemoteRestraintEntry(const FString& InAccountName, int32 Slot)
+{
+	TArray<FMyBondageLifeRemoteRestraintEntry>* Entries = RemoteRestraints.Find(InAccountName);
+	if (!Entries)
+	{
+		return nullptr;
+	}
+	for (FMyBondageLifeRemoteRestraintEntry& Entry : *Entries)
+	{
+		if (Entry.Slot == Slot)
+		{
+			return &Entry;
+		}
+	}
+	return nullptr;
+}
+
+void UMyBondageLifeAccountSubsystem::RefreshRemoteEntryControlFlag(FMyBondageLifeRemoteRestraintEntry& Entry)
+{
+	// allowGroupMin encodes the viewer's relation: 1 = master, 2 = lover, 3 = friend, 4 = other.
+	Entry.bCanControlGear = Entry.AllowGroupMin <= Entry.AllowGroup;
+}
+
+TArray<FMyBondageLifeRemoteRestraintEntry> UMyBondageLifeAccountSubsystem::GetRemoteRestraintsFor(const FString& InAccountName) const
+{
+	if (const TArray<FMyBondageLifeRemoteRestraintEntry>* Found = RemoteRestraints.Find(InAccountName))
+	{
+		return *Found;
+	}
+	return TArray<FMyBondageLifeRemoteRestraintEntry>();
+}
+
+bool UMyBondageLifeAccountSubsystem::HasRemoteRestraintsFor(const FString& InAccountName) const
+{
+	return RemoteRestraints.Contains(InAccountName);
+}
+
+void UMyBondageLifeAccountSubsystem::RefreshRemoteRestraintsFor(const TArray<FString>& InAccountNames)
+{
+	for (const FString& RawAccount : InAccountNames)
+	{
+		const FString Target = RawAccount.TrimStartAndEnd();
+		if (Target.IsEmpty() || Target.Equals(AccountName, ESearchCase::IgnoreCase))
+		{
+			continue;
+		}
+		if (RemoteRestraintsInFlight.Contains(Target))
+		{
+			continue;
+		}
+
+		RemoteRestraintsInFlight.Add(Target);
+		const uint64 Request = ++RemoteRestraintsRequests.FindOrAdd(Target);
+		TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+		SendFriendApiRequest(TEXT("GET"), FString::Printf(TEXT("/users/%s/restraints"), *Target), nullptr,
+			[WeakThis, Target, Request](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+			{
+				UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
+				if (!Self)
+				{
+					return;
+				}
+				Self->RemoteRestraintsInFlight.Remove(Target);
+				if (!bOk || !Json.IsValid())
+				{
+					return;
+				}
+				if (Request <= Self->RemoteRestraintsAppliedRequest.FindRef(Target))
+				{
+					return;
+				}
+
+				const TArray<TSharedPtr<FJsonValue>>* Equipped = nullptr;
+				if (!Json->TryGetArrayField(TEXT("equipped"), Equipped) || !Equipped)
+				{
+					return;
+				}
+
+				TArray<FMyBondageLifeRemoteRestraintEntry> Entries;
+				for (const TSharedPtr<FJsonValue>& Value : *Equipped)
+				{
+					const TSharedPtr<FJsonObject> Item = Value.IsValid() ? Value->AsObject() : nullptr;
+					if (!Item.IsValid())
+					{
+						continue;
+					}
+
+					double SlotValue = 0.0;
+					FString ItemId;
+					if (!Item->TryGetNumberField(TEXT("slot"), SlotValue) || !Item->TryGetStringField(TEXT("itemId"), ItemId))
+					{
+						continue;
+					}
+
+					FMyBondageLifeRemoteRestraintEntry Entry;
+					Entry.Slot = FMath::Clamp(static_cast<int32>(SlotValue), 0, FMyBondageLifeRestraintCatalog::SlotCount - 1);
+					Entry.ItemId = ItemId;
+					double GearValue = 1.0;
+					Item->TryGetNumberField(TEXT("gear"), GearValue);
+					Entry.Gear = FMath::Clamp(static_cast<int32>(GearValue), 1, 3);
+					double AllowGroupValue = 1.0;
+					Item->TryGetNumberField(TEXT("allowGroup"), AllowGroupValue);
+					Entry.AllowGroup = FMath::Clamp(static_cast<int32>(AllowGroupValue), 1, 4);
+
+					const TSharedPtr<FJsonObject>* RemoteObject = nullptr;
+					if (Item->TryGetObjectField(TEXT("remote"), RemoteObject) && RemoteObject && RemoteObject->IsValid())
+					{
+						RemoteObject->Get()->TryGetBoolField(TEXT("canControlGear"), Entry.bCanControlGear);
+						RemoteObject->Get()->TryGetBoolField(TEXT("canChangeAllowGroup"), Entry.bCanChangeAllowGroup);
+						double MinValue = 4.0;
+						double MaxValue = 4.0;
+						if (RemoteObject->Get()->TryGetNumberField(TEXT("allowGroupMin"), MinValue))
+						{
+							Entry.AllowGroupMin = FMath::Clamp(static_cast<int32>(MinValue), 1, 4);
+						}
+						if (RemoteObject->Get()->TryGetNumberField(TEXT("allowGroupMax"), MaxValue))
+						{
+							Entry.AllowGroupMax = FMath::Clamp(static_cast<int32>(MaxValue), Entry.AllowGroupMin, 4);
+						}
+					}
+					if (Entry.AllowGroupMin > Entry.AllowGroupMax)
+					{
+						Entry.AllowGroupMax = Entry.AllowGroupMin;
+					}
+					Entries.Add(MoveTemp(Entry));
+				}
+
+				Self->RemoteRestraintsAppliedRequest.Add(Target, Request);
+				const TArray<FMyBondageLifeRemoteRestraintEntry>* Existing = Self->RemoteRestraints.Find(Target);
+				const bool bChanged = !Existing || !SameRemoteEntries(*Existing, Entries);
+				Self->RemoteRestraints.Add(Target, MoveTemp(Entries));
+				if (bChanged)
+				{
+					UE_LOG(LogMyBondageLife, Log, TEXT("Remote: %s -> %d slot(s) changed."), *Target,
+						Self->RemoteRestraints.FindRef(Target).Num());
+					Self->OnRemoteRestraintsChanged.Broadcast(Target);
+				}
+			});
+	}
+}
+
+void UMyBondageLifeAccountSubsystem::SetRestraintGearFor(const FString& InAccountName, int32 Slot, int32 Gear, const FString& TargetDisplayName)
 {
 	if (Slot < 0 || Slot >= FMyBondageLifeRestraintCatalog::SlotCount)
 	{
@@ -190,30 +370,71 @@ void UMyBondageLifeAccountSubsystem::SetRestraintGearFor(const FString& InAccoun
 
 	const bool bOwn = InAccountName.IsEmpty() || InAccountName.Equals(AccountName, ESearchCase::IgnoreCase);
 	const FString Target = bOwn ? FString(TEXT("me")) : InAccountName;
-	const bool bWorn = bOwn ? EquippedRestraints.Contains(Slot) : ViewedRestraints.Contains(Slot);
-	if (!bWorn)
+	FString ItemId;
+	int32 PreviousGear = 1;
+	if (bOwn)
 	{
-		return;
+		if (!EquippedRestraints.Contains(Slot))
+		{
+			return;
+		}
+		ItemId = GetEquippedRestraint(Slot);
+		PreviousGear = GetEquippedRestraintGear(Slot);
+	}
+	else
+	{
+		if (const FMyBondageLifeRemoteRestraintEntry* RemoteEntry = FindRemoteRestraintEntry(InAccountName, Slot))
+		{
+			ItemId = RemoteEntry->ItemId;
+			PreviousGear = RemoteEntry->Gear;
+		}
+		if (ItemId.IsEmpty() && ViewedAccount.Equals(InAccountName, ESearchCase::IgnoreCase))
+		{
+			if (const FString* ViewedItem = ViewedRestraints.Find(Slot))
+			{
+				ItemId = *ViewedItem;
+				PreviousGear = GetViewedRestraintGear(Slot);
+			}
+		}
+		if (ItemId.IsEmpty())
+		{
+			return;
+		}
 	}
 
-	const int32 PreviousGear = bOwn ? GetEquippedRestraintGear(Slot) : GetViewedRestraintGear(Slot);
 	const int32 NewGear = FMath::Clamp(Gear, 1, 3);
+	const bool bViewedTarget = !bOwn && ViewedAccount.Equals(InAccountName, ESearchCase::IgnoreCase);
 	if (bOwn)
 	{
 		EquippedRestraintGears.Add(Slot, NewGear);
 	}
 	else
 	{
-		ViewedRestraintGears.Add(Slot, NewGear);
+		if (FMyBondageLifeRemoteRestraintEntry* RemoteEntry = FindRemoteRestraintEntry(InAccountName, Slot))
+		{
+			RemoteEntry->Gear = NewGear;
+		}
+		if (bViewedTarget)
+		{
+			ViewedRestraintGears.Add(Slot, NewGear);
+		}
 	}
-	OnRestraintsChanged.Broadcast();
+	if (bOwn || bViewedTarget)
+	{
+		OnRestraintsChanged.Broadcast();
+	}
+	if (!bOwn)
+	{
+		OnRemoteRestraintsChanged.Broadcast(InAccountName);
+	}
 
 	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
 	Body->SetNumberField(TEXT("gear"), NewGear);
 	const FString Path = FString::Printf(TEXT("/users/%s/restraints/%d/gear"), *Target, Slot);
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 	SendFriendApiRequest(TEXT("PUT"), Path, Body,
-		[WeakThis, Target, Slot, NewGear, PreviousGear, bOwn](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, Target, InAccountName, Slot, NewGear, PreviousGear, bOwn, bViewedTarget, ItemId, TargetDisplayName]
+		(bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
 			if (!Self)
@@ -222,14 +443,47 @@ void UMyBondageLifeAccountSubsystem::SetRestraintGearFor(const FString& InAccoun
 			}
 			if (bOk)
 			{
+				int32 ConfirmedGear = NewGear;
 				double ReturnedGear = 0.0;
 				if (Json && Json->TryGetNumberField(TEXT("gear"), ReturnedGear))
 				{
-					const int32 ConfirmedGear = FMath::Clamp(static_cast<int32>(ReturnedGear), 1, 3);
-					if (bOwn) { Self->EquippedRestraintGears.Add(Slot, ConfirmedGear); }
-					else { Self->ViewedRestraintGears.Add(Slot, ConfirmedGear); }
+					ConfirmedGear = FMath::Clamp(static_cast<int32>(ReturnedGear), 1, 3);
 				}
-				// 服务端已更新，下一次实时事件/同步会带回完整权威数据。
+				if (bOwn)
+				{
+					Self->EquippedRestraintGears.Add(Slot, ConfirmedGear);
+				}
+				else
+				{
+					if (FMyBondageLifeRemoteRestraintEntry* RemoteEntry = Self->FindRemoteRestraintEntry(InAccountName, Slot))
+					{
+						RemoteEntry->Gear = ConfirmedGear;
+						double ReturnedAllowGroup = 0.0;
+						if (Json && Json->TryGetNumberField(TEXT("allowGroup"), ReturnedAllowGroup))
+						{
+							RemoteEntry->AllowGroup = FMath::Clamp(static_cast<int32>(ReturnedAllowGroup), 1, 4);
+							Self->RefreshRemoteEntryControlFlag(*RemoteEntry);
+						}
+					}
+					if (bViewedTarget)
+					{
+						Self->ViewedRestraintGears.Add(Slot, ConfirmedGear);
+						double ReturnedAllowGroup = 0.0;
+						if (Json && Json->TryGetNumberField(TEXT("allowGroup"), ReturnedAllowGroup))
+						{
+							Self->ViewedRestraintAllowGroups.Add(Slot, FMath::Clamp(static_cast<int32>(ReturnedAllowGroup), 1, 4));
+						}
+					}
+				}
+				if (bOwn || bViewedTarget)
+				{
+					Self->OnRestraintsChanged.Broadcast();
+				}
+				if (!bOwn)
+				{
+					Self->OnRemoteRestraintsChanged.Broadcast(InAccountName);
+				}
+				Self->AnnounceGearChange(bOwn ? FString() : InAccountName, ItemId, ConfirmedGear, TargetDisplayName);
 				return;
 			}
 
@@ -242,11 +496,157 @@ void UMyBondageLifeAccountSubsystem::SetRestraintGearFor(const FString& InAccoun
 					Self->EquippedRestraintGears.Add(Slot, PreviousGear);
 				}
 			}
-			else if (Self->GetViewedRestraintGear(Slot) == NewGear)
+			else
 			{
-				Self->ViewedRestraintGears.Add(Slot, PreviousGear);
+				if (FMyBondageLifeRemoteRestraintEntry* RemoteEntry = Self->FindRemoteRestraintEntry(InAccountName, Slot))
+				{
+					if (RemoteEntry->Gear == NewGear)
+					{
+						RemoteEntry->Gear = PreviousGear;
+					}
+				}
+				if (bViewedTarget && Self->GetViewedRestraintGear(Slot) == NewGear)
+				{
+					Self->ViewedRestraintGears.Add(Slot, PreviousGear);
+				}
 			}
-			Self->OnRestraintsChanged.Broadcast();
+			if (bOwn || bViewedTarget)
+			{
+				Self->OnRestraintsChanged.Broadcast();
+			}
+			if (!bOwn)
+			{
+				Self->OnRemoteRestraintsChanged.Broadcast(InAccountName);
+			}
+		});
+}
+
+void UMyBondageLifeAccountSubsystem::SetRestraintAllowGroupFor(const FString& InAccountName, int32 Slot, int32 AllowGroup)
+{
+	if (Slot < 0 || Slot >= FMyBondageLifeRestraintCatalog::SlotCount)
+	{
+		return;
+	}
+
+	const bool bOwn = InAccountName.IsEmpty() || InAccountName.Equals(AccountName, ESearchCase::IgnoreCase);
+	const FString Target = bOwn ? FString(TEXT("me")) : InAccountName;
+	const int32 NewGroup = FMath::Clamp(AllowGroup, 1, 4);
+	const bool bViewedTarget = !bOwn && ViewedAccount.Equals(InAccountName, ESearchCase::IgnoreCase);
+	int32 PreviousGroup = 1;
+	if (bOwn)
+	{
+		if (!EquippedRestraints.Contains(Slot))
+		{
+			return;
+		}
+		PreviousGroup = GetEquippedRestraintAllowGroup(Slot);
+		EquippedRestraintAllowGroups.Add(Slot, NewGroup);
+		OnRestraintsChanged.Broadcast();
+	}
+	else
+	{
+		FMyBondageLifeRemoteRestraintEntry* RemoteEntry = FindRemoteRestraintEntry(InAccountName, Slot);
+		const bool bViewedSlot = bViewedTarget && ViewedRestraints.Contains(Slot);
+		if (!RemoteEntry && !bViewedSlot)
+		{
+			return;
+		}
+		if (RemoteEntry)
+		{
+			PreviousGroup = RemoteEntry->AllowGroup;
+			RemoteEntry->AllowGroup = NewGroup;
+			RefreshRemoteEntryControlFlag(*RemoteEntry);
+		}
+		if (bViewedSlot)
+		{
+			if (!RemoteEntry)
+			{
+				PreviousGroup = GetViewedRestraintAllowGroup(Slot);
+			}
+			ViewedRestraintAllowGroups.Add(Slot, NewGroup);
+			OnRestraintsChanged.Broadcast();
+		}
+		OnRemoteRestraintsChanged.Broadcast(InAccountName);
+	}
+
+	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetNumberField(TEXT("allowGroup"), NewGroup);
+	const FString Path = FString::Printf(TEXT("/users/%s/restraints/%d/allow-group"), *Target, Slot);
+	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	SendFriendApiRequest(TEXT("PUT"), Path, Body,
+		[WeakThis, Target, InAccountName, Slot, NewGroup, PreviousGroup, bOwn, bViewedTarget]
+		(bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		{
+			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
+			if (!Self)
+			{
+				return;
+			}
+			if (bOk)
+			{
+				int32 ConfirmedGroup = NewGroup;
+				double ReturnedGroup = 0.0;
+				if (Json && Json->TryGetNumberField(TEXT("allowGroup"), ReturnedGroup))
+				{
+					ConfirmedGroup = FMath::Clamp(static_cast<int32>(ReturnedGroup), 1, 4);
+				}
+				if (bOwn)
+				{
+					Self->EquippedRestraintAllowGroups.Add(Slot, ConfirmedGroup);
+				}
+				else
+				{
+					if (FMyBondageLifeRemoteRestraintEntry* RemoteEntry = Self->FindRemoteRestraintEntry(InAccountName, Slot))
+					{
+						RemoteEntry->AllowGroup = ConfirmedGroup;
+						Self->RefreshRemoteEntryControlFlag(*RemoteEntry);
+					}
+					if (bViewedTarget)
+					{
+						Self->ViewedRestraintAllowGroups.Add(Slot, ConfirmedGroup);
+					}
+				}
+				if (bOwn || bViewedTarget)
+				{
+					Self->OnRestraintsChanged.Broadcast();
+				}
+				if (!bOwn)
+				{
+					Self->OnRemoteRestraintsChanged.Broadcast(InAccountName);
+				}
+				return;
+			}
+
+			UE_LOG(LogMyBondageLife, Warning, TEXT("Restraint allow-group: save failed %s slot=%d group=%d (%d)."),
+				*Target, Slot, NewGroup, StatusCode);
+			if (bOwn)
+			{
+				if (Self->GetEquippedRestraintAllowGroup(Slot) == NewGroup)
+				{
+					Self->EquippedRestraintAllowGroups.Add(Slot, PreviousGroup);
+				}
+				Self->OnRestraintsChanged.Broadcast();
+			}
+			else
+			{
+				if (FMyBondageLifeRemoteRestraintEntry* RemoteEntry = Self->FindRemoteRestraintEntry(InAccountName, Slot))
+				{
+					if (RemoteEntry->AllowGroup == NewGroup)
+					{
+						RemoteEntry->AllowGroup = PreviousGroup;
+						Self->RefreshRemoteEntryControlFlag(*RemoteEntry);
+					}
+				}
+				if (bViewedTarget && Self->GetViewedRestraintAllowGroup(Slot) == NewGroup)
+				{
+					Self->ViewedRestraintAllowGroups.Add(Slot, PreviousGroup);
+				}
+				if (bViewedTarget)
+				{
+					Self->OnRestraintsChanged.Broadcast();
+				}
+				Self->OnRemoteRestraintsChanged.Broadcast(InAccountName);
+			}
 		});
 }
 

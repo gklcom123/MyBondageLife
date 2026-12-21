@@ -511,10 +511,16 @@ void UMyBondageLifeAccountSubsystem::LogOut()
 	bRulesCanEdit = false;
 	EquippedRestraints.Reset();
 	EquippedRestraintGears.Reset();
+	EquippedRestraintAllowGroups.Reset();
 	RestraintLocks.Reset();
 	ViewedRestraints.Reset();
 	ViewedLocks.Reset();
 	ViewedRestraintGears.Reset();
+	ViewedRestraintAllowGroups.Reset();
+	RemoteRestraints.Reset();
+	RemoteRestraintsRequests.Reset();
+	RemoteRestraintsAppliedRequest.Reset();
+	RemoteRestraintsInFlight.Reset();
 	OwnRestraintColors.Reset();
 	EquippedOutfits.Reset();
 	++OwnOutfitSnapshotRevision;
@@ -1666,6 +1672,7 @@ void UMyBondageLifeAccountSubsystem::RefreshRestraints()
 
 			Self->EquippedRestraints.Reset();
 			Self->EquippedRestraintGears.Reset();
+			Self->EquippedRestraintAllowGroups.Reset();
 			Self->RestraintLocks.Reset();
 			Self->OwnRestraintColors.Reset();
 
@@ -1692,6 +1699,9 @@ void UMyBondageLifeAccountSubsystem::RefreshRestraints()
 					double GearValue = 1.0;
 					Item->TryGetNumberField(TEXT("gear"), GearValue);
 					Self->EquippedRestraintGears.Add(SlotIndex, FMath::Clamp(static_cast<int32>(GearValue), 1, 3));
+					double AllowGroupValue = 1.0;
+					Item->TryGetNumberField(TEXT("allowGroup"), AllowGroupValue);
+					Self->EquippedRestraintAllowGroups.Add(SlotIndex, FMath::Clamp(static_cast<int32>(AllowGroupValue), 1, 4));
 
 					TMap<int32, FString> RestraintCols;
 					ParseOutfitColors(Item, RestraintCols);
@@ -1802,6 +1812,44 @@ void UMyBondageLifeAccountSubsystem::AnnounceLockChange(const FString& Target, i
 	Pawn->ServerAnnounceSystemMessage(Message);
 }
 
+void UMyBondageLifeAccountSubsystem::AnnounceGearChange(const FString& TargetAccount, const FString& ItemId, int32 NewGear, const FString& TargetDisplayName)
+{
+	const auto* Item = ItemId.IsEmpty() ? nullptr : FMyBondageLifeRestraintCatalog::Find(FName(*ItemId));
+	auto* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr;
+	auto* Pawn = PC ? Cast<AMyBondageLifeCharacter>(PC->GetPawn()) : nullptr;
+	if (!Item || !Pawn || NewGear < 1)
+	{
+		return;
+	}
+
+	const bool bSelf = TargetAccount.IsEmpty() || TargetAccount.Equals(AccountName, ESearchCase::IgnoreCase);
+	const FString Actor = CharacterName.IsEmpty() ? AccountName : CharacterName;
+	FString TargetCharacterName = bSelf ? Actor : TargetDisplayName;
+	if (!bSelf && TargetCharacterName.IsEmpty())
+	{
+		FMyBondageLifeFriendEntry Entry;
+		if (GetFriendEntry(TargetAccount, Entry) && !Entry.CharacterName.IsEmpty())
+		{
+			TargetCharacterName = Entry.CharacterName;
+		}
+		else if (const FMyBondageLifeUserProfile* Profile = UserProfiles.Find(TargetAccount))
+		{
+			if (!Profile->CharacterName.IsEmpty())
+			{
+				TargetCharacterName = Profile->CharacterName;
+			}
+		}
+		else
+		{
+			TargetCharacterName = TargetAccount;
+		}
+	}
+
+	const FString Message = FString::Printf(TEXT("%s\u8C03\u8282\u4E86%s\u7684[%s]\u6863\u4F4D\u8FBE\u5230%d\u6863"),
+		*Actor, *TargetCharacterName, *Item->Name, NewGear);
+	Pawn->ServerAnnounceSystemMessage(Message);
+}
+
 void UMyBondageLifeAccountSubsystem::EquipRestraint(int32 Slot, const FString& ItemId)
 {
 	if (Slot < 0 || Slot >= FMyBondageLifeRestraintCatalog::SlotCount || ItemId.IsEmpty())
@@ -1812,6 +1860,7 @@ void UMyBondageLifeAccountSubsystem::EquipRestraint(int32 Slot, const FString& I
 	// Optimistic local update so the character changes immediately.
 	EquippedRestraints.Add(Slot, ItemId);
 	EquippedRestraintGears.Add(Slot, 1);
+	EquippedRestraintAllowGroups.Add(Slot, 1);
 	OnRestraintsChanged.Broadcast();
 
 	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
@@ -1854,6 +1903,7 @@ void UMyBondageLifeAccountSubsystem::UnequipRestraint(int32 Slot)
 	const FString RemovedItemId = GetEquippedRestraint(Slot);
 	EquippedRestraints.Remove(Slot);
 	EquippedRestraintGears.Remove(Slot);
+	EquippedRestraintAllowGroups.Remove(Slot);
 	OnRestraintsChanged.Broadcast();
 
 	// 前置被解除：依赖它的拘束一并解除（无视锁）。
@@ -1915,6 +1965,15 @@ int32 UMyBondageLifeAccountSubsystem::GetEquippedRestraintGear(int32 Slot) const
 	if (const int32* Found = EquippedRestraintGears.Find(Slot))
 	{
 		return FMath::Clamp(*Found, 1, 3);
+	}
+	return 1;
+}
+
+int32 UMyBondageLifeAccountSubsystem::GetEquippedRestraintAllowGroup(int32 Slot) const
+{
+	if (const int32* Found = EquippedRestraintAllowGroups.Find(Slot))
+	{
+		return FMath::Clamp(*Found, 1, 4);
 	}
 	return 1;
 }

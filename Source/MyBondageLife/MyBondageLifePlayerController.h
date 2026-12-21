@@ -20,6 +20,7 @@ class UMyBondageLifePlayerInfoWidget;
 class UMyBondageLifeFriendListWidget;
 class UMyBondageLifeWardrobeWidget;
 class UMyBondageLifeSettingsWidget;
+class UMyBondageLifeRemoteWidget;
 class AMyBondageLifeCharacter;
 class AMyBondageLifeSeatBase;
 
@@ -675,6 +676,18 @@ public:
 
 	void ToggleEmoteList();
 
+	/** Remote control panel (M key and the bottom HUD entry). */
+	void ToggleRemote();
+
+	UFUNCTION()
+	void HandleRemoteKeyPressed();
+
+	UFUNCTION()
+	void HandleRemotePanelClosed();
+
+	UFUNCTION()
+	void CloseRemotePanel();
+
 	UFUNCTION()
 	void HandleHudButtonClicked(EMyBondageLifeHudEntryAction Action);
 
@@ -809,6 +822,9 @@ public:
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UMyBondageLifeEmoteListWidget> EmoteListWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMyBondageLifeRemoteWidget> RemoteWidget;
 
 	/** 右键点椅子：坐下 / 起身。 */
 	UFUNCTION()
@@ -1086,6 +1102,8 @@ public:
 	bool bMessageCenterOpen = false;
 
 	bool bEmotePanelOpen = false;
+
+	bool bRemotePanelOpen = false;
 
 	UFUNCTION()
 	void HandleMessageKeyPressed();

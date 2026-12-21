@@ -353,6 +353,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMyBondageLifeHairChanged, int32, Ne
 
 /** Raised when the equipped restraints changed. */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMyBondageLifeRestraintsChanged);
+/** A remote-panel snapshot for one account was refreshed. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMyBondageLifeRemoteRestraintsChanged, const FString&, AccountName);
 
 /** Lock state of one restraint slot, as computed by the server. */
 USTRUCT(BlueprintType)
@@ -383,6 +385,39 @@ struct FMyBondageLifeRestraintLock
 	/** MASTER_ONLY / NOT_YOUR_LOCK / PASSWORD_REQUIRED / TIMED_LOCKED, empty when unlockable. */
 	UPROPERTY(BlueprintReadOnly, Category = "Restraint")
 	FString UnlockReason;
+};
+
+/** One worn restraint as seen by the remote panel for another account. */
+USTRUCT(BlueprintType)
+struct FMyBondageLifeRemoteRestraintEntry
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Restraint")
+	int32 Slot = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Restraint")
+	FString ItemId;
+
+	/** Current gear, 1..3. */
+	UPROPERTY(BlueprintReadOnly, Category = "Restraint")
+	int32 Gear = 1;
+
+	/** Current remote audience: 1=A, 2=B, 3=C, 4=D. */
+	UPROPERTY(BlueprintReadOnly, Category = "Restraint")
+	int32 AllowGroup = 1;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Restraint")
+	bool bCanControlGear = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Restraint")
+	bool bCanChangeAllowGroup = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Restraint")
+	int32 AllowGroupMin = 4;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Restraint")
+	int32 AllowGroupMax = 4;
 };
 
 /** Raised when a public profile was fetched or refreshed. */
@@ -851,6 +886,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restraint")
 	int32 GetEquippedRestraintGear(int32 Slot) const;
 
+	/** Current remote audience (1..4) of the worn restraint in a slot; default 1. */
+	UFUNCTION(BlueprintPure, Category = "Restraint")
+	int32 GetEquippedRestraintAllowGroup(int32 Slot) const;
+
 	//~ Restraint locks -----------------------------------------------------
 
 	/** True when the slot currently carries an active lock. */
@@ -875,6 +914,9 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Restraint")
 	FMyBondageLifeRestraintsChanged OnRestraintsChanged;
+
+	UPROPERTY(BlueprintAssignable, Category = "Restraint")
+	FMyBondageLifeRemoteRestraintsChanged OnRemoteRestraintsChanged;
 
 	UPROPERTY(BlueprintAssignable, Category = "Account")
 	FMyBondageLifeHairChanged OnHairChanged;
@@ -943,6 +985,20 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restraint")
 	int32 GetViewedRestraintGear(int32 Slot) const;
 
+	/** Current remote audience of that account's worn restraint in a slot; default 1. */
+	UFUNCTION(BlueprintPure, Category = "Restraint")
+	int32 GetViewedRestraintAllowGroup(int32 Slot) const;
+
+	/** GET /users/{account}/restraints for the remote panel (multiple accounts allowed). */
+	UFUNCTION(BlueprintCallable, Category = "Restraint")
+	void RefreshRemoteRestraintsFor(const TArray<FString>& InAccountNames);
+
+	/** Last remote-panel snapshot for an account (copy). */
+	UFUNCTION(BlueprintPure, Category = "Restraint")
+	TArray<FMyBondageLifeRemoteRestraintEntry> GetRemoteRestraintsFor(const FString& InAccountName) const;
+
+	bool HasRemoteRestraintsFor(const FString& InAccountName) const;
+
 	/** Writes into another account's wardrobe (PUT /users/{account}/restraints/{slot}). */
 	UFUNCTION(BlueprintCallable, Category = "Restraint")
 	void EquipRestraintFor(const FString& InAccountName, int32 Slot, const FString& ItemId);
@@ -958,7 +1014,11 @@ public:
 
 	/** Writes a restraint gear (PUT /users/{account}/restraints/{slot}/gear); empty Owner = self. */
 	UFUNCTION(BlueprintCallable, Category = "Restraint")
-	void SetRestraintGearFor(const FString& InAccountName, int32 Slot, int32 Gear);
+	void SetRestraintGearFor(const FString& InAccountName, int32 Slot, int32 Gear, const FString& TargetDisplayName = FString());
+
+	/** PUT /users/{account}/restraints/{slot}/allow-group */
+	UFUNCTION(BlueprintCallable, Category = "Restraint")
+	void SetRestraintAllowGroupFor(const FString& InAccountName, int32 Slot, int32 AllowGroup);
 
 	/** Updates the cached entry and broadcasts the change. */
 	UFUNCTION(BlueprintCallable, Category = "Friends")
@@ -1131,6 +1191,10 @@ private:
 		const TSharedPtr<class FJsonObject>& Body,
 		TFunction<void(bool bOk, int32 StatusCode, const TSharedPtr<class FJsonObject>& Json)>&& OnDone);
 
+	FMyBondageLifeRemoteRestraintEntry* FindRemoteRestraintEntry(const FString& InAccountName, int32 Slot);
+	void RefreshRemoteEntryControlFlag(FMyBondageLifeRemoteRestraintEntry& Entry);
+	void AnnounceGearChange(const FString& TargetAccount, const FString& ItemId, int32 NewGear, const FString& TargetDisplayName);
+
 	using FBodyRequestCallback = TFunction<void(bool, int32, const TSharedPtr<FJsonObject>&)>;
 	struct FQueuedBodyRequest
 	{
@@ -1205,6 +1269,9 @@ private:
 	/** Slot -> current gear (1..3). */
 	TMap<int32, int32> EquippedRestraintGears;
 
+	/** Slot -> remote audience (1..4). */
+	TMap<int32, int32> EquippedRestraintAllowGroups;
+
 	TArray<FString> PendingPersonalSystemMessages;
 	FString ViewedAccount;
 	uint64 ViewedRestraintsRequest = 0;
@@ -1213,6 +1280,13 @@ private:
 	TMap<int32, FString> ViewedRestraints;
 	TMap<int32, FMyBondageLifeRestraintLock> ViewedLocks;
 	TMap<int32, int32> ViewedRestraintGears;
+	TMap<int32, int32> ViewedRestraintAllowGroups;
+
+	/** Remote panel: account -> worn restraints snapshot (with server-computed remote flags). */
+	TMap<FString, TArray<FMyBondageLifeRemoteRestraintEntry>> RemoteRestraints;
+	TMap<FString, uint64> RemoteRestraintsRequests;
+	TMap<FString, uint64> RemoteRestraintsAppliedRequest;
+	TSet<FString> RemoteRestraintsInFlight;
 
 	/** Friend list, refreshed from GET /friends. */
 	TArray<FMyBondageLifeFriendEntry> Friends;
