@@ -207,6 +207,7 @@ void AMyBondageLifeCharacter::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	DOREPLIFETIME(AMyBondageLifeCharacter, RestraintSlots);
 	DOREPLIFETIME(AMyBondageLifeCharacter, RestraintItemIds);
 	DOREPLIFETIME(AMyBondageLifeCharacter, RestraintGears);
+	DOREPLIFETIME(AMyBondageLifeCharacter, RestraintOnStates);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bRestraintArm);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bRestraintInGag);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bRestraintBlind);
@@ -876,6 +877,17 @@ void AMyBondageLifeCharacter::SetRestraintGears(const TArray<int32>& InGears)
 	ApplyRestraints();
 }
 
+void AMyBondageLifeCharacter::SetRestraintOnStates(const TArray<uint8>& InStates)
+{
+	if (RestraintOnStates == InStates)
+	{
+		return;
+	}
+
+	RestraintOnStates = InStates;
+	ApplyRestraints();
+}
+
 void AMyBondageLifeCharacter::OnRep_Restraints()
 {
 	ApplyRestraints();
@@ -937,6 +949,7 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 		const int32 CurrentGear = FMath::Clamp(
 			RestraintGears.IsValidIndex(Index) ? RestraintGears[Index] : 1,
 			1, Item->GetEffectiveMaxGear());
+		const bool bIsOn = !RestraintOnStates.IsValidIndex(Index) || RestraintOnStates[Index] != 0;
 
 		bRestraintArm |= Item->bRestraintArm;
 		bRestraintInGag |= Item->bInGag;
@@ -957,10 +970,13 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 			NewLegBoundType = static_cast<uint8>(FMath::Max<int32>(NewLegBoundType, Item->LegBoundType));
 		}
 		bCantMove |= Item->bCantMove;
-		RestraintElecTotal += FMath::Max(0.0f, Item->GetElecForGear(CurrentGear));
+		if (bIsOn)
+		{
+			RestraintElecTotal += FMath::Max(0.0f, Item->GetElecForGear(CurrentGear));
+		}
 		bDerivedPetMode |= Item->bInPetMode;
 
-		if (HasAuthority() && Item->SoundPlayCd > 0.0f && !Item->Sound.IsNull())
+		if (bIsOn && HasAuthority() && Item->SoundPlayCd > 0.0f && !Item->Sound.IsNull())
 		{
 			FMyBondageLifeRestraintSoundTimer Timer;
 			Timer.SoundPath = Item->Sound.ToSoftObjectPath().ToString();
@@ -1408,6 +1424,11 @@ void AMyBondageLifeCharacter::ApplyRestraintGearMorphs()
 			? FMyBondageLifeRestraintCatalog::Find(RestraintItemIds[Index]) : nullptr;
 		int32 Gear = (Index != INDEX_NONE && RestraintGears.IsValidIndex(Index)) ? RestraintGears[Index] : 1;
 		Gear = FMath::Clamp(Gear, 1, Item ? Item->GetEffectiveMaxGear() : 3);
+		const bool bIsOn = Index == INDEX_NONE || !RestraintOnStates.IsValidIndex(Index) || RestraintOnStates[Index] != 0;
+		if (!bIsOn)
+		{
+			Gear = 1;
+		}
 
 		// Gear_1 / Gear_2 的组合规则（1颗/3颗/5颗 分别就是 1档/2档/3档）：
 		//   1 档 -> Gear_1=1, Gear_2=0

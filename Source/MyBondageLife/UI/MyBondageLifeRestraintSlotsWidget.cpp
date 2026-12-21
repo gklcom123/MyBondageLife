@@ -407,22 +407,27 @@ void UMyBondageLifeRestraintSlotsWidget::RefreshSlots()
 			const int32 CurrentGear = bOther
 				? Account->GetViewedRestraintGear(SlotIndex)
 				: Account->GetEquippedRestraintGear(SlotIndex);
+			const bool bIsOn = bOther
+				? Account->GetViewedRestraintIsOn(SlotIndex)
+				: Account->GetEquippedRestraintIsOn(SlotIndex);
 			const FString DisplayName = FMyBondageLifeRestraintCatalog::GetDisplayName(Item->ItemId);
 
 			const float Libido = Item->GetLibidoForGear(CurrentGear);
 			if (Libido > 0.0f)
 			{
-				LibidoTotal += Libido;
+				const float EffectiveLibido = bIsOn ? Libido : 0.0f;
+				LibidoTotal += EffectiveLibido;
 				LibidoLines.Add(FString::Printf(
 					TEXT("\u00B7%s\uFF1A%s/\u79D2\u00B7"),
-					*DisplayName, *FormatStatNumber(Libido)));
+					*DisplayName, *FormatStatNumber(EffectiveLibido)));
 			}
 
 			const float Elec = Item->GetElecForGear(CurrentGear);
 			if (Elec > 0.0f)
 			{
-				ElecTotal += Elec;
-				const float ItemInterval = 60.0f / Elec;
+				const float EffectiveElec = bIsOn ? Elec : 0.0f;
+				ElecTotal += EffectiveElec;
+				const float ItemInterval = EffectiveElec > 0.0f ? 60.0f / EffectiveElec : 0.0f;
 				ElecLines.Add(FString::Printf(
 					TEXT("\u00B7%s\uFF1A%s\u79D2/1\u6B21\u00B7"),
 					*DisplayName, *FormatStatNumber(ItemInterval)));

@@ -512,11 +512,13 @@ void UMyBondageLifeAccountSubsystem::LogOut()
 	EquippedRestraints.Reset();
 	EquippedRestraintGears.Reset();
 	EquippedRestraintAllowGroups.Reset();
+	EquippedRestraintOnStates.Reset();
 	RestraintLocks.Reset();
 	ViewedRestraints.Reset();
 	ViewedLocks.Reset();
 	ViewedRestraintGears.Reset();
 	ViewedRestraintAllowGroups.Reset();
+	ViewedRestraintOnStates.Reset();
 	RemoteRestraints.Reset();
 	RemoteRestraintsRequests.Reset();
 	RemoteRestraintsAppliedRequest.Reset();
@@ -1673,6 +1675,7 @@ void UMyBondageLifeAccountSubsystem::RefreshRestraints()
 			Self->EquippedRestraints.Reset();
 			Self->EquippedRestraintGears.Reset();
 			Self->EquippedRestraintAllowGroups.Reset();
+			Self->EquippedRestraintOnStates.Reset();
 			Self->RestraintLocks.Reset();
 			Self->OwnRestraintColors.Reset();
 
@@ -1702,6 +1705,9 @@ void UMyBondageLifeAccountSubsystem::RefreshRestraints()
 					double AllowGroupValue = 1.0;
 					Item->TryGetNumberField(TEXT("allowGroup"), AllowGroupValue);
 					Self->EquippedRestraintAllowGroups.Add(SlotIndex, FMath::Clamp(static_cast<int32>(AllowGroupValue), 1, 4));
+					bool bIsOn = true;
+					Item->TryGetBoolField(TEXT("isOn"), bIsOn);
+					Self->EquippedRestraintOnStates.Add(SlotIndex, bIsOn);
 
 					TMap<int32, FString> RestraintCols;
 					ParseOutfitColors(Item, RestraintCols);
@@ -1850,6 +1856,45 @@ void UMyBondageLifeAccountSubsystem::AnnounceGearChange(const FString& TargetAcc
 	Pawn->ServerAnnounceSystemMessage(Message);
 }
 
+void UMyBondageLifeAccountSubsystem::AnnouncePowerChange(const FString& TargetAccount, const FString& ItemId, bool bIsOn, const FString& TargetDisplayName)
+{
+	const auto* Item = ItemId.IsEmpty() ? nullptr : FMyBondageLifeRestraintCatalog::Find(FName(*ItemId));
+	auto* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr;
+	auto* Pawn = PC ? Cast<AMyBondageLifeCharacter>(PC->GetPawn()) : nullptr;
+	if (!Item || !Pawn)
+	{
+		return;
+	}
+
+	const bool bSelf = TargetAccount.IsEmpty() || TargetAccount.Equals(AccountName, ESearchCase::IgnoreCase);
+	const FString Actor = CharacterName.IsEmpty() ? AccountName : CharacterName;
+	FString TargetCharacterName = bSelf ? Actor : TargetDisplayName;
+	if (!bSelf && TargetCharacterName.IsEmpty())
+	{
+		FMyBondageLifeFriendEntry Entry;
+		if (GetFriendEntry(TargetAccount, Entry) && !Entry.CharacterName.IsEmpty())
+		{
+			TargetCharacterName = Entry.CharacterName;
+		}
+		else if (const FMyBondageLifeUserProfile* Profile = UserProfiles.Find(TargetAccount))
+		{
+			if (!Profile->CharacterName.IsEmpty())
+			{
+				TargetCharacterName = Profile->CharacterName;
+			}
+		}
+		else
+		{
+			TargetCharacterName = TargetAccount;
+		}
+	}
+
+	const FString Message = bIsOn
+		? FString::Printf(TEXT("%s\u6253\u5F00\u4E86%s\u7684%s"), *Actor, *TargetCharacterName, *Item->Name)
+		: FString::Printf(TEXT("%s\u5173\u95ED\u4E86%s\u7684%s"), *Actor, *TargetCharacterName, *Item->Name);
+	Pawn->ServerAnnounceSystemMessage(Message);
+}
+
 void UMyBondageLifeAccountSubsystem::EquipRestraint(int32 Slot, const FString& ItemId)
 {
 	if (Slot < 0 || Slot >= FMyBondageLifeRestraintCatalog::SlotCount || ItemId.IsEmpty())
@@ -1861,6 +1906,7 @@ void UMyBondageLifeAccountSubsystem::EquipRestraint(int32 Slot, const FString& I
 	EquippedRestraints.Add(Slot, ItemId);
 	EquippedRestraintGears.Add(Slot, 1);
 	EquippedRestraintAllowGroups.Add(Slot, 1);
+	EquippedRestraintOnStates.Add(Slot, true);
 	OnRestraintsChanged.Broadcast();
 
 	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
@@ -1904,6 +1950,7 @@ void UMyBondageLifeAccountSubsystem::UnequipRestraint(int32 Slot)
 	EquippedRestraints.Remove(Slot);
 	EquippedRestraintGears.Remove(Slot);
 	EquippedRestraintAllowGroups.Remove(Slot);
+	EquippedRestraintOnStates.Remove(Slot);
 	OnRestraintsChanged.Broadcast();
 
 	// 前置被解除：依赖它的拘束一并解除（无视锁）。
@@ -1976,6 +2023,15 @@ int32 UMyBondageLifeAccountSubsystem::GetEquippedRestraintAllowGroup(int32 Slot)
 		return FMath::Clamp(*Found, 1, 4);
 	}
 	return 1;
+}
+
+bool UMyBondageLifeAccountSubsystem::GetEquippedRestraintIsOn(int32 Slot) const
+{
+	if (const bool* Found = EquippedRestraintOnStates.Find(Slot))
+	{
+		return *Found;
+	}
+	return true;
 }
 
 bool UMyBondageLifeAccountSubsystem::HasRestraintLock(int32 Slot) const

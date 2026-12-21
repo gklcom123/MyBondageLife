@@ -11,6 +11,7 @@ class UButton;
 class UImage;
 class UPanelWidget;
 class UTextBlock;
+class UTexture2D;
 class UWidget;
 struct FMyBondageLifeRestraintItem;
 
@@ -18,6 +19,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FMyBondageLifeRemoteGearRequested,
 	const FString&, OwnerAccount, int32, Slot, int32, NewGear, const FString&, TargetDisplayName);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FMyBondageLifeRemoteAllowGroupRequested,
 	const FString&, OwnerAccount, int32, Slot, int32, NewAllowGroup);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FMyBondageLifeRemotePowerRequested,
+	const FString&, OwnerAccount, int32, Slot, bool, bNewIsOn, const FString&, TargetDisplayName);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMyBondageLifeRemoteCloseRequested);
 
 /** One worn restraint in the remote panel (WBP_RemoteRow). */
@@ -44,6 +47,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Remote")
 	FMyBondageLifeRemoteAllowGroupRequested OnAllowGroupRequested;
 
+	UPROPERTY(BlueprintAssignable, Category = "Remote")
+	FMyBondageLifeRemotePowerRequested OnPowerRequested;
+
 protected:
 
 	UFUNCTION()
@@ -55,6 +61,9 @@ protected:
 	UFUNCTION()
 	void HandleAllowSwitchClicked();
 
+	UFUNCTION()
+	void HandleSwitchClicked();
+
 	void ApplyVisualState();
 
 	UPROPERTY(Transient) TObjectPtr<UImage> IconImage;
@@ -65,7 +74,10 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<UButton> UpButton;
 	UPROPERTY(Transient) TObjectPtr<UButton> DownButton;
 	UPROPERTY(Transient) TObjectPtr<UButton> AllowSwitchButton;
+	UPROPERTY(Transient) TObjectPtr<UButton> SwitchButton;
 	UPROPERTY(Transient) TObjectPtr<UButton> SelectButton;
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> SwitchOnTexture;
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> SwitchOffTexture;
 
 	FString OwnerAccount;
 	FString TargetDisplayName;
@@ -78,6 +90,7 @@ protected:
 	bool bOwnRow = false;
 	bool bCanControlGear = false;
 	bool bCanChangeAllowGroup = false;
+	bool bIsOn = true;
 	bool bHandsBlocked = false;
 	bool bLayoutBuilt = false;
 };
@@ -127,6 +140,9 @@ protected:
 
 	UFUNCTION()
 	void HandleRowAllowGroupRequested(const FString& OwnerAccount, int32 InSlot, int32 NewAllowGroup);
+
+	UFUNCTION()
+	void HandleRowPowerRequested(const FString& OwnerAccount, int32 InSlot, bool bNewIsOn, const FString& TargetDisplayName);
 
 	void BindAccountDelegates();
 	void UnbindAccountDelegates();

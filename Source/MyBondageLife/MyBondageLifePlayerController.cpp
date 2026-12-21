@@ -2812,6 +2812,7 @@ void AMyBondageLifePlayerController::PushRestraintsToPawn()
 	TArray<int32> Slots;
 	TArray<FName> Items;
 	TArray<int32> Gears;
+	TArray<uint8> OnStates;
 	for (const TPair<int32, FString>& Pair : Equipped)
 	{
 		if (Pair.Value.IsEmpty())
@@ -2821,14 +2822,17 @@ void AMyBondageLifePlayerController::PushRestraintsToPawn()
 		Slots.Add(Pair.Key);
 		Items.Add(FName(*Pair.Value));
 		Gears.Add(Account->GetEquippedRestraintGear(Pair.Key));
+		OnStates.Add(Account->GetEquippedRestraintIsOn(Pair.Key) ? 1 : 0);
 	}
 
 	TargetCharacter->SetRestraints(Slots, Items);
 	TargetCharacter->SetRestraintGears(Gears);
+	TargetCharacter->SetRestraintOnStates(OnStates);
 	if (!HasAuthority())
 	{
 		ServerSetRestraints(Slots, Items);
 		ServerSetRestraintGears(Gears);
+		ServerSetRestraintOnStates(OnStates);
 	}
 	PushRestraintColors();
 }
@@ -2846,6 +2850,14 @@ void AMyBondageLifePlayerController::ServerSetRestraintGears_Implementation(cons
 	if (AMyBondageLifeCharacter* TargetCharacter = Cast<AMyBondageLifeCharacter>(GetPawn()))
 	{
 		TargetCharacter->SetRestraintGears(Gears);
+	}
+}
+
+void AMyBondageLifePlayerController::ServerSetRestraintOnStates_Implementation(const TArray<uint8>& States)
+{
+	if (AMyBondageLifeCharacter* TargetCharacter = Cast<AMyBondageLifeCharacter>(GetPawn()))
+	{
+		TargetCharacter->SetRestraintOnStates(States);
 	}
 }
 
@@ -4272,7 +4284,10 @@ float AMyBondageLifePlayerController::ComputeLibidoSum() const
 
 		if (const FMyBondageLifeRestraintItem* Item = FMyBondageLifeRestraintCatalog::Find(FName(*ItemId)))
 		{
-			Sum += Item->GetLibidoForGear(Account->GetEquippedRestraintGear(SlotIndex));
+			if (Account->GetEquippedRestraintIsOn(SlotIndex))
+			{
+				Sum += Item->GetLibidoForGear(Account->GetEquippedRestraintGear(SlotIndex));
+			}
 		}
 	}
 	if (bInFurniture && ActiveFurniture.IsValid())

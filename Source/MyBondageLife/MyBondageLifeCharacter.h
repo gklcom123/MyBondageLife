@@ -254,6 +254,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Restraint")
 	void SetRestraintGears(const TArray<int32>& InGears);
 
+	/** 每个已穿戴拘束的开关机状态（1=开机，0=关机；与 RestraintSlots / RestraintItemIds 平行）。 */
+	UFUNCTION(BlueprintCallable, Category="Restraint")
+	void SetRestraintOnStates(const TArray<uint8>& InStates);
+
 	/** 衣物：槽位与道具 id（并行数组）。 */
 	UFUNCTION(BlueprintCallable, Category="Outfit")
 	void SetOutfits(const TArray<int32>& InSlots, const TArray<FName>& InItems);
@@ -580,6 +584,10 @@ protected:
 	/** Current gear system index (1..3) per equipped item (parallel to RestraintItemIds). */
 	UPROPERTY(ReplicatedUsing = OnRep_Restraints, BlueprintReadOnly, Category="Restraint", meta = (AllowPrivateAccess = "true"))
 	TArray<int32> RestraintGears;
+
+	/** Power state per equipped item (1 = on, 0 = off). Missing entries default to on. */
+	UPROPERTY(ReplicatedUsing = OnRep_Restraints, BlueprintReadOnly, Category="Restraint", meta = (AllowPrivateAccess = "true"))
+	TArray<uint8> RestraintOnStates;
 
 	/** 家具互动期间临时失效的拘束槽位。 */
 	UPROPERTY(ReplicatedUsing = OnRep_IgnoredRestraintSlots)

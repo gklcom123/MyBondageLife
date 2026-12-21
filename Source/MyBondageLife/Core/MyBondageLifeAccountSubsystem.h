@@ -418,6 +418,10 @@ struct FMyBondageLifeRemoteRestraintEntry
 
 	UPROPERTY(BlueprintReadOnly, Category = "Restraint")
 	int32 AllowGroupMax = 4;
+
+	/** Whether this restraint is powered on. */
+	UPROPERTY(BlueprintReadOnly, Category = "Restraint")
+	bool bIsOn = true;
 };
 
 /** Raised when a public profile was fetched or refreshed. */
@@ -890,6 +894,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restraint")
 	int32 GetEquippedRestraintAllowGroup(int32 Slot) const;
 
+	/** Whether the worn restraint in a slot is powered on; default true. */
+	UFUNCTION(BlueprintPure, Category = "Restraint")
+	bool GetEquippedRestraintIsOn(int32 Slot) const;
+
 	//~ Restraint locks -----------------------------------------------------
 
 	/** True when the slot currently carries an active lock. */
@@ -989,6 +997,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restraint")
 	int32 GetViewedRestraintAllowGroup(int32 Slot) const;
 
+	/** Whether that account's worn restraint in a slot is powered on; default true. */
+	UFUNCTION(BlueprintPure, Category = "Restraint")
+	bool GetViewedRestraintIsOn(int32 Slot) const;
+
 	/** GET /users/{account}/restraints for the remote panel (multiple accounts allowed). */
 	UFUNCTION(BlueprintCallable, Category = "Restraint")
 	void RefreshRemoteRestraintsFor(const TArray<FString>& InAccountNames);
@@ -1019,6 +1031,10 @@ public:
 	/** PUT /users/{account}/restraints/{slot}/allow-group */
 	UFUNCTION(BlueprintCallable, Category = "Restraint")
 	void SetRestraintAllowGroupFor(const FString& InAccountName, int32 Slot, int32 AllowGroup);
+
+	/** PUT /users/{account}/restraints/{slot}/power; empty Owner = self. */
+	UFUNCTION(BlueprintCallable, Category = "Restraint")
+	void SetRestraintPowerFor(const FString& InAccountName, int32 Slot, bool bIsOn, const FString& TargetDisplayName = FString());
 
 	/** Updates the cached entry and broadcasts the change. */
 	UFUNCTION(BlueprintCallable, Category = "Friends")
@@ -1194,6 +1210,7 @@ private:
 	FMyBondageLifeRemoteRestraintEntry* FindRemoteRestraintEntry(const FString& InAccountName, int32 Slot);
 	void RefreshRemoteEntryControlFlag(FMyBondageLifeRemoteRestraintEntry& Entry);
 	void AnnounceGearChange(const FString& TargetAccount, const FString& ItemId, int32 NewGear, const FString& TargetDisplayName);
+	void AnnouncePowerChange(const FString& TargetAccount, const FString& ItemId, bool bIsOn, const FString& TargetDisplayName);
 
 	using FBodyRequestCallback = TFunction<void(bool, int32, const TSharedPtr<FJsonObject>&)>;
 	struct FQueuedBodyRequest
@@ -1272,6 +1289,9 @@ private:
 	/** Slot -> remote audience (1..4). */
 	TMap<int32, int32> EquippedRestraintAllowGroups;
 
+	/** Slot -> powered state (absent = on). */
+	TMap<int32, bool> EquippedRestraintOnStates;
+
 	TArray<FString> PendingPersonalSystemMessages;
 	FString ViewedAccount;
 	uint64 ViewedRestraintsRequest = 0;
@@ -1281,6 +1301,7 @@ private:
 	TMap<int32, FMyBondageLifeRestraintLock> ViewedLocks;
 	TMap<int32, int32> ViewedRestraintGears;
 	TMap<int32, int32> ViewedRestraintAllowGroups;
+	TMap<int32, bool> ViewedRestraintOnStates;
 
 	/** Remote panel: account -> worn restraints snapshot (with server-computed remote flags). */
 	TMap<FString, TArray<FMyBondageLifeRemoteRestraintEntry>> RemoteRestraints;

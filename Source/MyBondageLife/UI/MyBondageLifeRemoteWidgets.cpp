@@ -42,6 +42,34 @@ namespace
 		return FString::Printf(TEXT("\u5F53\u524D\u5141\u8BB8\u7684\u4EBA\u4E3A\uFF1A%s"), AllowGroupLabel(Group));
 	}
 
+	void ApplySwitchButtonStyle(UButton* Button, UTexture2D* OnTexture, UTexture2D* OffTexture, bool bIsOn)
+	{
+		if (!Button)
+		{
+			return;
+		}
+		UTexture2D* Texture = bIsOn ? OnTexture : OffTexture;
+		if (!Texture)
+		{
+			return;
+		}
+
+		FSlateBrush ImageBrush;
+		ImageBrush.SetResourceObject(Texture);
+		ImageBrush.DrawAs = ESlateBrushDrawType::Image;
+		ImageBrush.Tiling = ESlateBrushTileType::NoTile;
+		ImageBrush.ImageSize = FVector2D(Texture->GetSizeX(), Texture->GetSizeY());
+
+		FButtonStyle Style = Button->GetStyle();
+		Style.SetNormal(ImageBrush);
+		Style.SetHovered(ImageBrush);
+		Style.SetPressed(ImageBrush);
+		FSlateBrush DisabledBrush = ImageBrush;
+		DisabledBrush.TintColor = FSlateColor(FLinearColor(0.35f, 0.35f, 0.35f, 1.0f));
+		Style.SetDisabled(DisabledBrush);
+		Button->SetStyle(Style);
+	}
+
 	/** Is Ancestor the same widget as Widget or one of its parents? */
 	bool IsWidgetSelfOrAncestor(const UWidget* Ancestor, const UWidget* Widget)
 	{
@@ -83,7 +111,10 @@ TSharedRef<SWidget> UMyBondageLifeRemoteRowWidget::RebuildWidget()
 		UpButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_UpGear")));
 		DownButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_DownGear")));
 		AllowSwitchButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_Allow_Switch")));
+		SwitchButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_Switch")));
 		SelectButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_Select")));
+		SwitchOnTexture = LoadObject<UTexture2D>(nullptr, TEXT("/Game/2DAssest/UI/UI_Switch_Close.UI_Switch_Close"));
+		SwitchOffTexture = LoadObject<UTexture2D>(nullptr, TEXT("/Game/2DAssest/UI/UI_Switch_Open.UI_Switch_Open"));
 
 		if (UpButton)
 		{
@@ -97,12 +128,16 @@ TSharedRef<SWidget> UMyBondageLifeRemoteRowWidget::RebuildWidget()
 		{
 			AllowSwitchButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeRemoteRowWidget::HandleAllowSwitchClicked);
 		}
+		if (SwitchButton)
+		{
+			SwitchButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeRemoteRowWidget::HandleSwitchClicked);
+		}
 
-		if (!UpButton || !DownButton || !AllowSwitchButton)
+		if (!UpButton || !DownButton || !AllowSwitchButton || !SwitchButton)
 		{
 			UE_LOG(LogMyBondageLife, Warning,
-				TEXT("RemoteRow: missing buttons (up=%d down=%d allow=%d)."),
-				UpButton != nullptr, DownButton != nullptr, AllowSwitchButton != nullptr);
+				TEXT("RemoteRow: missing buttons (up=%d down=%d allow=%d switch=%d)."),
+				UpButton != nullptr, DownButton != nullptr, AllowSwitchButton != nullptr, SwitchButton != nullptr);
 		}
 
 		ApplyVisualState();
@@ -128,6 +163,7 @@ void UMyBondageLifeRemoteRowWidget::Configure(
 	bOwnRow = bInOwnRow;
 	bCanControlGear = bInOwnRow || InEntry.bCanControlGear;
 	bCanChangeAllowGroup = bInOwnRow || InEntry.bCanChangeAllowGroup;
+	bIsOn = InEntry.bIsOn;
 	bHandsBlocked = bInHandsBlocked;
 	OwnerAccount = InOwnerAccount;
 	TargetDisplayName = InTargetDisplayName;
@@ -166,15 +202,20 @@ void UMyBondageLifeRemoteRowWidget::ApplyVisualState()
 	}
 	if (UpButton)
 	{
-		UpButton->SetIsEnabled(!bHandsBlocked && bCanControlGear && Gear < MaxGear);
+		UpButton->SetIsEnabled(!bHandsBlocked && bCanControlGear && bIsOn && Gear < MaxGear);
 	}
 	if (DownButton)
 	{
-		DownButton->SetIsEnabled(!bHandsBlocked && bCanControlGear && Gear > 1);
+		DownButton->SetIsEnabled(!bHandsBlocked && bCanControlGear && bIsOn && Gear > 1);
 	}
 	if (AllowSwitchButton)
 	{
-		AllowSwitchButton->SetIsEnabled(!bHandsBlocked && bCanChangeAllowGroup);
+		AllowSwitchButton->SetIsEnabled(!bHandsBlocked && bCanChangeAllowGroup && bIsOn);
+	}
+	if (SwitchButton)
+	{
+		SwitchButton->SetIsEnabled(!bHandsBlocked && bCanControlGear);
+		ApplySwitchButtonStyle(SwitchButton, SwitchOnTexture, SwitchOffTexture, bIsOn);
 	}
 	if (SelectButton)
 	{
@@ -184,7 +225,7 @@ void UMyBondageLifeRemoteRowWidget::ApplyVisualState()
 
 void UMyBondageLifeRemoteRowWidget::HandleUpClicked()
 {
-	if (bHandsBlocked || !bCanControlGear || Gear >= MaxGear)
+	if (bHandsBlocked || !bCanControlGear || !bIsOn || Gear >= MaxGear)
 	{
 		return;
 	}
@@ -193,7 +234,7 @@ void UMyBondageLifeRemoteRowWidget::HandleUpClicked()
 
 void UMyBondageLifeRemoteRowWidget::HandleDownClicked()
 {
-	if (bHandsBlocked || !bCanControlGear || Gear <= 1)
+	if (bHandsBlocked || !bCanControlGear || !bIsOn || Gear <= 1)
 	{
 		return;
 	}
@@ -202,7 +243,7 @@ void UMyBondageLifeRemoteRowWidget::HandleDownClicked()
 
 void UMyBondageLifeRemoteRowWidget::HandleAllowSwitchClicked()
 {
-	if (bHandsBlocked || !bCanChangeAllowGroup)
+	if (bHandsBlocked || !bCanChangeAllowGroup || !bIsOn)
 	{
 		return;
 	}
@@ -227,6 +268,15 @@ void UMyBondageLifeRemoteRowWidget::HandleAllowSwitchClicked()
 		return;
 	}
 	OnAllowGroupRequested.Broadcast(OwnerAccount, Slot, NextGroup);
+}
+
+void UMyBondageLifeRemoteRowWidget::HandleSwitchClicked()
+{
+	if (bHandsBlocked || !bCanControlGear)
+	{
+		return;
+	}
+	OnPowerRequested.Broadcast(OwnerAccount, Slot, !bIsOn, TargetDisplayName);
 }
 
 // ---------------------------------------------------------------------------
@@ -488,6 +538,14 @@ void UMyBondageLifeRemoteWidget::HandleRowAllowGroupRequested(const FString& Own
 	}
 }
 
+void UMyBondageLifeRemoteWidget::HandleRowPowerRequested(const FString& OwnerAccount, int32 InSlot, bool bNewIsOn, const FString& TargetDisplayName)
+{
+	if (UMyBondageLifeAccountSubsystem* Account = GetAccount())
+	{
+		Account->SetRestraintPowerFor(OwnerAccount, InSlot, bNewIsOn, TargetDisplayName);
+	}
+}
+
 void UMyBondageLifeRemoteWidget::RefreshOtherAccounts()
 {
 	UMyBondageLifeAccountSubsystem* Account = GetAccount();
@@ -589,6 +647,7 @@ void UMyBondageLifeRemoteWidget::AddRow(
 	}
 	Row->OnGearRequested.AddUniqueDynamic(this, &UMyBondageLifeRemoteWidget::HandleRowGearRequested);
 	Row->OnAllowGroupRequested.AddUniqueDynamic(this, &UMyBondageLifeRemoteWidget::HandleRowAllowGroupRequested);
+	Row->OnPowerRequested.AddUniqueDynamic(this, &UMyBondageLifeRemoteWidget::HandleRowPowerRequested);
 	ListBox->AddChild(Row);
 	Rows.Add(Row);
 	Row->Configure(InEntry, InItem, InOwnerAccount, InTargetDisplayName, bInOwnRow, bHandsBlocked);
@@ -637,6 +696,7 @@ void UMyBondageLifeRemoteWidget::RebuildRows()
 				Entry.ItemId = *ItemId;
 				Entry.Gear = Account->GetEquippedRestraintGear(SlotIndex);
 				Entry.AllowGroup = Account->GetEquippedRestraintAllowGroup(SlotIndex);
+				Entry.bIsOn = Account->GetEquippedRestraintIsOn(SlotIndex);
 				Entry.bCanControlGear = true;
 				Entry.bCanChangeAllowGroup = true;
 				Entry.AllowGroupMin = 1;
