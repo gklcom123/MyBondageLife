@@ -850,6 +850,7 @@ public:
 	UFUNCTION()
 	void ApplyFurnitureState();
 	void RefreshFurnitureStatePeriodic();
+	void RequestFurnitureOccupancy(const FString& FurnitureId, const FString& Host, bool bEnter);
 	void AttachToFurniture(class AMyBondageLifeFurnitureBase* Furniture);
 	void DetachFromFurniture(bool bMoveForward);
 	FString GetFurnitureHostAccount() const;
@@ -860,6 +861,7 @@ public:
 	TWeakObjectPtr<AActor> NearbyFurnitureInteractionTarget;
 	FString NearbyFurnitureFollowerAccount;
 	bool bFurnitureFollowerTransferPending = false;
+	double FurnitureOccupancyDeadline = 0.0;
 
 	/** 靠近的门。 */
 	TWeakObjectPtr<AMyBondageLifeDoor> NearbyDoor;

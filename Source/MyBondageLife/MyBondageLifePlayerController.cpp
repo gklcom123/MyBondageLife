@@ -2218,20 +2218,11 @@ void AMyBondageLifePlayerController::PlayerTick(float DeltaTime)
 		NameplateLayer->UpdateNameplates();
 	}
 
-	if (!PendingFurnitureKey.IsEmpty())
+	const auto* FurnitureSession = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>() : nullptr;
+	if (!PendingFurnitureKey.IsEmpty() || (FurnitureSession && FurnitureSession->IsDedicatedConnection()))
 	{
-		if (UMyBondageLifeAccountSubsystem* Account = GetGameInstance() ? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
-		{
-		for (TActorIterator<AMyBondageLifeFurnitureBase> It(GetWorld()); It; ++It)
-		{
-			if (IsValid(*It) && (*It)->GetFurnitureKey().Equals(PendingFurnitureKey, ESearchCase::IgnoreCase))
-			{
-				AttachToFurniture(*It);
-				PendingFurnitureKey.Reset();
-				break;
-			}
-		}
-		}
+		ApplyFurnitureState();
 	}
 
 	SyncFurnitureCameraPostProcess();
@@ -3504,6 +3495,11 @@ void AMyBondageLifePlayerController::HandleInteractPressed()
 
 void AMyBondageLifePlayerController::HandleSitKeyPressed()
 {
+	if (bInFurniture)
+	{
+		HandleFurnitureInteraction(ActiveFurniture.Get());
+		return;
+	}
 	if (TryOpenRoomLightPanel())
 	{
 		return;
@@ -3521,7 +3517,7 @@ void AMyBondageLifePlayerController::HandleSitKeyPressed()
 
 	AActor* Target = NearbyFurnitureInteractionTarget.Get();
 	AMyBondageLifeFurnitureBase* Furniture = Cast<AMyBondageLifeFurnitureBase>(Target);
-	if (bInFurniture || Furniture)
+	if (Furniture)
 	{
 		HandleFurnitureInteraction(Furniture);
 		return;
@@ -5132,11 +5128,11 @@ void AMyBondageLifePlayerController::RefreshFurnitureStatePeriodic()
 			// 换了房间：清掉旧房间的家具占用，防止把别人房间的锁带过来。
 			Account->FurnitureStates.Reset();
 			PendingFurnitureKey.Reset();
-			if (bInFurniture)
+			const auto* Session = GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>();
+			if (bInFurniture && (!Session || !Session->IsDedicatedConnection()))
 			{
 				DetachFromFurniture(false);
 			}
-		bInFurniture = false;
 		}
 		Account->RefreshFurnitureState(Host);
 		Account->RefreshDoorStates(Host);
@@ -5344,45 +5340,23 @@ void AMyBondageLifePlayerController::UpdateFurnitureProximity()
 		MainHudWidget->SetInterFurnitureInfo(false, FString(), FString());
 	}
 
-	const bool bMine = State && !State->Occupant.IsEmpty()
-		&& State->Occupant.Equals(Account->GetAccountName(), ESearchCase::IgnoreCase);
-	// 服务端已记录我在使用该家具但本地还没吸附：立即补上（避免事件竞态导致只变 UI 不动人）。
-	if (bMine && OwnPawn)
-	{
-		if (!bInFurniture || ActiveFurniture.Get() != Furniture)
-		{
-			AttachToFurniture(Furniture);
-		}
-		OwnPawn->bBlockMoveInput = true;   // 每帧强制，家具交互期间禁止移动
-	}
-	else if (Account && bInFurniture && ActiveFurniture.IsValid() && Account->GetFurnitureStates().Num() > 0)
-	{
-		DetachFromFurniture(false);
-	}
-
 	if (bInFurniture)
 	{
 		UpdateSeatHint(false);
-		if (!bMine)
+		if (OwnPawn)
 		{
-			if (FurnitureHintWidget)
-			{
-				FurnitureHintWidget->SetVisibility(ESlateVisibility::Collapsed);
-			}
-			return;
+			OwnPawn->bBlockMoveInput = true;
 		}
-
-		// 解锁后自动释放：避免被离线的人占住。
-		if (bWasLockedFurniture && !State->bLocked)
+		const bool bMine = ActiveFurniture.IsValid() && State && !State->Occupant.IsEmpty()
+			&& State->Occupant.Equals(Account->GetAccountName(), ESearchCase::IgnoreCase);
+		const bool bLocked = bMine && State->bLocked;
+		if (bWasLockedFurniture && bMine && !bLocked)
 		{
-			bWasLockedFurniture = false;
-			const FString KeyToRelease = Furniture->GetFurnitureKey();
-			DetachFromFurniture(true);
-			Account->ExitFurniture(KeyToRelease, GetFurnitureHostAccount());
-			return;
+			RequestFurnitureOccupancy(Furniture->GetFurnitureKey(), GetFurnitureHostAccount(), false);
 		}
-		bWasLockedFurniture = State->bLocked;
-		ShowFurnitureHint(State->bLocked ? TEXT("已被锁，无法逃脱") : TEXT("按[R]退出"));
+		bWasLockedFurniture = bLocked;
+		const bool bWaiting = !bMine || FPlatformTime::Seconds() < FurnitureOccupancyDeadline;
+		ShowFurnitureHint(bLocked ? TEXT("已被锁，无法逃脱") : bWaiting ? TEXT("正在同步家具状态…") : TEXT("按[R]退出"));
 		return;
 	}
 
@@ -5449,10 +5423,7 @@ bool AMyBondageLifePlayerController::HandleFurnitureInteraction(AMyBondageLifeFu
 			ShowFurnitureHint(TEXT("已被锁，无法逃脱"));
 			return true;
 		}
-		// 本地先解除吸附（服务端确认后再刷新状态），避免等待 5 秒轮询显得卡住。
-		const FString KeyToExit = Active->GetFurnitureKey();
-		DetachFromFurniture(true);
-		Account->ExitFurniture(KeyToExit, Host);
+		RequestFurnitureOccupancy(Active->GetFurnitureKey(), Host, false);
 		return true;
 	}
 
@@ -5506,7 +5477,7 @@ bool AMyBondageLifePlayerController::HandleFurnitureInteraction(AMyBondageLifeFu
 			Account->StopTraction(Leader);
 		}
 
-		Account->EnterFurniture(Key, Host);
+		RequestFurnitureOccupancy(Key, Host, true);
 		return true;
 	}
 
@@ -6009,6 +5980,7 @@ void AMyBondageLifePlayerController::AttachToFurniture(AMyBondageLifeFurnitureBa
 	}
 
 	ActiveFurniture = Furniture;
+	bWasLockedFurniture = false;
 	Furniture->AdaptToOccupant(OwnPawn);
 	if (Furniture->GetSound())
 	{
@@ -6126,6 +6098,7 @@ void AMyBondageLifePlayerController::DetachFromFurniture(bool bMoveForward)
 		FurniturePawn->SetFurnitureIgnoredRestraintSlots(TArray<uint8>());
 	}
 	bInFurniture = false;
+	bWasLockedFurniture = false;
 	PendingFurnitureKey.Reset();
 	LastFurnitureHint.Reset();
 }
@@ -6183,54 +6156,88 @@ void AMyBondageLifePlayerController::StartFurnitureFacingTimer()
 	GetWorldTimerManager().SetTimer(FurnitureFacingTimer, this,
 		&AMyBondageLifePlayerController::AlignFurnitureFacingTick, 3.0f, true);
 }
-void AMyBondageLifePlayerController::ApplyFurnitureState()
+void AMyBondageLifePlayerController::RequestFurnitureOccupancy(const FString& FurnitureId, const FString& Host, bool bEnter)
 {
-	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
-		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	if (FurnitureId.IsEmpty() || Host.IsEmpty() || FPlatformTime::Seconds() < FurnitureOccupancyDeadline)
+	{
+		return;
+	}
+	auto* Account = GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>();
 	if (!Account)
 	{
 		return;
 	}
+	// The HTTP request times out in eight seconds. Bound the input lock even if room teardown drops the callback.
+	const double Deadline = FPlatformTime::Seconds() + 10.0;
+	FurnitureOccupancyDeadline = Deadline;
+	const TWeakObjectPtr<AMyBondageLifePlayerController> WeakThis(this);
+	Account->SetFurnitureOccupancy(FurnitureId, Host, bEnter, [WeakThis, Deadline, Host, bEnter](bool bOk, const FString& Error)
+	{
+		auto* Controller = WeakThis.Get();
+		if (!Controller || Controller->FurnitureOccupancyDeadline != Deadline
+			|| !Controller->GetFurnitureHostAccount().Equals(Host, ESearchCase::IgnoreCase))
+		{
+			return;
+		}
+		Controller->FurnitureOccupancyDeadline = 0.0;
+		if (!bOk)
+		{
+			Controller->ShowBoardcastText(Error == TEXT("LOCKED_CANNOT_EXIT") ? TEXT("已被锁，无法逃脱")
+				: bEnter ? TEXT("暂时无法进入家具，请稍后重试。") : TEXT("暂时无法退出家具，请稍后重试。"));
+		}
+	});
+}
 
-	// 数据必须属于当前房间，否则忽略（防止旧房间数据带回自己家）。
-	if (!Account->GetFurnitureHostAccount().Equals(GetFurnitureHostAccount(), ESearchCase::IgnoreCase))
+void AMyBondageLifePlayerController::ApplyFurnitureState()
+{
+	auto* GameInstance = GetGameInstance();
+	auto* FurniturePawn = Cast<AMyBondageLifeCharacter>(GetPawn());
+	if (!GameInstance)
 	{
 		return;
 	}
 
-	const FString Me = Account->GetAccountName();
-	const FMyBondageLifeFurnitureState* MyState = nullptr;
-	for (const FMyBondageLifeFurnitureState& Item : Account->GetFurnitureStates())
+	FString DesiredKey;
+	const auto* Session = GameInstance->GetSubsystem<UMyBondageLifeSessionSubsystem>();
+	if (Session && Session->IsDedicatedConnection())
 	{
-		if (!Item.Occupant.IsEmpty() && Item.Occupant.Equals(Me, ESearchCase::IgnoreCase))
-		{
-			MyState = &Item;
-			break;
-		}
+		// The dedicated game server owns movement and collision. Follow its replicated occupancy.
+		if (!FurniturePawn) { return; }
+		DesiredKey = FurniturePawn->GetOccupiedFurnitureKey();
 	}
-
-	if (MyState)
+	else
 	{
-		if (!bInFurniture || !ActiveFurniture.IsValid())
+		const auto* Account = GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>();
+		const FString Host = GetFurnitureHostAccount();
+		if (!Account || Host.IsEmpty() || !Account->GetFurnitureHostAccount().Equals(Host, ESearchCase::IgnoreCase))
 		{
-			UWorld* World = GetWorld();
-			PendingFurnitureKey = MyState->FurnitureId;
-			if (World)
+			return;
+		}
+		for (const FMyBondageLifeFurnitureState& Item : Account->GetFurnitureStates())
+		{
+			if (!Item.Occupant.IsEmpty() && Item.Occupant.Equals(Account->GetAccountName(), ESearchCase::IgnoreCase))
 			{
-				for (TActorIterator<AMyBondageLifeFurnitureBase> It(World); It; ++It)
-				{
-					if (IsValid(*It) && (*It)->GetFurnitureKey().Equals(MyState->FurnitureId, ESearchCase::IgnoreCase))
-					{
-						AttachToFurniture(*It);
-						break;
-					}
-				}
+				DesiredKey = Item.FurnitureId;
+				break;
 			}
 		}
 	}
-	else if (bInFurniture)
+
+	if (bInFurniture && ActiveFurniture.IsValid()
+		&& ActiveFurniture->GetFurnitureKey().Equals(DesiredKey, ESearchCase::IgnoreCase))
+	{
+		PendingFurnitureKey.Reset();
+		return;
+	}
+	if (bInFurniture)
 	{
 		DetachFromFurniture(true);
+	}
+	PendingFurnitureKey = DesiredKey;
+	if (auto* Furniture = FurniturePawn ? AMyBondageLifeFurnitureBase::FindByKey(GetWorld(), DesiredKey) : nullptr)
+	{
+		AttachToFurniture(Furniture);
+		PendingFurnitureKey.Reset();
 	}
 }
 

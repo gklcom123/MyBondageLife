@@ -684,10 +684,10 @@ public:
 	const FMyBondageLifeDoorState* FindDoor(const FString& DoorName) const;
 	void RequestDoorOpen(const FString& HostAccount, const FString& DoorName, bool bOpen);
 	void RequestDoorLock(const FString& HostAccount, const FString& DoorName, bool bLocked);
-	void EnterFurniture(const FString& FurnitureId, const FString& HostAccount);
+	void SetFurnitureOccupancy(const FString& FurnitureId, const FString& HostAccount, bool bEnter,
+		TFunction<void(bool, const FString&)> OnDone);
 	void EnterFurnitureWithFollower(const FString& FurnitureId, const FString& HostAccount,
 		const FString& TargetAccount, TFunction<void(bool)> OnDone);
-	void ExitFurniture(const FString& FurnitureId, const FString& HostAccount);
 	void LockFurniture(const FString& FurnitureId, const FString& HostAccount);
 	void UnlockFurniture(const FString& FurnitureId, const FString& HostAccount);
 

@@ -880,6 +880,7 @@ public:
 	UFUNCTION(Server, Reliable)
 	void ServerLeaveFurniture(bool bMoveForwardIfNoExitPoint);
 	void ApplyDedicatedFurnitureState(const FString& FurnitureKey);
+	const FString& GetOccupiedFurnitureKey() const { return HangingCableFurnitureKey; }
 
 	UFUNCTION(Server, Reliable)
 	void ServerSetTractionLeaderAccount(const FString& LeaderAccount);

@@ -3804,44 +3804,48 @@ void UMyBondageLifeAccountSubsystem::RefreshFurnitureState(const FString& HostAc
 		});
 }
 
-void UMyBondageLifeAccountSubsystem::EnterFurniture(const FString& FurnitureId, const FString& HostAccount)
+void UMyBondageLifeAccountSubsystem::SetFurnitureOccupancy(const FString& FurnitureId, const FString& HostAccount,
+	bool bEnter, TFunction<void(bool, const FString&)> OnDone)
 {
-	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
+	auto Body = MakeShared<FJsonObject>();
 	Body->SetStringField(TEXT("hostAccount"), HostAccount);
-
-	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
-	const FString Path = FString::Printf(TEXT("/furniture/%s/enter"), *FurnitureId);
+	const FString Path = FString::Printf(TEXT("/furniture/%s/%s"), *FurnitureId, bEnter ? TEXT("enter") : TEXT("exit"));
+	const TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 	SendFriendApiRequest(TEXT("POST"), Path, Body,
-		[WeakThis, HostAccount](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, HostAccount, FurnitureId, OnDone = MoveTemp(OnDone)](bool bOk, int32, const TSharedPtr<FJsonObject>& Json)
 		{
-			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
-			if (!Self) { return; }
-			if (!bOk)
+			auto* Self = WeakThis.Get();
+			if (!Self || !Self->FurnitureHostAccount.Equals(HostAccount, ESearchCase::IgnoreCase))
 			{
-				Self->OnFurnitureFailed.Broadcast(RomanceErrorCode(Json), FString());
 				return;
 			}
-			Self->RefreshFurnitureState(HostAccount);
-		});
-}
-
-void UMyBondageLifeAccountSubsystem::ExitFurniture(const FString& FurnitureId, const FString& HostAccount)
-{
-	const TSharedRef<FJsonObject> Body = MakeShared<FJsonObject>();
-	Body->SetStringField(TEXT("hostAccount"), HostAccount);
-
-	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
-	const FString Path = FString::Printf(TEXT("/furniture/%s/exit"), *FurnitureId);
-	SendFriendApiRequest(TEXT("POST"), Path, Body,
-		[WeakThis, HostAccount](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
-		{
-			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
-			if (!Self) { return; }
-			if (!bOk)
+			if (bOk && Json)
 			{
-				Self->OnFurnitureFailed.Broadcast(RomanceErrorCode(Json), FString());
-				return;
+				FMyBondageLifeFurnitureState Confirmed;
+				if (Json->TryGetStringField(TEXT("furnitureId"), Confirmed.FurnitureId)
+					&& Confirmed.FurnitureId.Equals(FurnitureId, ESearchCase::IgnoreCase)
+					&& Json->TryGetBoolField(TEXT("locked"), Confirmed.bLocked)
+					&& (Json->TryGetStringField(TEXT("occupant"), Confirmed.Occupant)
+						|| Json->HasTypedField<EJson::Null>(TEXT("occupant"))))
+				{
+					Confirmed.HostAccount = HostAccount;
+					if (Confirmed.Occupant.Equals(Self->AccountName, ESearchCase::IgnoreCase))
+					{
+						Confirmed.OccupantName = Self->CharacterName;
+					}
+					auto* Row = Self->FurnitureStates.FindByPredicate([&FurnitureId](const FMyBondageLifeFurnitureState& Item)
+					{
+						return Item.FurnitureId.Equals(FurnitureId, ESearchCase::IgnoreCase);
+					});
+					if (Row) { *Row = MoveTemp(Confirmed); }
+					else { Self->FurnitureStates.Add(MoveTemp(Confirmed)); }
+					// A snapshot requested before this write completed can still contain the old occupant.
+					Self->AppliedFurnitureRequestSequence = Self->FurnitureRequestSequence;
+					Self->OnFurnitureChanged.Broadcast();
+				}
 			}
+			const FString Error = bOk ? FString() : RomanceErrorCode(Json);
+			OnDone(bOk, Error);
 			Self->RefreshFurnitureState(HostAccount);
 		});
 }
