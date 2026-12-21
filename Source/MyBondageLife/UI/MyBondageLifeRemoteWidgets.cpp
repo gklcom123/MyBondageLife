@@ -154,15 +154,42 @@ void UMyBondageLifeRemoteRowWidget::Configure(
 	bool bInOwnRow,
 	bool bInHandsBlocked)
 {
+	const int32 NewMaxGear = InItem.GetEffectiveMaxGear();
+	const int32 NewGear = FMath::Clamp(InEntry.Gear, 1, NewMaxGear);
+	const int32 NewAllowGroup = FMath::Clamp(InEntry.AllowGroup, 1, 4);
+	const int32 NewAllowGroupMin = FMath::Clamp(InEntry.AllowGroupMin, 1, 4);
+	const int32 NewAllowGroupMax = FMath::Clamp(InEntry.AllowGroupMax, NewAllowGroupMin, 4);
+	const bool bNewCanControlGear = bInOwnRow || InEntry.bCanControlGear;
+	const bool bNewCanChangeAllowGroup = bInOwnRow || InEntry.bCanChangeAllowGroup;
+	if (bConfigured
+		&& Slot == InEntry.Slot
+		&& ItemId == InEntry.ItemId
+		&& Gear == NewGear
+		&& MaxGear == NewMaxGear
+		&& AllowGroup == NewAllowGroup
+		&& AllowGroupMin == NewAllowGroupMin
+		&& AllowGroupMax == NewAllowGroupMax
+		&& bOwnRow == bInOwnRow
+		&& bCanControlGear == bNewCanControlGear
+		&& bCanChangeAllowGroup == bNewCanChangeAllowGroup
+		&& bIsOn == InEntry.bIsOn
+		&& bHandsBlocked == bInHandsBlocked
+		&& OwnerAccount == InOwnerAccount
+		&& TargetDisplayName == InTargetDisplayName)
+	{
+		return;
+	}
+
 	Slot = InEntry.Slot;
-	Gear = FMath::Clamp(InEntry.Gear, 1, InItem.GetEffectiveMaxGear());
-	MaxGear = InItem.GetEffectiveMaxGear();
-	AllowGroup = FMath::Clamp(InEntry.AllowGroup, 1, 4);
-	AllowGroupMin = FMath::Clamp(InEntry.AllowGroupMin, 1, 4);
-	AllowGroupMax = FMath::Clamp(InEntry.AllowGroupMax, AllowGroupMin, 4);
+	ItemId = InEntry.ItemId;
+	Gear = NewGear;
+	MaxGear = NewMaxGear;
+	AllowGroup = NewAllowGroup;
+	AllowGroupMin = NewAllowGroupMin;
+	AllowGroupMax = NewAllowGroupMax;
 	bOwnRow = bInOwnRow;
-	bCanControlGear = bInOwnRow || InEntry.bCanControlGear;
-	bCanChangeAllowGroup = bInOwnRow || InEntry.bCanChangeAllowGroup;
+	bCanControlGear = bNewCanControlGear;
+	bCanChangeAllowGroup = bNewCanChangeAllowGroup;
 	bIsOn = InEntry.bIsOn;
 	bHandsBlocked = bInHandsBlocked;
 	OwnerAccount = InOwnerAccount;
@@ -183,6 +210,7 @@ void UMyBondageLifeRemoteRowWidget::Configure(
 			IconImage->SetBrushFromTexture(Icon, true);
 		}
 	}
+	bConfigured = true;
 	ApplyVisualState();
 }
 
@@ -371,6 +399,7 @@ TSharedRef<SWidget> UMyBondageLifeRemoteWidget::RebuildWidget()
 			ListBox ? *ListBox->GetClass()->GetName() : TEXT("none"),
 			EmptyHint ? *EmptyHint->GetClass()->GetName() : TEXT("none"),
 			EmptyHintInner ? *EmptyHintInner->GetClass()->GetName() : TEXT("none"));
+		UpdateTabButtons();
 	}
 
 	return Super::RebuildWidget();
@@ -430,6 +459,7 @@ void UMyBondageLifeRemoteWidget::OpenPanel()
 {
 	BindAccountDelegates();
 	bShowOwn = true;
+	UpdateTabButtons();
 	RefreshAccumulator = 0.0f;
 	bHandsBlocked = IsHandsBlocked();
 	bRowsDirty = false;
@@ -485,6 +515,7 @@ bool UMyBondageLifeRemoteWidget::IsHandsBlocked() const
 void UMyBondageLifeRemoteWidget::HandleOwnClicked()
 {
 	bShowOwn = true;
+	UpdateTabButtons();
 	RefreshAccumulator = 0.0f;
 	bHandsBlocked = IsHandsBlocked();
 	bRowsDirty = false;
@@ -494,11 +525,24 @@ void UMyBondageLifeRemoteWidget::HandleOwnClicked()
 void UMyBondageLifeRemoteWidget::HandleOtherClicked()
 {
 	bShowOwn = false;
+	UpdateTabButtons();
 	RefreshAccumulator = 0.0f;
 	bHandsBlocked = IsHandsBlocked();
 	RefreshOtherAccounts();
 	bRowsDirty = false;
 	RebuildRows();
+}
+
+void UMyBondageLifeRemoteWidget::UpdateTabButtons()
+{
+	if (OwnButton)
+	{
+		OwnButton->SetIsEnabled(!bShowOwn);
+	}
+	if (OtherButton)
+	{
+		OtherButton->SetIsEnabled(bShowOwn);
+	}
 }
 
 void UMyBondageLifeRemoteWidget::HandleCloseClicked()
@@ -661,8 +705,17 @@ void UMyBondageLifeRemoteWidget::RebuildRows()
 		return;
 	}
 
-	ClearListRows();
 	bHandsBlocked = IsHandsBlocked();
+
+	struct FRemoteRowSpec
+	{
+		FMyBondageLifeRemoteRestraintEntry Entry;
+		const FMyBondageLifeRestraintItem* Item = nullptr;
+		FString OwnerAccount;
+		FString TargetDisplayName;
+		bool bOwnRow = false;
+	};
+	TArray<FRemoteRowSpec> DesiredRows;
 
 	if (UMyBondageLifeAccountSubsystem* Account = GetAccount())
 	{
@@ -701,7 +754,13 @@ void UMyBondageLifeRemoteWidget::RebuildRows()
 				Entry.bCanChangeAllowGroup = true;
 				Entry.AllowGroupMin = 1;
 				Entry.AllowGroupMax = 4;
-				AddRow(Entry, *Item, FString(), OwnerDisplayName, true);
+
+				FRemoteRowSpec Spec;
+				Spec.Entry = Entry;
+				Spec.Item = Item;
+				Spec.TargetDisplayName = OwnerDisplayName;
+				Spec.bOwnRow = true;
+				DesiredRows.Add(MoveTemp(Spec));
 			}
 		}
 		else
@@ -727,8 +786,64 @@ void UMyBondageLifeRemoteWidget::RebuildRows()
 					{
 						continue;
 					}
-					AddRow(Entry, *Item, OwnerAccount, TargetDisplayName, false);
+
+					FRemoteRowSpec Spec;
+					Spec.Entry = Entry;
+					Spec.Item = Item;
+					Spec.OwnerAccount = OwnerAccount;
+					Spec.TargetDisplayName = TargetDisplayName;
+					Spec.bOwnRow = false;
+					DesiredRows.Add(MoveTemp(Spec));
 				}
+			}
+		}
+	}
+
+	// Reuse the existing row widgets whenever the list membership is unchanged.
+	// Only the values inside each row change during normal Remote operations; rebuilding
+	// (destroying/recreating) the whole list here made the panel visibly flicker.
+	bool bSameStructure = DesiredRows.Num() == Rows.Num();
+	if (bSameStructure)
+	{
+		for (int32 Index = 0; Index < DesiredRows.Num(); ++Index)
+		{
+			const UMyBondageLifeRemoteRowWidget* Row = Rows[Index];
+			const FRemoteRowSpec& Spec = DesiredRows[Index];
+			if (!Row
+				|| Row->GetOwnerAccount() != Spec.OwnerAccount
+				|| Row->GetSlot() != Spec.Entry.Slot
+				|| Row->GetItemId() != Spec.Entry.ItemId)
+			{
+				bSameStructure = false;
+				break;
+			}
+		}
+	}
+
+	if (!bSameStructure)
+	{
+		ClearListRows();
+		for (const FRemoteRowSpec& Spec : DesiredRows)
+		{
+			if (Spec.Item)
+			{
+				AddRow(Spec.Entry, *Spec.Item, Spec.OwnerAccount, Spec.TargetDisplayName, Spec.bOwnRow);
+			}
+		}
+	}
+	else
+	{
+		for (int32 Index = 0; Index < DesiredRows.Num(); ++Index)
+		{
+			if (Rows[Index] && DesiredRows[Index].Item)
+			{
+				Rows[Index]->Configure(
+					DesiredRows[Index].Entry,
+					*DesiredRows[Index].Item,
+					DesiredRows[Index].OwnerAccount,
+					DesiredRows[Index].TargetDisplayName,
+					DesiredRows[Index].bOwnRow,
+					bHandsBlocked);
 			}
 		}
 	}
@@ -741,12 +856,19 @@ void UMyBondageLifeRemoteWidget::RebuildRows()
 void UMyBondageLifeRemoteWidget::UpdateEmptyHint()
 {
 	const bool bEmpty = Rows.Num() == 0;
+	const ESlateVisibility NewVisibility = bEmpty ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
 	if (EmptyHint)
 	{
-		EmptyHint->SetVisibility(bEmpty ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (EmptyHint->GetVisibility() != NewVisibility)
+		{
+			EmptyHint->SetVisibility(NewVisibility);
+		}
 	}
 	if (EmptyHintInner)
 	{
-		EmptyHintInner->SetVisibility(bEmpty ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (EmptyHintInner->GetVisibility() != NewVisibility)
+		{
+			EmptyHintInner->SetVisibility(NewVisibility);
+		}
 	}
 }

@@ -50,6 +50,10 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Remote")
 	FMyBondageLifeRemotePowerRequested OnPowerRequested;
 
+	const FString& GetOwnerAccount() const { return OwnerAccount; }
+	const FString& GetItemId() const { return ItemId; }
+	int32 GetSlot() const { return Slot; }
+
 protected:
 
 	UFUNCTION()
@@ -80,6 +84,7 @@ protected:
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> SwitchOffTexture;
 
 	FString OwnerAccount;
+	FString ItemId;
 	FString TargetDisplayName;
 	int32 Slot = 0;
 	int32 Gear = 1;
@@ -93,6 +98,7 @@ protected:
 	bool bIsOn = true;
 	bool bHandsBlocked = false;
 	bool bLayoutBuilt = false;
+	bool bConfigured = false;
 };
 
 /** Remote control panel (WBP_Remote): Own / Other toy lists. */
@@ -143,6 +149,8 @@ protected:
 
 	UFUNCTION()
 	void HandleRowPowerRequested(const FString& OwnerAccount, int32 InSlot, bool bNewIsOn, const FString& TargetDisplayName);
+
+	void UpdateTabButtons();
 
 	void BindAccountDelegates();
 	void UnbindAccountDelegates();
