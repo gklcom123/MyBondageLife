@@ -245,6 +245,41 @@ void UMyBondageLifeAccountSubsystem::ListPresets(bool bOutfit,
 	}
 }
 
+void UMyBondageLifeAccountSubsystem::FinishOutfitColorWrite()
+{
+	if (PendingOutfitColorWrites > 0)
+	{
+		--PendingOutfitColorWrites;
+	}
+	if (PendingOutfitColorWrites > 0 || AfterOutfitColorWrites.IsEmpty())
+	{
+		return;
+	}
+
+	TArray<TFunction<void()>> Pending = MoveTemp(AfterOutfitColorWrites);
+	AfterOutfitColorWrites.Reset();
+	for (TFunction<void()>& Next : Pending)
+	{
+		if (Next)
+		{
+			Next();
+		}
+	}
+}
+
+void UMyBondageLifeAccountSubsystem::WhenOutfitColorWritesSettled(TFunction<void()> Next)
+{
+	if (PendingOutfitColorWrites <= 0)
+	{
+		if (Next)
+		{
+			Next();
+		}
+		return;
+	}
+	AfterOutfitColorWrites.Add(MoveTemp(Next));
+}
+
 void UMyBondageLifeAccountSubsystem::ChangePreset(bool bOutfit, EMyBondageLifeBodyPresetAction Action, int32 Slot,
 	const FString& Name, TFunction<void(const FString&, const FText&)> OnDone)
 {
@@ -349,13 +384,26 @@ void UMyBondageLifeAccountSubsystem::ChangePreset(bool bOutfit, EMyBondageLifeBo
 			OnDone(SavedName, FText::GetEmpty());
 		};
 
-	if (bOutfit)
+	auto SendRequest = [this, bOutfit, Verb, Path, Body, OnResponse = MoveTemp(OnResponse)]() mutable
 	{
-		SendFriendApiRequest(Verb, Path, Body, MoveTemp(OnResponse));
+		if (bOutfit)
+		{
+			SendFriendApiRequest(Verb, Path, Body, MoveTemp(OnResponse));
+		}
+		else
+		{
+			QueueBodyRequest(Verb, Path, Body, MoveTemp(OnResponse));
+		}
+	};
+
+	if (bOutfit && Action == EMyBondageLifeBodyPresetAction::Save)
+	{
+		// 服务端从数据库快照当前穿着，先等刚提交的染色写回，避免预设缺少颜色。
+		WhenOutfitColorWritesSettled(MoveTemp(SendRequest));
 	}
 	else
 	{
-		QueueBodyRequest(Verb, Path, Body, MoveTemp(OnResponse));
+		SendRequest();
 	}
 }
 
@@ -415,6 +463,28 @@ bool UMyBondageLifeAccountSubsystem::ApplyOutfitPresetResponse(const FJsonObject
 	EquippedOutfits = MoveTemp(Items);
 	OwnOutfitColors = MoveTemp(Colors);
 	OnOutfitsChanged.Broadcast();
+
+	// 预设响应已经带有完整染色；即使没有实时推送，也立即刷新本地角色外观。
+	TArray<FString> Flat;
+	Flat.SetNumZeroed(FMyBondageLifeOutfitCatalog::SlotCount * 3);
+	for (const TPair<int32, TMap<int32, FString>>& SlotPair : OwnOutfitColors)
+	{
+		for (int32 Channel = 1; Channel <= 3; ++Channel)
+		{
+			if (const FString* Hex = SlotPair.Value.Find(Channel))
+			{
+				const int32 Index = SlotPair.Key * 3 + (Channel - 1);
+				if (Flat.IsValidIndex(Index)) { Flat[Index] = *Hex; }
+			}
+		}
+	}
+	if (APlayerController* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr)
+	{
+		if (AMyBondageLifeCharacter* Char = Cast<AMyBondageLifeCharacter>(PC->GetPawn()))
+		{
+			Char->SetOutfitColors(Flat);
+		}
+	}
 	return true;
 }
 

@@ -2182,6 +2182,50 @@ void AMyBondageLifeCharacter::ApplyOutfitColors()
 			const FString Hex = OutfitColorHex[ColorIndex];
 			if (Hex.IsEmpty())
 			{
+				// 预设/清空染色：把之前创建的动态材质参数恢复到基础材质默认值。
+				const FName ParameterName(*FString::Printf(TEXT("Color%d"), Channel));
+				TArray<TObjectPtr<UMaterialInterface>>* BaseMaterials = OutfitBaseMaterials.Find(Component);
+				for (int32 MaterialIndex = 0; MaterialIndex < Component->GetNumMaterials(); ++MaterialIndex)
+				{
+					const FName SlotName = ComponentSlotNames.IsValidIndex(MaterialIndex) ? ComponentSlotNames[MaterialIndex] : NAME_None;
+					const bool bCoveredSockSlot = SlotName == TEXT("sock1") || SlotName == TEXT("sock2");
+					if (Pair.Key == 10 && bCoveredSockSlot)
+					{
+						continue;
+					}
+
+					UMaterialInterface* Material = Component->GetMaterial(MaterialIndex);
+					TObjectPtr<UMaterialInterface>* HiddenSockSource = nullptr;
+					if (Pair.Key == 9 && bCoveredSockSlot && HiddenBodyMaterial && Material == HiddenBodyMaterial.Get())
+					{
+						if (BaseMaterials && BaseMaterials->IsValidIndex(MaterialIndex))
+						{
+							HiddenSockSource = &(*BaseMaterials)[MaterialIndex];
+							Material = HiddenSockSource->Get();
+						}
+					}
+
+					UMaterialInstanceDynamic* Mid = Cast<UMaterialInstanceDynamic>(Material);
+					if (!Mid && HiddenSockSource)
+					{
+						Mid = Cast<UMaterialInstanceDynamic>(*HiddenSockSource);
+					}
+					if (!Mid || !BaseMaterials || !BaseMaterials->IsValidIndex(MaterialIndex))
+					{
+						continue;
+					}
+
+					UMaterialInterface* DefaultSource = (*BaseMaterials)[MaterialIndex].Get();
+					if (UMaterialInstance* Instance = Cast<UMaterialInstance>(DefaultSource))
+					{
+						DefaultSource = Instance->Parent;
+					}
+					FLinearColor DefaultColor;
+					if (DefaultSource && DefaultSource->GetVectorParameterValue(FMaterialParameterInfo(ParameterName), DefaultColor))
+					{
+						Mid->SetVectorParameterValue(ParameterName, DefaultColor);
+					}
+				}
 				continue;
 			}
 

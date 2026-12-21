@@ -4943,23 +4943,11 @@ void AMyBondageLifePlayerController::HandleFriendInteractKeyPressed()
 			return;
 		}
 
-		// 好友可以打开；非好友需要目标开启 allowAllBondage 且职业规则允许。
-		UMyBondageLifeAccountSubsystem* FriendAccount = GetGameInstance()
-			? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
-		if (!FriendAccount)
+		// 任何玩家都可以按 G 查看对方的拘束；是否能修改由衣柜内的权限判断。
+		if (UMyBondageLifeAccountSubsystem* FriendAccount = GetGameInstance()
+			? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
 		{
-			return;
-		}
-		bool bCanOpen = FriendAccount->IsFriend(NearbyAccount);
-		if (!bCanOpen)
-		{
-			// 资料可能还没拉取；拉一次，资料到达后提示会刷新并允许再次按 G。
 			FriendAccount->RequestUserProfile(NearbyAccount);
-			bCanOpen = FriendAccount->CanEditRestraintsOf(NearbyAccount);
-		}
-		if (!bCanOpen)
-		{
-			return;
 		}
 
 	OpenFriendWardrobe(NearbyAccount);

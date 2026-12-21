@@ -520,6 +520,8 @@ void UMyBondageLifeAccountSubsystem::LogOut()
 	OwnOutfitColors.Reset();
 	OtherOutfitColors.Reset();
 	OtherOutfits.Reset();
+	PendingOutfitColorWrites = 0;
+	AfterOutfitColorWrites.Reset();
 	Money = 0;
 	SupporterCoinBalance = 0;
 	ShopOffers.Reset();
@@ -2828,13 +2830,22 @@ void UMyBondageLifeAccountSubsystem::SetOutfitColor(int32 Slot, int32 Channel, c
 	}
 
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	if (bOwn)
+	{
+		++PendingOutfitColorWrites;
+	}
 	const FString Path = FString::Printf(TEXT("/users/%s/outfits/%d/colors"), *Target, Slot);
 	SendFriendApiRequest(TEXT("PUT"), Path, Body,
-		[WeakThis, Slot, Path](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, Slot, Path, bOwn](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
+			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
 			if (!bOk)
 			{
 				UE_LOG(LogMyBondageLife, Warning, TEXT("Outfit colors: save failed slot=%d status=%d path=%s"), Slot, StatusCode, *Path);
+			}
+			if (Self && bOwn)
+			{
+				Self->FinishOutfitColorWrite();
 			}
 		});
 }

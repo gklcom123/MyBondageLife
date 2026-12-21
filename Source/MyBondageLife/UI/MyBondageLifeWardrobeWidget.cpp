@@ -120,6 +120,7 @@ void UMyBondageLifeWardrobeWidget::BuildLayout()
 		BuildOutfitSlots();
 		RefreshOutfitSlots();
 		RefreshRestraintSlots();
+		RefreshAutoCancelAllOutfitButton();
 		RefreshHeightLabel();
 		RefreshHairLabel();
 		RefreshSkinLabel();
@@ -874,6 +875,7 @@ void UMyBondageLifeWardrobeWidget::SetPanelOpen(bool bOpen)
 		}
 		RefreshHeightLabel();
 		RefreshRestraintSlots();
+		RefreshAutoCancelAllOutfitButton();
 		CloseRestraintPicker();
 	}
 
@@ -1421,6 +1423,21 @@ void UMyBondageLifeWardrobeWidget::OpenRestraintPicker(int32 SlotIndex)
 		return;
 	}
 
+	if (bFriendMode)
+	{
+		// 查看不受限，但修改拘束需要权限；双手被拘束时同样不能改。
+		if (IsLocalHandsRestrained())
+		{
+			NotifyBlockedByRestraint(TEXT("\uFF08\u62D8\u675F\u72B6\u6001\u4E0B\u65E0\u6CD5\u66F4\u6539\u4ED6\u4EBA\u62D8\u675F\uFF09"));
+			return;
+		}
+		if (!WardrobeAccount->CanEditRestraintsOf(FriendAccount))
+		{
+			NotifyBlockedByRestraint(TEXT("\u6CA1\u6709\u6743\u9650\u4FEE\u6539\u5BF9\u65B9\u7684\u62D8\u675F\u3002"));
+			return;
+		}
+	}
+
 	if (bFriendMode && !WardrobeAccount->HasViewedRestraintsFor(FriendAccount))
 	{
 		PendingViewedSlot = SlotIndex;
@@ -1438,12 +1455,7 @@ void UMyBondageLifeWardrobeWidget::OpenRestraintPicker(int32 SlotIndex)
 	if (bFriendMode)
 	{
 		const AMyBondageLifeCharacter* OwnPawn = Cast<AMyBondageLifeCharacter>(GetOwningPlayerPawn());
-		if (IsLocalHandsRestrained())
-		{
-			NotifyBlockedByRestraint(TEXT("\uFF08\u62D8\u675F\u72B6\u6001\u4E0B\u65E0\u6CD5\u66F4\u6539\u4ED6\u4EBA\u62D8\u675F\uFF09"));
-			return;
-		}
-		if (!WardrobeAccount->CanEditRestraintsOf(FriendAccount) || (OwnPawn && OwnPawn->IsArmsRestrained()))
+		if (OwnPawn && OwnPawn->IsArmsRestrained())
 		{
 			return;
 		}
@@ -1656,6 +1668,7 @@ void UMyBondageLifeWardrobeWidget::ResetToOwnMode()
 	RefreshRestraintSlots();
 	RefreshLockBadges();
 	RefreshLockActionButton();
+	RefreshAutoCancelAllOutfitButton();
 }
 
 void UMyBondageLifeWardrobeWidget::CloseRestraintPicker()
@@ -2529,6 +2542,7 @@ void UMyBondageLifeWardrobeWidget::HandleRestraintsChanged()
 	RefreshRestraintSlots();
 	RefreshLockBadges();
 	RefreshLockActionButton();
+	RefreshAutoCancelAllOutfitButton();
 	UpdateLockUnlock();
 
 	const UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
@@ -2784,6 +2798,11 @@ void UMyBondageLifeWardrobeWidget::WireAdoptedLayout()
 	if (UButton* SaveOutfitButton = FindNamedButton(WidgetTree, TEXT("W_SaveOutfitConfig"), TEXT("W_SaveOutfitConfig")))
 	{
 		SaveOutfitButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::OpenOutfitPresets);
+	}
+	if (UButton* AutoCancelButton = FindNamedButton(WidgetTree, TEXT("W_AutoCancelAllOutfit"), TEXT("W_AutoCancelAllOutfit")))
+	{
+		AutoCancelAllOutfitButton = AutoCancelButton;
+		AutoCancelButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleAutoCancelAllOutfit);
 	}
 	if (UButton* SaveConfigButton = FindNamedButton(WidgetTree, TEXT("W_SaveConfig"), TEXT("W_SaveConfig")))
 	{
@@ -3144,12 +3163,21 @@ void UMyBondageLifeWardrobeWidget::HandleOutfitSlotClicked(int32 SlotIndex)
 		NotifyBlockedByRestraint(TEXT("\uFF08\u62D8\u675F\u72B6\u6001\u4E0B\u65E0\u6CD5\u66F4\u6539\u4EBA\u7269\u8863\u7269\uFF09"), true);
 		return;
 	}
+	if (!CanEditOutfitsOfCurrentWardrobe())
+	{
+		NotifyBlockedByRestraint(TEXT("\u6CA1\u6709\u6743\u9650\u4FEE\u6539\u5BF9\u65B9\u7684\u8863\u7269\u3002"), true);
+		return;
+	}
 
 	OpenOutfitPicker(SlotIndex);
 }
 
 void UMyBondageLifeWardrobeWidget::OpenOutfitPicker(int32 SlotIndex)
 {
+	if (IsLocalHandsRestrained() || !CanEditOutfitsOfCurrentWardrobe())
+	{
+		return;
+	}
 	if (!OutfitPicker)
 	{
 		return;
@@ -3177,6 +3205,10 @@ void UMyBondageLifeWardrobeWidget::OpenOutfitPicker(int32 SlotIndex)
 
 void UMyBondageLifeWardrobeWidget::HandleOutfitItemChosen(int32 SlotIndex)
 {
+	if (IsLocalHandsRestrained() || !CanEditOutfitsOfCurrentWardrobe())
+	{
+		return;
+	}
 	if (!OutfitPicker)
 	{
 		return;
@@ -3206,6 +3238,10 @@ void UMyBondageLifeWardrobeWidget::HandleOutfitItemChosen(int32 SlotIndex)
 
 void UMyBondageLifeWardrobeWidget::HandleOutfitRemoveChosen(int32 SlotIndex)
 {
+	if (IsLocalHandsRestrained() || !CanEditOutfitsOfCurrentWardrobe())
+	{
+		return;
+	}
 	if (UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>()
 		: nullptr)
@@ -3226,6 +3262,7 @@ void UMyBondageLifeWardrobeWidget::HandleOutfitRemoveChosen(int32 SlotIndex)
 void UMyBondageLifeWardrobeWidget::HandleOutfitsChanged()
 {
 	RefreshOutfitSlots();
+	RefreshAutoCancelAllOutfitButton();
 }
 bool UMyBondageLifeWardrobeWidget::IsLocalHandsRestrained() const
 {
@@ -3237,6 +3274,79 @@ bool UMyBondageLifeWardrobeWidget::IsLocalHandsRestrained() const
 		}
 	}
 	return false;
+}
+
+bool UMyBondageLifeWardrobeWidget::CanEditOutfitsOfCurrentWardrobe() const
+{
+	if (!bFriendMode)
+	{
+		return true;
+	}
+	const UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	return Account && !FriendAccount.IsEmpty() && Account->IsFriend(FriendAccount);
+}
+
+void UMyBondageLifeWardrobeWidget::RefreshAutoCancelAllOutfitButton()
+{
+	if (AutoCancelAllOutfitButton)
+	{
+		AutoCancelAllOutfitButton->SetIsEnabled(!IsLocalHandsRestrained() && CanEditOutfitsOfCurrentWardrobe());
+	}
+}
+
+void UMyBondageLifeWardrobeWidget::HandleAutoCancelAllOutfit()
+{
+	if (IsLocalHandsRestrained())
+	{
+		NotifyBlockedByRestraint(TEXT("\uFF08\u62D8\u675F\u72B6\u6001\u4E0B\u65E0\u6CD5\u66F4\u6539\u4EBA\u7269\u8863\u7269\uFF09"), true);
+		RefreshAutoCancelAllOutfitButton();
+		return;
+	}
+	if (!CanEditOutfitsOfCurrentWardrobe())
+	{
+		NotifyBlockedByRestraint(TEXT("\u6CA1\u6709\u6743\u9650\u4FEE\u6539\u5BF9\u65B9\u7684\u8863\u7269\u3002"), true);
+		RefreshAutoCancelAllOutfitButton();
+		return;
+	}
+
+	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	if (!Account)
+	{
+		return;
+	}
+
+	const TMap<int32, FString> Equipped = bFriendMode
+		? Account->GetOutfitsForAccount(FriendAccount)
+		: Account->GetEquippedOutfits();
+	TArray<int32> Slots;
+	for (const TPair<int32, FString>& Pair : Equipped)
+	{
+		if (!Pair.Value.IsEmpty())
+		{
+			Slots.Add(Pair.Key);
+		}
+	}
+	Slots.Sort();
+	for (const int32 OutfitSlot : Slots)
+	{
+		if (bFriendMode)
+		{
+			Account->UnequipOutfitFor(FriendAccount, OutfitSlot);
+		}
+		else
+		{
+			Account->UnequipOutfit(OutfitSlot);
+			Account->ClearOutfitColors(OutfitSlot);
+			if (AMyBondageLifeCharacter* Character = Cast<AMyBondageLifeCharacter>(GetOwningPlayer() ? GetOwningPlayer()->GetPawn() : nullptr))
+			{
+				Character->ClearOutfitColorsForUI(OutfitSlot);
+			}
+		}
+	}
+	RefreshOutfitSlots();
+	RefreshAutoCancelAllOutfitButton();
 }
 
 void UMyBondageLifeWardrobeWidget::NotifyBlockedByRestraint(const FString& Message, bool bShowOnHud)
@@ -3332,6 +3442,11 @@ void UMyBondageLifeWardrobeWidget::HandleSkinChanged(int32 InSkinId)
 }
 void UMyBondageLifeWardrobeWidget::OpenOutfitColorPicker(int32 SlotIndex, int32 Channel)
 {
+	if (IsLocalHandsRestrained() || !CanEditOutfitsOfCurrentWardrobe())
+	{
+		NotifyBlockedByRestraint(TEXT("\u6CA1\u6709\u6743\u9650\u4FEE\u6539\u5BF9\u65B9\u7684\u8863\u7269\u3002"), true);
+		return;
+	}
 	if (!OutfitColorPicker)
 	{
 		UClass* PickerClass = LoadClass<UUserWidget>(nullptr, TEXT("/Game/UI/WBP_ColorPicker.WBP_ColorPicker_C"));
@@ -3383,6 +3498,10 @@ void UMyBondageLifeWardrobeWidget::OpenOutfitColorPicker(int32 SlotIndex, int32 
 
 void UMyBondageLifeWardrobeWidget::HandleOutfitColorCommitted(int32 SlotIndex, int32 Channel, const FString& HexColor)
 {
+	if (IsLocalHandsRestrained() || !CanEditOutfitsOfCurrentWardrobe())
+	{
+		return;
+	}
 	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>()
 		: nullptr;
@@ -3404,6 +3523,16 @@ void UMyBondageLifeWardrobeWidget::HandleOutfitColorCommitted(int32 SlotIndex, i
 }
 void UMyBondageLifeWardrobeWidget::OpenRestraintColorPicker(int32 SlotIndex, int32 Channel)
 {
+	if (bFriendMode)
+	{
+		const UMyBondageLifeAccountSubsystem* Guard = GetGameInstance()
+			? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+		if (!Guard || !Guard->CanEditRestraintsOf(FriendAccount) || IsLocalHandsRestrained())
+		{
+			NotifyBlockedByRestraint(TEXT("\u6CA1\u6709\u6743\u9650\u4FEE\u6539\u5BF9\u65B9\u7684\u62D8\u675F\u3002"), true);
+			return;
+		}
+	}
 	if (!OutfitColorPicker)
 	{
 		UClass* PickerClass = LoadClass<UUserWidget>(nullptr, TEXT("/Game/UI/WBP_ColorPicker.WBP_ColorPicker_C"));
@@ -3451,6 +3580,15 @@ void UMyBondageLifeWardrobeWidget::OpenRestraintColorPicker(int32 SlotIndex, int
 
 void UMyBondageLifeWardrobeWidget::HandleRestraintColorCommitted(int32 SlotIndex, int32 Channel, const FString& HexColor)
 {
+	if (bFriendMode)
+	{
+		const UMyBondageLifeAccountSubsystem* Guard = GetGameInstance()
+			? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+		if (!Guard || !Guard->CanEditRestraintsOf(FriendAccount) || IsLocalHandsRestrained())
+		{
+			return;
+		}
+	}
 	if (AMyBondageLifeCharacter* Character = Cast<AMyBondageLifeCharacter>(GetOwningPlayer() ? GetOwningPlayer()->GetPawn() : nullptr))
 	{
 		if (!bFriendMode)

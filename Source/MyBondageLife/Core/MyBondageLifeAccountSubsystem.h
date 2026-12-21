@@ -1107,6 +1107,11 @@ private:
 	TMap<FString, uint64> PendingTargetOwnership;
 	uint64 TargetOwnershipSequence = 0;
 	TMap<int32, TArray<FName>> OutfitPresetItemIds;
+	/** 保存衣物预设前等待本地染色请求全部写回服务端，避免快照缺少刚改的颜色。 */
+	void WhenOutfitColorWritesSettled(TFunction<void()> Next);
+	void FinishOutfitColorWrite();
+	int32 PendingOutfitColorWrites = 0;
+	TArray<TFunction<void()>> AfterOutfitColorWrites;
 
 	void SendFriendApiRequest(
 		const FString& Verb,

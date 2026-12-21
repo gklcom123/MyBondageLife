@@ -441,6 +441,18 @@ protected:
 	/** 双手被拘束时不能改动衣物/他人拘束。 */
 	bool IsLocalHandsRestrained() const;
 
+	/** 当前是否允许修改自己/目标衣柜的衣物（目标衣物只允许好友修改）。 */
+	bool CanEditOutfitsOfCurrentWardrobe() const;
+
+	/** 一键脱下身上所有衣物：同时检查衣物修改权限与双手拘束。 */
+	UFUNCTION()
+	void HandleAutoCancelAllOutfit();
+
+	void RefreshAutoCancelAllOutfitButton();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UButton> AutoCancelAllOutfitButton;
+
 	void NotifyBlockedByRestraint(const FString& Message, bool bShowOnHud = false);
 
 	UPROPERTY(Transient)
