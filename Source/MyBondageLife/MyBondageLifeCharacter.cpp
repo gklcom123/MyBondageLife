@@ -206,6 +206,7 @@ void AMyBondageLifeCharacter::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	DOREPLIFETIME(AMyBondageLifeCharacter, bRunning);
 	DOREPLIFETIME(AMyBondageLifeCharacter, RestraintSlots);
 	DOREPLIFETIME(AMyBondageLifeCharacter, RestraintItemIds);
+	DOREPLIFETIME(AMyBondageLifeCharacter, RestraintGears);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bRestraintArm);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bRestraintInGag);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bRestraintBlind);
@@ -459,6 +460,7 @@ void AMyBondageLifeCharacter::Tick(float DeltaSeconds)
 	if (HasAuthority())
 	{
 		PublishPlacementSnapshot(DeltaSeconds);
+		UpdateRestraintSoundTimers(DeltaSeconds);
 	}
 	UpdateRemoteBreastSprings();
 
@@ -863,6 +865,17 @@ void AMyBondageLifeCharacter::SetRestraints(const TArray<int32>& InSlots, const 
 	ApplyRestraints();
 }
 
+void AMyBondageLifeCharacter::SetRestraintGears(const TArray<int32>& InGears)
+{
+	if (RestraintGears == InGears)
+	{
+		return;
+	}
+
+	RestraintGears = InGears;
+	ApplyRestraints();
+}
+
 void AMyBondageLifeCharacter::OnRep_Restraints()
 {
 	ApplyRestraints();
@@ -886,6 +899,7 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 	}
 	RestraintComponents.Reset();
 	RestraintComponentsBySlot.Reset();
+	RestraintSoundTimers.Reset();
 
 	bRestraintArm = false;
 	bRestraintInGag = false;
@@ -920,6 +934,9 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 		{
 			continue;
 		}
+		const int32 CurrentGear = FMath::Clamp(
+			RestraintGears.IsValidIndex(Index) ? RestraintGears[Index] : 1,
+			1, Item->GetEffectiveMaxGear());
 
 		bRestraintArm |= Item->bRestraintArm;
 		bRestraintInGag |= Item->bInGag;
@@ -940,8 +957,17 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 			NewLegBoundType = static_cast<uint8>(FMath::Max<int32>(NewLegBoundType, Item->LegBoundType));
 		}
 		bCantMove |= Item->bCantMove;
-		RestraintElecTotal += FMath::Max(0.0f, Item->Elec);
+		RestraintElecTotal += FMath::Max(0.0f, Item->GetElecForGear(CurrentGear));
 		bDerivedPetMode |= Item->bInPetMode;
+
+		if (HasAuthority() && Item->SoundPlayCd > 0.0f && !Item->Sound.IsNull())
+		{
+			FMyBondageLifeRestraintSoundTimer Timer;
+			Timer.SoundPath = Item->Sound.ToSoftObjectPath().ToString();
+			Timer.Interval = Item->SoundPlayCd;
+			Timer.Remaining = Timer.Interval;
+			RestraintSoundTimers.Add(MoveTemp(Timer));
+		}
 
 
 		// Several items may bring a pose: the lowest slot wins (configuration error).
@@ -1001,6 +1027,7 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 	// Drive the pose from the equipped items: any item with UpAnmi wins, the lowest
 	// slot plays first; none means back to the normal pose.
 	SetRestraintPose(ActiveUpAnmi != nullptr);
+	ApplyRestraintGearMorphs();
 
 	// The owning client must apply it immediately as well (replication may be a tick late).
 	RefreshRestraintPose();
@@ -1363,6 +1390,82 @@ void AMyBondageLifeCharacter::MulticastElectricShock_Implementation(bool bSkipMo
 	{
 		// 随后保持 2 秒不能移动。
 		PC->SetRestraintMovementBlocked(true);
+	}
+}
+
+void AMyBondageLifeCharacter::ApplyRestraintGearMorphs()
+{
+	for (const TPair<int32, TObjectPtr<USkeletalMeshComponent>>& Pair : RestraintComponentsBySlot)
+	{
+		USkeletalMeshComponent* Component = Pair.Value;
+		if (!Component)
+		{
+			continue;
+		}
+
+		const int32 Index = RestraintSlots.IndexOfByKey(Pair.Key);
+		const FMyBondageLifeRestraintItem* Item = (Index != INDEX_NONE && RestraintItemIds.IsValidIndex(Index))
+			? FMyBondageLifeRestraintCatalog::Find(RestraintItemIds[Index]) : nullptr;
+		int32 Gear = (Index != INDEX_NONE && RestraintGears.IsValidIndex(Index)) ? RestraintGears[Index] : 1;
+		Gear = FMath::Clamp(Gear, 1, Item ? Item->GetEffectiveMaxGear() : 3);
+
+		// 实际模型（例如 Gear_1 / Gear_2）：1 档为基础形态，2 档 = Gear_1，3 档 = Gear_2。
+		bool bHasNamedGearMorph = false;
+		for (int32 MorphIndex = 1; MorphIndex <= 3; ++MorphIndex)
+		{
+			const FName Name(*FString::Printf(TEXT("Gear_%d"), MorphIndex));
+			if (Component->FindMorphTarget(Name))
+			{
+				bHasNamedGearMorph = true;
+				Component->SetMorphTarget(Name, MorphIndex == Gear - 1 ? 1.0f : 0.0f, false);
+			}
+		}
+		if (bHasNamedGearMorph)
+		{
+			continue;
+		}
+
+		// 备用约定：存在单个名为 Gear 的形态键时，按 1/2/3 档写入对应数值。
+		const FName GearName(TEXT("Gear"));
+		if (Component->FindMorphTarget(GearName))
+		{
+			Component->SetMorphTarget(GearName, static_cast<float>(Gear), false);
+		}
+	}
+}
+
+void AMyBondageLifeCharacter::UpdateRestraintSoundTimers(float DeltaSeconds)
+{
+	if (!HasAuthority() || RestraintSoundTimers.IsEmpty())
+	{
+		return;
+	}
+
+	for (FMyBondageLifeRestraintSoundTimer& Timer : RestraintSoundTimers)
+	{
+		if (Timer.Interval <= 0.0f || Timer.SoundPath.IsEmpty())
+		{
+			continue;
+		}
+		Timer.Remaining -= DeltaSeconds;
+		while (Timer.Remaining <= 0.0f)
+		{
+			MulticastPlayRestraintSound(Timer.SoundPath);
+			Timer.Remaining += Timer.Interval;
+		}
+	}
+}
+
+void AMyBondageLifeCharacter::MulticastPlayRestraintSound_Implementation(const FString& SoundPath)
+{
+	if (SoundPath.IsEmpty())
+	{
+		return;
+	}
+
+	if (USoundCue* Cue = LoadObject<USoundCue>(nullptr, *SoundPath))
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Cue, GetActorLocation());
 	}
 }
 

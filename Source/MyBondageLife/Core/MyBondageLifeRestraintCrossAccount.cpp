@@ -70,6 +70,7 @@ void UMyBondageLifeAccountSubsystem::RefreshRestraintsFor(const FString& InAccou
 		ViewedAccount = Target;
 		ViewedRestraints.Reset();
 		ViewedLocks.Reset();
+		ViewedRestraintGears.Reset();
 		bHasViewedRestraints = false;
 		ViewedRestraintsAppliedRequest = ViewedRestraintsRequest;
 	}
@@ -98,6 +99,7 @@ void UMyBondageLifeAccountSubsystem::RefreshRestraintsFor(const FString& InAccou
 			Self->bHasViewedRestraints = true;
 			Self->ViewedRestraints.Reset();
 			Self->ViewedLocks.Reset();
+			Self->ViewedRestraintGears.Reset();
 
 			for (const TSharedPtr<FJsonValue>& Value : *Equipped)
 			{
@@ -116,6 +118,9 @@ void UMyBondageLifeAccountSubsystem::RefreshRestraintsFor(const FString& InAccou
 
 				const int32 SlotIndex = FMath::Clamp(static_cast<int32>(SlotValue), 0, FMyBondageLifeRestraintCatalog::SlotCount - 1);
 				Self->ViewedRestraints.Add(SlotIndex, ItemId);
+				double GearValue = 1.0;
+				Item->TryGetNumberField(TEXT("gear"), GearValue);
+				Self->ViewedRestraintGears.Add(SlotIndex, FMath::Clamp(static_cast<int32>(GearValue), 1, 3));
 
 				const TSharedPtr<FJsonObject>* LockObject = nullptr;
 				if (!Item->TryGetObjectField(TEXT("lock"), LockObject) || !LockObject || !LockObject->IsValid())
@@ -165,6 +170,84 @@ FMyBondageLifeRestraintLock UMyBondageLifeAccountSubsystem::GetViewedLock(int32 
 		return *Found;
 	}
 	return FMyBondageLifeRestraintLock();
+}
+
+int32 UMyBondageLifeAccountSubsystem::GetViewedRestraintGear(int32 Slot) const
+{
+	if (const int32* Found = ViewedRestraintGears.Find(Slot))
+	{
+		return FMath::Clamp(*Found, 1, 3);
+	}
+	return 1;
+}
+
+void UMyBondageLifeAccountSubsystem::SetRestraintGearFor(const FString& InAccountName, int32 Slot, int32 Gear)
+{
+	if (Slot < 0 || Slot >= FMyBondageLifeRestraintCatalog::SlotCount)
+	{
+		return;
+	}
+
+	const bool bOwn = InAccountName.IsEmpty() || InAccountName.Equals(AccountName, ESearchCase::IgnoreCase);
+	const FString Target = bOwn ? FString(TEXT("me")) : InAccountName;
+	const bool bWorn = bOwn ? EquippedRestraints.Contains(Slot) : ViewedRestraints.Contains(Slot);
+	if (!bWorn)
+	{
+		return;
+	}
+
+	const int32 PreviousGear = bOwn ? GetEquippedRestraintGear(Slot) : GetViewedRestraintGear(Slot);
+	const int32 NewGear = FMath::Clamp(Gear, 1, 3);
+	if (bOwn)
+	{
+		EquippedRestraintGears.Add(Slot, NewGear);
+	}
+	else
+	{
+		ViewedRestraintGears.Add(Slot, NewGear);
+	}
+	OnRestraintsChanged.Broadcast();
+
+	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetNumberField(TEXT("gear"), NewGear);
+	const FString Path = FString::Printf(TEXT("/users/%s/restraints/%d/gear"), *Target, Slot);
+	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	SendFriendApiRequest(TEXT("PUT"), Path, Body,
+		[WeakThis, Target, Slot, NewGear, PreviousGear, bOwn](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		{
+			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
+			if (!Self)
+			{
+				return;
+			}
+			if (bOk)
+			{
+				double ReturnedGear = 0.0;
+				if (Json && Json->TryGetNumberField(TEXT("gear"), ReturnedGear))
+				{
+					const int32 ConfirmedGear = FMath::Clamp(static_cast<int32>(ReturnedGear), 1, 3);
+					if (bOwn) { Self->EquippedRestraintGears.Add(Slot, ConfirmedGear); }
+					else { Self->ViewedRestraintGears.Add(Slot, ConfirmedGear); }
+				}
+				// 服务端已更新，下一次实时事件/同步会带回完整权威数据。
+				return;
+			}
+
+			UE_LOG(LogMyBondageLife, Warning, TEXT("Restraint gear: save failed %s slot=%d gear=%d (%d)."),
+				*Target, Slot, NewGear, StatusCode);
+			if (bOwn)
+			{
+				if (Self->GetEquippedRestraintGear(Slot) == NewGear)
+				{
+					Self->EquippedRestraintGears.Add(Slot, PreviousGear);
+				}
+			}
+			else if (Self->GetViewedRestraintGear(Slot) == NewGear)
+			{
+				Self->ViewedRestraintGears.Add(Slot, PreviousGear);
+			}
+			Self->OnRestraintsChanged.Broadcast();
+		});
 }
 
 void UMyBondageLifeAccountSubsystem::EquipRestraintFor(const FString& InAccountName, int32 Slot, const FString& ItemId)

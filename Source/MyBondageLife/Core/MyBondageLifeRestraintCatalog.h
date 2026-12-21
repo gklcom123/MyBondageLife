@@ -6,6 +6,7 @@
 
 class UAnimMontage;
 class USkeletalMesh;
+class USoundCue;
 class UTexture2D;
 
 /** One row of /Game/DataTable/DT_Restraint. */
@@ -60,6 +61,30 @@ struct FMyBondageLifeRestraintItem
 
 	/** 电击频率（ST_Restraint.Elec）。人物身上所有生效拘束的 Elec 总和用于计算电击间隔。 */
 	float Elec = 0.0f;
+
+	/** 电击频率 2 档 / 3 档数值（ST_Restraint.Elec_1 / Elec_2）。 */
+	float Elec1 = 0.0f;
+	float Elec2 = 0.0f;
+
+	/** 性欲值 2 档 / 3 档数值（ST_Restraint.Libido_1 / Libido_2）。 */
+	float Libido1 = 0.0f;
+	float Libido2 = 0.0f;
+
+	/** 档位配置上限（ST_Restraint.Gear，0..3）。0/1 都是单档，0 表示没有档位 UI。 */
+	int32 MaxGear = 1;
+
+	/** 穿戴期间周期播放的音效（ST_Restraint.Sound / SoundPlayCd）。 */
+	TSoftObjectPtr<USoundCue> Sound;
+	float SoundPlayCd = 0.0f;
+
+	/** 有效最大档位：0/1 配置按 1 处理。 */
+	int32 GetEffectiveMaxGear() const { return FMath::Clamp(FMath::Max(1, MaxGear), 1, 3); }
+
+	/** 当前档位对应的兴奋值增量。 */
+	float GetLibidoForGear(int32 CurrentGear) const;
+
+	/** 当前档位对应的电击频率。 */
+	float GetElecForGear(int32 CurrentGear) const;
 
 	/** 穿戴所需时间（秒）；<=0 表示瞬间穿戴。 */
 	float WearTime = 0.0f;

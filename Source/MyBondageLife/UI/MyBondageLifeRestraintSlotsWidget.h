@@ -117,6 +117,9 @@ public:
 	TArray<TObjectPtr<UTextBlock>> SlotLabels;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Restraint", meta = (AllowPrivateAccess = "true"))
+	TArray<TObjectPtr<UTextBlock>> SlotGearLabels;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Restraint", meta = (AllowPrivateAccess = "true"))
 	TArray<TObjectPtr<UImage>> SlotLockBadges;
 
 protected:

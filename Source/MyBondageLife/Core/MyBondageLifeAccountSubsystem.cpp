@@ -510,9 +510,11 @@ void UMyBondageLifeAccountSubsystem::LogOut()
 	bHasMasterAccount = false;
 	bRulesCanEdit = false;
 	EquippedRestraints.Reset();
+	EquippedRestraintGears.Reset();
 	RestraintLocks.Reset();
 	ViewedRestraints.Reset();
 	ViewedLocks.Reset();
+	ViewedRestraintGears.Reset();
 	OwnRestraintColors.Reset();
 	EquippedOutfits.Reset();
 	++OwnOutfitSnapshotRevision;
@@ -1663,6 +1665,7 @@ void UMyBondageLifeAccountSubsystem::RefreshRestraints()
 			}
 
 			Self->EquippedRestraints.Reset();
+			Self->EquippedRestraintGears.Reset();
 			Self->RestraintLocks.Reset();
 			Self->OwnRestraintColors.Reset();
 
@@ -1686,6 +1689,9 @@ void UMyBondageLifeAccountSubsystem::RefreshRestraints()
 
 					const int32 SlotIndex = FMath::Clamp(static_cast<int32>(SlotValue), 0, FMyBondageLifeRestraintCatalog::SlotCount - 1);
 					Self->EquippedRestraints.Add(SlotIndex, ItemId);
+					double GearValue = 1.0;
+					Item->TryGetNumberField(TEXT("gear"), GearValue);
+					Self->EquippedRestraintGears.Add(SlotIndex, FMath::Clamp(static_cast<int32>(GearValue), 1, 3));
 
 					TMap<int32, FString> RestraintCols;
 					ParseOutfitColors(Item, RestraintCols);
@@ -1805,6 +1811,7 @@ void UMyBondageLifeAccountSubsystem::EquipRestraint(int32 Slot, const FString& I
 
 	// Optimistic local update so the character changes immediately.
 	EquippedRestraints.Add(Slot, ItemId);
+	EquippedRestraintGears.Add(Slot, 1);
 	OnRestraintsChanged.Broadcast();
 
 	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
@@ -1846,6 +1853,7 @@ void UMyBondageLifeAccountSubsystem::UnequipRestraint(int32 Slot)
 
 	const FString RemovedItemId = GetEquippedRestraint(Slot);
 	EquippedRestraints.Remove(Slot);
+	EquippedRestraintGears.Remove(Slot);
 	OnRestraintsChanged.Broadcast();
 
 	// 前置被解除：依赖它的拘束一并解除（无视锁）。
@@ -1900,6 +1908,15 @@ FString UMyBondageLifeAccountSubsystem::GetEquippedRestraint(int32 Slot) const
 		return *Found;
 	}
 	return FString();
+}
+
+int32 UMyBondageLifeAccountSubsystem::GetEquippedRestraintGear(int32 Slot) const
+{
+	if (const int32* Found = EquippedRestraintGears.Find(Slot))
+	{
+		return FMath::Clamp(*Found, 1, 3);
+	}
+	return 1;
 }
 
 bool UMyBondageLifeAccountSubsystem::HasRestraintLock(int32 Slot) const

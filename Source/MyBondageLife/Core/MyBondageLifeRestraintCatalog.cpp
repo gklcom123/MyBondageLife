@@ -6,6 +6,7 @@
 #include "Engine/DataTable.h"
 #include "Engine/SkeletalMesh.h"
 #include "Materials/MaterialInterface.h"
+#include "Sound/SoundCue.h"
 #include "Engine/Texture2D.h"
 #include "MyBondageLife.h"
 #include "UObject/UnrealType.h"
@@ -21,6 +22,60 @@ namespace
 		for (const TCHAR* Prefix : Prefixes)
 		{
 			if (Name.StartsWith(Prefix, ESearchCase::IgnoreCase))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Strips the Blueprint rename suffix `_<index>_<32 hex>` from a property name. */
+	FString BasePropertyName(const FProperty* Property)
+	{
+		const FString Name = Property->GetName();
+		int32 LastSep = INDEX_NONE;
+		if (!Name.FindLastChar(TEXT('_'), LastSep))
+		{
+			return Name;
+		}
+		int32 PrevSep = INDEX_NONE;
+		if (!Name.Left(LastSep).FindLastChar(TEXT('_'), PrevSep))
+		{
+			return Name;
+		}
+		const FString Suffix = Name.Mid(LastSep + 1);
+		const FString IndexPart = Name.Mid(PrevSep + 1, LastSep - PrevSep - 1);
+		if (Suffix.Len() != 32 || IndexPart.IsEmpty())
+		{
+			return Name;
+		}
+		for (const TCHAR C : Suffix)
+		{
+			if (!FChar::IsHexDigit(C))
+			{
+				return Name;
+			}
+		}
+		for (const TCHAR C : IndexPart)
+		{
+			if (!FChar::IsDigit(C))
+			{
+				return Name;
+			}
+		}
+		return Name.Left(PrevSep);
+	}
+
+	bool MatchesBaseName(const FProperty* Property, const TCHAR* BaseName)
+	{
+		return BasePropertyName(Property).Equals(BaseName, ESearchCase::IgnoreCase);
+	}
+
+	bool HasBaseProperty(const UScriptStruct* RowStruct, const TCHAR* BaseName)
+	{
+		for (TFieldIterator<FProperty> It(RowStruct); It; ++It)
+		{
+			if (MatchesBaseName(*It, BaseName))
 			{
 				return true;
 			}
@@ -250,10 +305,115 @@ namespace
 			}
 		}
 	}
+
+	/** Exact-base-name variants for columns whose names prefix-collide (Libido / Libido_1...). */
+	int32 ReadIntBase(const UScriptStruct* RowStruct, const uint8* RowData, const TCHAR* BaseName)
+	{
+		for (TFieldIterator<FProperty> It(RowStruct); It; ++It)
+		{
+			if (!MatchesBaseName(*It, BaseName))
+			{
+				continue;
+			}
+			if (const FIntProperty* IntProperty = CastField<FIntProperty>(*It))
+			{
+				return IntProperty->GetPropertyValue_InContainer(RowData);
+			}
+			if (const FByteProperty* ByteProperty = CastField<FByteProperty>(*It))
+			{
+				return static_cast<int32>(ByteProperty->GetPropertyValue_InContainer(RowData));
+			}
+			if (const FInt64Property* Int64Property = CastField<FInt64Property>(*It))
+			{
+				return static_cast<int32>(Int64Property->GetPropertyValue_InContainer(RowData));
+			}
+		}
+		return 0;
+	}
+
+	float ReadFloatBase(const UScriptStruct* RowStruct, const uint8* RowData, const TCHAR* BaseName)
+	{
+		for (TFieldIterator<FProperty> It(RowStruct); It; ++It)
+		{
+			if (!MatchesBaseName(*It, BaseName))
+			{
+				continue;
+			}
+			if (const FFloatProperty* FloatProperty = CastField<FFloatProperty>(*It))
+			{
+				return FloatProperty->GetPropertyValue_InContainer(RowData);
+			}
+			if (const FDoubleProperty* DoubleProperty = CastField<FDoubleProperty>(*It))
+			{
+				return static_cast<float>(DoubleProperty->GetPropertyValue_InContainer(RowData));
+			}
+			if (const FIntProperty* IntProperty = CastField<FIntProperty>(*It))
+			{
+				return static_cast<float>(IntProperty->GetPropertyValue_InContainer(RowData));
+			}
+			if (const FByteProperty* ByteProperty = CastField<FByteProperty>(*It))
+			{
+				return static_cast<float>(ByteProperty->GetPropertyValue_InContainer(RowData));
+			}
+			if (const FInt64Property* Int64Property = CastField<FInt64Property>(*It))
+			{
+				return static_cast<float>(Int64Property->GetPropertyValue_InContainer(RowData));
+			}
+		}
+		return 0.0f;
+	}
+
+	void ReadObjectRefBase(const UScriptStruct* RowStruct, const uint8* RowData, const TCHAR* BaseName,
+		UClass* ExpectedClass, FSoftObjectPtr& OutPtr)
+	{
+		for (TFieldIterator<FProperty> It(RowStruct); It; ++It)
+		{
+			if (!MatchesBaseName(*It, BaseName))
+			{
+				continue;
+			}
+			if (const FSoftObjectProperty* SoftProperty = CastField<FSoftObjectProperty>(*It))
+			{
+				const FSoftObjectPtr Value = SoftProperty->GetPropertyValue_InContainer(RowData);
+				if (!Value.IsNull())
+				{
+					OutPtr = Value;
+				}
+				return;
+			}
+			if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(*It))
+			{
+				if (UObject* Value = ObjectProperty->GetObjectPropertyValue_InContainer(RowData))
+				{
+					if (Value->IsA(ExpectedClass))
+					{
+						OutPtr = FSoftObjectPtr(Value);
+					}
+				}
+				return;
+			}
+		}
+	}
 }
 
 TArray<FMyBondageLifeRestraintItem> FMyBondageLifeRestraintCatalog::Items;
 bool FMyBondageLifeRestraintCatalog::bLoaded = false;
+
+float FMyBondageLifeRestraintItem::GetLibidoForGear(int32 CurrentGear) const
+{
+	const int32 Gear = FMath::Clamp(CurrentGear, 1, GetEffectiveMaxGear());
+	if (Gear == 3) { return Libido2; }
+	if (Gear == 2) { return Libido1; }
+	return Libido;
+}
+
+float FMyBondageLifeRestraintItem::GetElecForGear(int32 CurrentGear) const
+{
+	const int32 Gear = FMath::Clamp(CurrentGear, 1, GetEffectiveMaxGear());
+	if (Gear == 3) { return Elec2; }
+	if (Gear == 2) { return Elec1; }
+	return Elec;
+}
 
 void FMyBondageLifeRestraintCatalog::Refresh()
 {
@@ -323,8 +483,18 @@ void FMyBondageLifeRestraintCatalog::Refresh()
 
 		// 口部道具的枚举类型（Enum_GagType）。旧表没有这一列时 bHasGagType 为 false。
 		Item.bCantVisiable = ReadBool(RowStruct, RowData, { TEXT("CantVisiable"), TEXT("CantVisible") });
-		Item.Libido = ReadFloat(RowStruct, RowData, { TEXT("Libido") });
-		Item.Elec = ReadFloat(RowStruct, RowData, { TEXT("Elec") });
+		// 这些字段名前缀互相包含（Libido / Libido_1 / Libido_2、Elec / Elec_1 / Elec_2、
+		// Sound / SoundPlayCd），必须按去掉 Blueprint 后缀后的完整字段名匹配。
+		Item.Libido = ReadFloatBase(RowStruct, RowData, TEXT("Libido"));
+		Item.Libido1 = ReadFloatBase(RowStruct, RowData, TEXT("Libido_1"));
+		Item.Libido2 = ReadFloatBase(RowStruct, RowData, TEXT("Libido_2"));
+		Item.Elec = ReadFloatBase(RowStruct, RowData, TEXT("Elec"));
+		Item.Elec1 = ReadFloatBase(RowStruct, RowData, TEXT("Elec_1"));
+		Item.Elec2 = ReadFloatBase(RowStruct, RowData, TEXT("Elec_2"));
+		Item.MaxGear = HasBaseProperty(RowStruct, TEXT("Gear"))
+			? FMath::Clamp(ReadIntBase(RowStruct, RowData, TEXT("Gear")), 0, 3)
+			: 1;
+		Item.SoundPlayCd = ReadFloatBase(RowStruct, RowData, TEXT("SoundPlayCd"));
 		Item.WearTime = ReadFloat(RowStruct, RowData, { TEXT("WearTime") });
 		Item.StruggleTime = ReadFloat(RowStruct, RowData, { TEXT("Struggle_Time") });
 		Item.StruggleLevel = ReadInt(RowStruct, RowData, { TEXT("Struggle_Level") });
@@ -348,6 +518,10 @@ void FMyBondageLifeRestraintCatalog::Refresh()
 
 		ReadObjectRef(RowStruct, RowData, { TEXT("Icon") }, UTexture2D::StaticClass(), Temp);
 		Item.Icon = TSoftObjectPtr<UTexture2D>(Temp.ToSoftObjectPath());
+		Temp.Reset();
+
+		ReadObjectRefBase(RowStruct, RowData, TEXT("Sound"), USoundCue::StaticClass(), Temp);
+		Item.Sound = TSoftObjectPtr<USoundCue>(Temp.ToSoftObjectPath());
 		Temp.Reset();
 
 		ReadObjectRef(RowStruct, RowData, { TEXT("UpAnmi") }, UAnimMontage::StaticClass(), Temp);

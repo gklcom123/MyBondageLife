@@ -492,6 +492,9 @@ protected:
 	UFUNCTION(Server, Reliable)
 	void ServerSetRestraints(const TArray<int32>& Slots, const TArray<FName>& Items);
 
+	UFUNCTION(Server, Reliable)
+	void ServerSetRestraintGears(const TArray<int32>& Gears);
+
 	void PushOutfitsToPawn();
 
 	void PushSkinToPawn();

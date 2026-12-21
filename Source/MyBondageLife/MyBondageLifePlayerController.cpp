@@ -711,6 +711,39 @@ void AMyBondageLifePlayerController::ExecuteChatCommand(const FString& CommandLi
 		return;
 	}
 
+	if (Name == TEXT("allgear"))
+	{
+		const FString GearArg = Args.TrimStartAndEnd();
+		if (GearArg.IsEmpty() || !GearArg.IsNumeric())
+		{
+			ShowSystemChatMessage(TEXT("\u7528\u6CD5\uFF1A/AllGear 1~3"));
+			return;
+		}
+		const int32 RequestedGear = FMath::Clamp(FCString::Atoi(*GearArg), 1, 3);
+		const TMap<int32, FString> Equipped = Account->GetEquippedRestraints();
+		int32 AppliedCount = 0;
+		for (const TPair<int32, FString>& Pair : Equipped)
+		{
+			const FMyBondageLifeRestraintItem* Item = FMyBondageLifeRestraintCatalog::Find(FName(*Pair.Value));
+			if (!Item || Item->GetEffectiveMaxGear() <= 1)
+			{
+				continue;
+			}
+			const int32 TargetGear = FMath::Clamp(RequestedGear, 1, Item->GetEffectiveMaxGear());
+			Account->SetRestraintGearFor(FString(), Pair.Key, TargetGear);
+			++AppliedCount;
+		}
+		if (AppliedCount == 0)
+		{
+			ShowSystemChatMessage(TEXT("\u6CA1\u6709\u53EF\u8C03\u8282\u6863\u4F4D\u7684\u62D8\u675F"));
+		}
+		else
+		{
+			ShowSystemChatMessage(FString::Printf(TEXT("\u5DF2\u5C06 %d \u4EF6\u62D8\u675F\u8C03\u6574\u5230 %d \u6863"), AppliedCount, RequestedGear));
+		}
+		return;
+	}
+
 	if (Name == TEXT("removeallrestraint"))
 	{
 		AMyBondageLifeCharacter* RemoveChar = Cast<AMyBondageLifeCharacter>(GetPawn());
@@ -2816,6 +2849,7 @@ void AMyBondageLifePlayerController::PushRestraintsToPawn()
 
 	TArray<int32> Slots;
 	TArray<FName> Items;
+	TArray<int32> Gears;
 	for (const TPair<int32, FString>& Pair : Equipped)
 	{
 		if (Pair.Value.IsEmpty())
@@ -2824,12 +2858,15 @@ void AMyBondageLifePlayerController::PushRestraintsToPawn()
 		}
 		Slots.Add(Pair.Key);
 		Items.Add(FName(*Pair.Value));
+		Gears.Add(Account->GetEquippedRestraintGear(Pair.Key));
 	}
 
 	TargetCharacter->SetRestraints(Slots, Items);
+	TargetCharacter->SetRestraintGears(Gears);
 	if (!HasAuthority())
 	{
 		ServerSetRestraints(Slots, Items);
+		ServerSetRestraintGears(Gears);
 	}
 	PushRestraintColors();
 }
@@ -2839,6 +2876,14 @@ void AMyBondageLifePlayerController::ServerSetRestraints_Implementation(const TA
 	if (AMyBondageLifeCharacter* TargetCharacter = Cast<AMyBondageLifeCharacter>(GetPawn()))
 	{
 		TargetCharacter->SetRestraints(Slots, Items);
+	}
+}
+
+void AMyBondageLifePlayerController::ServerSetRestraintGears_Implementation(const TArray<int32>& Gears)
+{
+	if (AMyBondageLifeCharacter* TargetCharacter = Cast<AMyBondageLifeCharacter>(GetPawn()))
+	{
+		TargetCharacter->SetRestraintGears(Gears);
 	}
 }
 
@@ -4166,7 +4211,7 @@ float AMyBondageLifePlayerController::ComputeLibidoSum() const
 
 		if (const FMyBondageLifeRestraintItem* Item = FMyBondageLifeRestraintCatalog::Find(FName(*ItemId)))
 		{
-			Sum += Item->Libido;
+			Sum += Item->GetLibidoForGear(Account->GetEquippedRestraintGear(SlotIndex));
 		}
 	}
 	if (bInFurniture && ActiveFurniture.IsValid())

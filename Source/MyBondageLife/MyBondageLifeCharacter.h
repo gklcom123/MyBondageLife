@@ -250,6 +250,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Restraint")
 	void SetRestraints(const TArray<int32>& InSlots, const TArray<FName>& InItems);
 
+	/** 每个已穿戴拘束的当前档位（与 RestraintSlots / RestraintItemIds 平行）。 */
+	UFUNCTION(BlueprintCallable, Category="Restraint")
+	void SetRestraintGears(const TArray<int32>& InGears);
+
 	/** 衣物：槽位与道具 id（并行数组）。 */
 	UFUNCTION(BlueprintCallable, Category="Outfit")
 	void SetOutfits(const TArray<int32>& InSlots, const TArray<FName>& InItems);
@@ -573,6 +577,10 @@ protected:
 	UPROPERTY(ReplicatedUsing = OnRep_Restraints, BlueprintReadOnly, Category="Restraint", meta = (AllowPrivateAccess = "true"))
 	TArray<int32> RestraintSlots;
 
+	/** Current gear system index (1..3) per equipped item (parallel to RestraintItemIds). */
+	UPROPERTY(ReplicatedUsing = OnRep_Restraints, BlueprintReadOnly, Category="Restraint", meta = (AllowPrivateAccess = "true"))
+	TArray<int32> RestraintGears;
+
 	/** 家具互动期间临时失效的拘束槽位。 */
 	UPROPERTY(ReplicatedUsing = OnRep_IgnoredRestraintSlots)
 	TArray<uint8> IgnoredRestraintSlots;
@@ -803,6 +811,22 @@ public:
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UAnimMontage> ElectricShockMontage;
+
+	/** 拘束模型形态键切换（Gear_1 / Gear_2 等）。 */
+	void ApplyRestraintGearMorphs();
+
+	/** 周期音效：穿戴的 Sound / SoundPlayCd。只在服务器计时，全部客户端播放。 */
+	struct FMyBondageLifeRestraintSoundTimer
+	{
+		FString SoundPath;
+		float Interval = 0.0f;
+		float Remaining = 0.0f;
+	};
+	TArray<FMyBondageLifeRestraintSoundTimer> RestraintSoundTimers;
+	void UpdateRestraintSoundTimers(float DeltaSeconds);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastPlayRestraintSound(const FString& SoundPath);
 
 	void ScheduleLibidoGasp();
 	void PlayLibidoGasp();

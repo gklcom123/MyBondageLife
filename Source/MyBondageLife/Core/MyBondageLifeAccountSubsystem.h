@@ -847,6 +847,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restraint")
 	FString GetEquippedRestraint(int32 Slot) const;
 
+	/** Current gear (1..3) of the worn restraint in a slot; default 1. */
+	UFUNCTION(BlueprintPure, Category = "Restraint")
+	int32 GetEquippedRestraintGear(int32 Slot) const;
+
 	//~ Restraint locks -----------------------------------------------------
 
 	/** True when the slot currently carries an active lock. */
@@ -935,6 +939,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restraint")
 	FMyBondageLifeRestraintLock GetViewedLock(int32 Slot) const;
 
+	/** Current gear of that account's worn restraint in a slot; default 1. */
+	UFUNCTION(BlueprintPure, Category = "Restraint")
+	int32 GetViewedRestraintGear(int32 Slot) const;
+
 	/** Writes into another account's wardrobe (PUT /users/{account}/restraints/{slot}). */
 	UFUNCTION(BlueprintCallable, Category = "Restraint")
 	void EquipRestraintFor(const FString& InAccountName, int32 Slot, const FString& ItemId);
@@ -947,6 +955,10 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Restraint")
 	void UnlockRestraintFor(const FString& InAccountName, int32 Slot, const FString& Password);
+
+	/** Writes a restraint gear (PUT /users/{account}/restraints/{slot}/gear); empty Owner = self. */
+	UFUNCTION(BlueprintCallable, Category = "Restraint")
+	void SetRestraintGearFor(const FString& InAccountName, int32 Slot, int32 Gear);
 
 	/** Updates the cached entry and broadcasts the change. */
 	UFUNCTION(BlueprintCallable, Category = "Friends")
@@ -1190,6 +1202,9 @@ private:
 	/** Slot -> active lock (absent when the slot is unlocked). */
 	TMap<int32, FMyBondageLifeRestraintLock> RestraintLocks;
 
+	/** Slot -> current gear (1..3). */
+	TMap<int32, int32> EquippedRestraintGears;
+
 	TArray<FString> PendingPersonalSystemMessages;
 	FString ViewedAccount;
 	uint64 ViewedRestraintsRequest = 0;
@@ -1197,6 +1212,7 @@ private:
 	bool bHasViewedRestraints = false;
 	TMap<int32, FString> ViewedRestraints;
 	TMap<int32, FMyBondageLifeRestraintLock> ViewedLocks;
+	TMap<int32, int32> ViewedRestraintGears;
 
 	/** Friend list, refreshed from GET /friends. */
 	TArray<FMyBondageLifeFriendEntry> Friends;

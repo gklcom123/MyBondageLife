@@ -102,6 +102,7 @@ void UMyBondageLifeRestraintSlotsWidget::BuildLayout()
 				DesignedEmptyIconBrushes.Add(SlotIndex, Icon->GetBrush());
 			}
 			SlotLabels.Add(Cast<UTextBlock>(WidgetTree->FindWidget(*(FString(TEXT("W_SlotLabel")) + Suffix))));
+			SlotGearLabels.Add(Cast<UTextBlock>(WidgetTree->FindWidget(*(FString(TEXT("W_SlotLabel_Gear")) + Suffix))));
 			SlotLockBadges.Add(Cast<UImage>(WidgetTree->FindWidget(*(FString(TEXT("W_SlotBadge")) + Suffix))));
 
 			UMyBondageLifeRestraintSlotClickProxy* Proxy =
@@ -200,6 +201,7 @@ void UMyBondageLifeRestraintSlotsWidget::BuildLayout()
 			LabelSlot->SetPadding(FMargin(0.0f, 4.0f, 0.0f, 0.0f));
 		}
 		SlotLabels.Add(Label);
+		SlotGearLabels.Add(nullptr);
 	}
 
 	// Hint line under the grid.
@@ -272,6 +274,24 @@ void UMyBondageLifeRestraintSlotsWidget::RefreshSlots()
 				SlotLabels[SlotIndex]->SetColorAndOpacity(FSlateColor(bWorn
 					? FLinearColor(0.45f, 0.2f, 0.6f)
 					: FLinearColor(0.35f, 0.35f, 0.38f)));
+			}
+		}
+
+		if (SlotGearLabels.IsValidIndex(SlotIndex) && SlotGearLabels[SlotIndex])
+		{
+			const FMyBondageLifeRestraintItem* GearItem = (bWorn && Account)
+				? FMyBondageLifeRestraintCatalog::Find(FName(*ItemId)) : nullptr;
+			const bool bShowGear = GearItem && GearItem->MaxGear > 0;
+			SlotGearLabels[SlotIndex]->SetVisibility(bShowGear
+				? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+			if (bShowGear)
+			{
+				const int32 CurrentGear = FMath::Clamp(
+					bOther ? Account->GetViewedRestraintGear(SlotIndex) : Account->GetEquippedRestraintGear(SlotIndex),
+					1, GearItem->GetEffectiveMaxGear());
+				const TCHAR* LabelText = CurrentGear == 3 ? TEXT("\u2462")
+					: CurrentGear == 2 ? TEXT("\u2461") : TEXT("\u2460");
+				SlotGearLabels[SlotIndex]->SetText(FText::FromString(LabelText));
 			}
 		}
 
