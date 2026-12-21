@@ -6,7 +6,7 @@
 
 namespace MyBondageLifeClientVersion
 {
-	inline constexpr TCHAR Number[] = TEXT("0.11");
+	inline constexpr TCHAR Number[] = TEXT("0.12");
 
 	constexpr bool IsValid(FStringView Version)
 	{
