@@ -59,6 +59,7 @@ protected:
 
 	UPROPERTY(Transient) TObjectPtr<UImage> IconImage;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> NameText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> OwnerText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> StatusText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> TipText;
 	UPROPERTY(Transient) TObjectPtr<UButton> UpButton;

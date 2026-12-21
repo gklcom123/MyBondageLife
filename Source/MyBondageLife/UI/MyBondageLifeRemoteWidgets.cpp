@@ -77,6 +77,7 @@ TSharedRef<SWidget> UMyBondageLifeRemoteRowWidget::RebuildWidget()
 
 		IconImage = Cast<UImage>(WidgetTree->FindWidget(TEXT("W_Image")));
 		NameText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("W_Name")));
+		OwnerText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("W_Owner")));
 		StatusText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("W_Status")));
 		TipText = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("W_TipText")));
 		UpButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_UpGear")));
@@ -135,6 +136,10 @@ void UMyBondageLifeRemoteRowWidget::Configure(
 	{
 		NameText->SetText(FText::FromString(InItem.Name));
 	}
+	if (OwnerText)
+	{
+		OwnerText->SetText(FText::FromString(TargetDisplayName));
+	}
 	if (IconImage)
 	{
 		if (UTexture2D* Icon = InItem.Icon.LoadSynchronous())
@@ -154,6 +159,10 @@ void UMyBondageLifeRemoteRowWidget::ApplyVisualState()
 	if (TipText)
 	{
 		TipText->SetText(FText::FromString(AllowGroupTip(AllowGroup)));
+	}
+	if (OwnerText)
+	{
+		OwnerText->SetText(FText::FromString(TargetDisplayName));
 	}
 	if (UpButton)
 	{
@@ -600,6 +609,15 @@ void UMyBondageLifeRemoteWidget::RebuildRows()
 	{
 		if (bShowOwn)
 		{
+			FString OwnerDisplayName = Account->GetCharacterName();
+			if (const AMyBondageLifeCharacter* LocalCharacter = GetLocalCharacter())
+			{
+				const FString LocalName = LocalCharacter->GetCharacterName().ToString();
+				if (!LocalName.IsEmpty())
+				{
+					OwnerDisplayName = LocalName;
+				}
+			}
 			const TMap<int32, FString> Equipped = Account->GetEquippedRestraints();
 			TArray<int32> Slots;
 			Equipped.GetKeys(Slots);
@@ -623,7 +641,7 @@ void UMyBondageLifeRemoteWidget::RebuildRows()
 				Entry.bCanChangeAllowGroup = true;
 				Entry.AllowGroupMin = 1;
 				Entry.AllowGroupMax = 4;
-				AddRow(Entry, *Item, FString(), FString(), true);
+				AddRow(Entry, *Item, FString(), OwnerDisplayName, true);
 			}
 		}
 		else
