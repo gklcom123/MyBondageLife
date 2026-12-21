@@ -342,6 +342,8 @@ bool UMyBondageLifeAccountSubsystem::ApplyAuthPayload(const TSharedPtr<FJsonObje
 	}
 	(*UserObject)->TryGetBoolField(TEXT("kneelForced"), bKneelForced);
 	(*UserObject)->TryGetStringField(TEXT("kneelForcedBy"), KneelForcedBy);
+	bAllowAllBondage = false;
+	(*UserObject)->TryGetBoolField(TEXT("allowAllBondage"), bAllowAllBondage);
 
 	double ClassValue = 1.0;
 	if ((*UserObject)->TryGetNumberField(TEXT("characterClass"), ClassValue))
@@ -476,6 +478,7 @@ void UMyBondageLifeAccountSubsystem::LogOut()
 	SkinId = SkinColorIndex = LastBgmId = OrgasmControl = 1;
 	bKneelForced = false;
 	KneelForcedBy.Reset();
+	bAllowAllBondage = false;
 	Difficulty = TEXT("normal");
 	bCanChangeDifficulty = true;
 	DifficultyCooldownSeconds = SafewordCooldownSeconds = 0;
@@ -1529,6 +1532,7 @@ void UMyBondageLifeAccountSubsystem::FetchUserProfile(const FString& InAccountNa
 			}
 
 			Json->TryGetBoolField(TEXT("online"), Profile.bOnline);
+			const bool bHasAllowAllBondage = Json->TryGetBoolField(TEXT("allowAllBondage"), Profile.bAllowAllBondage);
 
 			double OrgasmValue = 1.0;
 			if (Json->TryGetNumberField(TEXT("orgasmControl"), OrgasmValue))
@@ -1566,6 +1570,10 @@ void UMyBondageLifeAccountSubsystem::FetchUserProfile(const FString& InAccountNa
 			{
 				Self->SkinId = Profile.SkinId;
 				Self->OnSkinChanged.Broadcast(Self->SkinId);
+				if (bHasAllowAllBondage)
+				{
+					Self->bAllowAllBondage = Profile.bAllowAllBondage;
+				}
 			}
 
 			Profile.CreatedAt = ParseIsoField(Json, TEXT("createdAt"));
@@ -1738,6 +1746,54 @@ void UMyBondageLifeAccountSubsystem::AnnounceRestraintChange(const FString& Targ
 	Pawn->ServerAnnounceSystemMessage(Message);
 }
 
+void UMyBondageLifeAccountSubsystem::AnnounceLockChange(const FString& Target, int32 Slot, int32 LockType, const FString& ItemId)
+{
+	const auto* Item = ItemId.IsEmpty() ? nullptr : FMyBondageLifeRestraintCatalog::Find(FName(*ItemId));
+	auto* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr;
+	auto* Pawn = PC ? Cast<AMyBondageLifeCharacter>(PC->GetPawn()) : nullptr;
+	if (!Item || !Pawn)
+	{
+		return;
+	}
+
+	static const TCHAR* LockNames[] = {
+		TEXT(""), TEXT("主人锁"), TEXT("主人计时锁"), TEXT("普通挂锁"),
+		TEXT("密码锁"), TEXT("计时锁"), TEXT("恋人锁")
+	};
+	const int32 LockIndex = FMath::Clamp(LockType, 0, 6);
+	const FString LockName = LockNames[LockIndex];
+	if (LockName.IsEmpty())
+	{
+		return;
+	}
+
+	const bool bSelf = Target.IsEmpty() || Target.Equals(AccountName, ESearchCase::IgnoreCase);
+	const FString Actor = CharacterName.IsEmpty() ? AccountName : CharacterName;
+	FString Message;
+	if (bSelf)
+	{
+		Message = FString::Printf(TEXT("%s给自己的%s添加了%s"), *Actor, *Item->Name, *LockName);
+	}
+	else
+	{
+		FString TargetName = Target;
+		FMyBondageLifeFriendEntry Entry;
+		if (GetFriendEntry(Target, Entry) && !Entry.CharacterName.IsEmpty())
+		{
+			TargetName = Entry.CharacterName;
+		}
+		else if (const FMyBondageLifeUserProfile* Profile = UserProfiles.Find(Target))
+		{
+			if (!Profile->CharacterName.IsEmpty())
+			{
+				TargetName = Profile->CharacterName;
+			}
+		}
+		Message = FString::Printf(TEXT("%s给%s的%s添加了%s"), *Actor, *TargetName, *Item->Name, *LockName);
+	}
+	Pawn->ServerAnnounceSystemMessage(Message);
+}
+
 void UMyBondageLifeAccountSubsystem::EquipRestraint(int32 Slot, const FString& ItemId)
 {
 	if (Slot < 0 || Slot >= FMyBondageLifeRestraintCatalog::SlotCount || ItemId.IsEmpty())
@@ -1880,9 +1936,10 @@ void UMyBondageLifeAccountSubsystem::LockRestraint(int32 Slot, int32 LockType, i
 	const FString Owner = AccountName.IsEmpty() ? TEXT("me") : AccountName;
 	const FString Path = FString::Printf(TEXT("/users/%s/restraints/%d/lock"), *Owner, Slot);
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	const FString LockedItemId = GetEquippedRestraint(Slot);
 
 	SendFriendApiRequest(TEXT("POST"), Path, Body,
-		[WeakThis](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, Slot, LockType, LockedItemId](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
 			if (!Self)
@@ -1892,6 +1949,10 @@ void UMyBondageLifeAccountSubsystem::LockRestraint(int32 Slot, int32 LockType, i
 
 			UE_LOG(LogMyBondageLife, Log, TEXT("Restraint: lock %s (%d)."), bOk ? TEXT("ok") : TEXT("failed"), StatusCode);
 
+			if (bOk)
+			{
+				Self->AnnounceLockChange(FString(), Slot, LockType, LockedItemId);
+			}
 			// Always re-read: the server owns the rules (canUnlock, expiry, ...).
 			Self->RefreshRestraints();
 		});
@@ -4425,6 +4486,33 @@ void UMyBondageLifeAccountSubsystem::RequestUpdateRoomBgm(int32 NewBgmId)
 				return;
 			}
 			Self->LastBgmId = Clamped;
+		});
+}
+
+void UMyBondageLifeAccountSubsystem::SetAllowAllBondage(bool bEnabled, TFunction<void(bool)> OnDone)
+{
+	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetBoolField(TEXT("allowAllBondage"), bEnabled);
+
+	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	SendFriendApiRequest(TEXT("PATCH"), TEXT("/users/me"), Body,
+		[WeakThis, bEnabled, OnDone](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		{
+			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
+			if (!Self)
+			{
+				if (OnDone) { OnDone(false); }
+				return;
+			}
+			if (!bOk)
+			{
+				UE_LOG(LogMyBondageLife, Warning, TEXT("AllowAllBondage: save failed (%d)."), StatusCode);
+				if (OnDone) { OnDone(false); }
+				return;
+			}
+			Self->bAllowAllBondage = bEnabled;
+			UE_LOG(LogMyBondageLife, Log, TEXT("AllowAllBondage: %s."), bEnabled ? TEXT("on") : TEXT("off"));
+			if (OnDone) { OnDone(true); }
 		});
 }
 

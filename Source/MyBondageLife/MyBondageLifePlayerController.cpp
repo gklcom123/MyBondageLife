@@ -4943,25 +4943,24 @@ void AMyBondageLifePlayerController::HandleFriendInteractKeyPressed()
 			return;
 		}
 
-		// 只有好友才能用 G 打开对方拘束页。
-		bool bIsFriend = false;
-		if (const UMyBondageLifeAccountSubsystem* FriendAccount = GetGameInstance()
-			? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
+		// 好友可以打开；非好友需要目标开启 allowAllBondage 且职业规则允许。
+		UMyBondageLifeAccountSubsystem* FriendAccount = GetGameInstance()
+			? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+		if (!FriendAccount)
 		{
-		for (const FMyBondageLifeFriendEntry& Entry : FriendAccount->GetFriends())
+			return;
+		}
+		bool bCanOpen = FriendAccount->IsFriend(NearbyAccount);
+		if (!bCanOpen)
 		{
-			if (Entry.AccountName.Equals(NearbyAccount, ESearchCase::IgnoreCase))
-			{
-				bIsFriend = true;
-				break;
-			}
-	}
-	}
-
-	if (!bIsFriend)
-	{
-		return;
-	}
+			// 资料可能还没拉取；拉一次，资料到达后提示会刷新并允许再次按 G。
+			FriendAccount->RequestUserProfile(NearbyAccount);
+			bCanOpen = FriendAccount->CanEditRestraintsOf(NearbyAccount);
+		}
+		if (!bCanOpen)
+		{
+			return;
+		}
 
 	OpenFriendWardrobe(NearbyAccount);
 	if (WardrobeWidget)
@@ -5879,6 +5878,14 @@ void AMyBondageLifePlayerController::CleanupStruggle(bool bSuccess)
 	StruggleRound = 0;
 	StruggleSlot = INDEX_NONE;
 	StruggleItemId = NAME_None;
+}
+
+void AMyBondageLifePlayerController::InterruptStruggleForElectric()
+{
+	if (bStruggleActive)
+	{
+		CleanupStruggle(false);
+	}
 }
 
 void AMyBondageLifePlayerController::SetFunctionButtonListVisible(bool bVisible)

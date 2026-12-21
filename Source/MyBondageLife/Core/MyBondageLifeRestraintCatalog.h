@@ -58,6 +58,9 @@ struct FMyBondageLifeRestraintItem
 	/** 性欲值增长速度，纯客户端字段（服务端不存）。 */
 	float Libido = 0.0f;
 
+	/** 电击频率（ST_Restraint.Elec）。人物身上所有生效拘束的 Elec 总和用于计算电击间隔。 */
+	float Elec = 0.0f;
+
 	/** 穿戴所需时间（秒）；<=0 表示瞬间穿戴。 */
 	float WearTime = 0.0f;
 

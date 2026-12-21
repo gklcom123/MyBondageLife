@@ -23,6 +23,11 @@ int32 UMyBondageLifeAccountSubsystem::GetFriendClass(const FString& InAccountNam
 		}
 	}
 
+	if (const FMyBondageLifeUserProfile* Profile = UserProfiles.Find(InAccountName))
+	{
+		return Profile->CharacterClass;
+	}
+
 	// Not a friend (or not loaded yet): unknown.
 	return 0;
 }
@@ -34,13 +39,18 @@ bool UMyBondageLifeAccountSubsystem::CanEditRestraintsOf(const FString& InAccoun
 		return true;
 	}
 
+	const int32 ActorClass = GetCharacterClass();
+	int32 OwnerClass = GetFriendClass(InAccountName);
 	if (!IsFriend(InAccountName))
 	{
-		return false;
+		// 非好友：只有目标开启 allowAllBondage 时才允许，且职业规则保持不变。
+		FMyBondageLifeUserProfile Profile;
+		if (!GetUserProfile(InAccountName, Profile) || !Profile.bAllowAllBondage)
+		{
+			return false;
+		}
+		OwnerClass = Profile.CharacterClass;
 	}
-
-	const int32 ActorClass = GetCharacterClass();
-	const int32 OwnerClass = GetFriendClass(InAccountName);
 
 	// Only dominants and switches may configure other people.
 	if (ActorClass != 1 && ActorClass != 2)
@@ -256,9 +266,10 @@ void UMyBondageLifeAccountSubsystem::LockRestraintFor(const FString& InAccountNa
 	const FString Path = FString::Printf(TEXT("/users/%s/restraints/%d/lock"), *InAccountName, Slot);
 	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
 	const FString Target = InAccountName;
+	const FString LockedItemId = GetViewedRestraint(Slot);
 
 	SendFriendApiRequest(TEXT("POST"), Path, Body,
-		[WeakThis, Target](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		[WeakThis, Target, Slot, LockType, LockedItemId](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
 		{
 			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
 			if (!Self)
@@ -267,6 +278,10 @@ void UMyBondageLifeAccountSubsystem::LockRestraintFor(const FString& InAccountNa
 			}
 			UE_LOG(LogMyBondageLife, Log, TEXT("Restraint: lock on %s %s (%d)."),
 				*Target, bOk ? TEXT("ok") : TEXT("failed"), StatusCode);
+			if (bOk)
+			{
+				Self->AnnounceLockChange(Target, Slot, LockType, LockedItemId);
+			}
 			if (Self->ViewedAccount.Equals(Target, ESearchCase::IgnoreCase))
 			{
 				Self->RefreshRestraintsFor(Target);

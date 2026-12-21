@@ -84,6 +84,7 @@ protected:
 
 	UFUNCTION() void HandleEarMufflingChanged(bool bEnabled);
 	UFUNCTION() void HandleStruggleMinigameChanged(bool bEnabled);
+	UFUNCTION() void HandleAllowAllBondageChanged(bool bEnabled);
 
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UWidgetSwitcher> W_TabSwitcher;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UButton> W_Close;
@@ -106,6 +107,10 @@ protected:
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UTextBlock> W_UIVolumeValue;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UCheckBox> W_EnableEarMuffling;
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UCheckBox> W_EnableStruggleMinigame;
+	UPROPERTY(meta = (BindWidget)) TObjectPtr<UCheckBox> W_EnableAllowAllBondage;
+
+	/** 由服务器回包/失败回滚设置复选框时，避免再次触发保存请求。 */
+	bool bSyncingAllowAllBondage = false;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMyBondageLifeSettingsActionProxy>> ActionProxies;

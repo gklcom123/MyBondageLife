@@ -72,6 +72,12 @@ AMyBondageLifeCharacter::AMyBondageLifeCharacter()
 
 	static ConstructorHelpers::FObjectFinder<USoundBase> GagCueFinder(TEXT("/Game/Sound/Gag/Gag_Cue.Gag_Cue"));
 	if (GagCueFinder.Succeeded()) { GagSoundCue = GagCueFinder.Object; }
+	static ConstructorHelpers::FObjectFinder<USoundCue> ElectricShockCueFinder(
+		TEXT("/Game/Sound/Other/Elec_Cue.Elec_Cue"));
+	if (ElectricShockCueFinder.Succeeded()) { ElectricShockCue = ElectricShockCueFinder.Object; }
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> ElectricShockMontageFinder(
+		TEXT("/Game/Characters/MainCharc/FinalYab/Animation/MainCharcF_IK_Elec_Montage.MainCharcF_IK_Elec_Montage"));
+	if (ElectricShockMontageFinder.Succeeded()) { ElectricShockMontage = ElectricShockMontageFinder.Object; }
 	LibidoGaspingAudio = CreateDefaultSubobject<UAudioComponent>(TEXT("LibidoGaspingAudio"));
 	LibidoGaspingAudio->SetupAttachment(GetCapsuleComponent());
 	LibidoGaspingAudio->bAutoActivate = false;
@@ -240,6 +246,7 @@ void AMyBondageLifeCharacter::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	DOREPLIFETIME(AMyBondageLifeCharacter, RestraintColorArray);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bRestraintLeg);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bCantMove);
+	DOREPLIFETIME(AMyBondageLifeCharacter, bElectricStunned);
 	DOREPLIFETIME(AMyBondageLifeCharacter, bInPetMode);
 }
 void AMyBondageLifeCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
@@ -811,10 +818,13 @@ void AMyBondageLifeCharacter::ApplyMoveSpeed()
 	}
 
 	// Leg restraints make running impossible; CantMove stops the pawn entirely.
-	if (bCantMove)
+	if (bCantMove || bElectricStunned)
 	{
 		Movement->MaxWalkSpeed = 0.0f;
-		SetRunning(false);
+		if (bCantMove)
+		{
+			SetRunning(false);
+		}
 		return;
 	}
 
@@ -884,6 +894,7 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 	RestraintBlindLevel = 0;
 	bRestraintLeg = false;
 	bCantMove = false;
+	RestraintElecTotal = 0.0f;
 	const bool bWasInPetMode = bInPetMode;
 	bool bDerivedPetMode = false;
 	ActiveUpAnmi = nullptr;
@@ -929,6 +940,7 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 			NewLegBoundType = static_cast<uint8>(FMath::Max<int32>(NewLegBoundType, Item->LegBoundType));
 		}
 		bCantMove |= Item->bCantMove;
+		RestraintElecTotal += FMath::Max(0.0f, Item->Elec);
 		bDerivedPetMode |= Item->bInPetMode;
 
 
@@ -994,6 +1006,7 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 	RefreshRestraintPose();
 	LegBoundType = NewLegBoundType;
 	ApplyRestraintMovementLimits();
+	RefreshElectricShockTimer();
 	RefreshGagPose();
 	RefreshGagAudio();
 
@@ -1235,7 +1248,121 @@ void AMyBondageLifeCharacter::ApplyRestraintMovementLimits()
 	// CantMove also stops the camera/character from turning: drop look input on the owner.
 	if (AMyBondageLifePlayerController* PC = Cast<AMyBondageLifePlayerController>(GetController()))
 	{
-		PC->SetRestraintMovementBlocked(bCantMove);
+		PC->SetRestraintMovementBlocked(bCantMove || bElectricStunned);
+	}
+}
+
+void AMyBondageLifeCharacter::RefreshElectricShockTimer()
+{
+	if (!HasAuthority() || !GetWorld())
+	{
+		return;
+	}
+
+	GetWorldTimerManager().ClearTimer(ElectricShockTimer);
+	if (RestraintElecTotal <= 0.0f)
+	{
+		return;
+	}
+
+	// 60 / Elec 总和；最快 5 秒一次。
+	const float Interval = FMath::Max(5.0f, 60.0f / RestraintElecTotal);
+	GetWorldTimerManager().SetTimer(ElectricShockTimer, this, &ThisClass::TriggerElectricShock, Interval, true);
+	UE_LOG(LogMyBondageLife, Log, TEXT("Restraint: electric total %.2f, shock interval %.2fs."),
+		RestraintElecTotal, Interval);
+}
+
+void AMyBondageLifeCharacter::TriggerElectricShock()
+{
+	if (!HasAuthority() || RestraintElecTotal <= 0.0f)
+	{
+		return;
+	}
+
+	bElectricStunned = true;
+	ApplyRestraintMovementLimits();
+	if (UCharacterMovementComponent* Movement = GetCharacterMovement())
+	{
+		Movement->StopMovementImmediately();
+	}
+
+	// 服务器状态已经包含家具占用；主机本人的本地状态作为兜底。
+	bool bSkipMontage = !HangingCableFurnitureKey.IsEmpty();
+	if (AMyBondageLifePlayerController* PC = Cast<AMyBondageLifePlayerController>(GetController()))
+	{
+		bSkipMontage |= PC->IsLocalController() && PC->IsInFurnitureInteraction();
+	}
+
+	MulticastElectricShock(bSkipMontage);
+
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ElectricShockEndTimer);
+		World->GetTimerManager().SetTimer(ElectricShockEndTimer, this,
+			&ThisClass::EndElectricShock, 2.0f, false);
+	}
+}
+
+void AMyBondageLifeCharacter::EndElectricShock()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	bElectricStunned = false;
+	ApplyRestraintMovementLimits();
+}
+
+void AMyBondageLifeCharacter::OnRep_ElectricStunned()
+{
+	if (bElectricStunned)
+	{
+		if (AMyBondageLifePlayerController* PC = Cast<AMyBondageLifePlayerController>(GetController()))
+		{
+			if (PC->IsLocalController())
+			{
+				PC->InterruptStruggleForElectric();
+			}
+		}
+	}
+
+	ApplyRestraintMovementLimits();
+
+	if (bElectricStunned)
+	{
+		if (UCharacterMovementComponent* Movement = GetCharacterMovement())
+		{
+			Movement->StopMovementImmediately();
+		}
+	}
+}
+
+void AMyBondageLifeCharacter::MulticastElectricShock_Implementation(bool bSkipMontage)
+{
+	AMyBondageLifePlayerController* PC = Cast<AMyBondageLifePlayerController>(GetController());
+	if (PC && PC->IsLocalController())
+	{
+		// 先打断挣扎，再播放电击蒙太奇，避免挣扎结束时把新动画状态清掉。
+		PC->InterruptStruggleForElectric();
+	}
+
+	if (ElectricShockCue)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, ElectricShockCue, GetActorLocation());
+	}
+
+	const bool bLocalFurniture = PC && PC->IsLocalController() && PC->IsInFurnitureInteraction();
+	if (!bSkipMontage && !bLocalFurniture && ElectricShockMontage)
+	{
+		// 走 Emote 通道，确保动画蓝图中 EmoteAnmi 的槽位处于激活状态。
+		PlayEmote(ElectricShockMontage, false, FString());
+	}
+
+	if (PC && PC->IsLocalController())
+	{
+		// 随后保持 2 秒不能移动。
+		PC->SetRestraintMovementBlocked(true);
 	}
 }
 

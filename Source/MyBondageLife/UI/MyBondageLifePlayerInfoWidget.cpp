@@ -553,12 +553,16 @@ void UMyBondageLifePlayerInfoWidget::RefreshContents()
 		else
 		{
 			const bool bIsFriend = IsDisplayedCharacterFriend();
+			const UMyBondageLifeAccountSubsystem* ManageAccount = GetGameInstance()
+				? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+			const bool bCanManage = bIsFriend
+				|| (ManageAccount && Character && ManageAccount->CanEditRestraintsOf(Character->GetAccountName()));
 			AddFriendButton->SetVisibility(ESlateVisibility::Visible);
 			AddFriendButton->SetIsEnabled(!bIsFriend);
 
 			if (WardrobeButton)
 			{
-				WardrobeButton->SetVisibility((bIsFriend && IsDisplayingOtherPlayer()) ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+				WardrobeButton->SetVisibility((bCanManage && IsDisplayingOtherPlayer()) ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 			}
 			AddFriendLabel->SetText(FText::FromString(bIsFriend
 				? FString(TEXT("\u5DF2\u662F\u597D\u53CB"))     // 已是好友
@@ -687,12 +691,13 @@ void UMyBondageLifePlayerInfoWidget::SetInteractionHintTarget(const AMyBondageLi
 
 	// The replicated name can arrive after the target is first seen, so refresh the
 	// text whenever either the target or its name changes.
-	// 是否好友：决定是否显示 G 行。
+	// G 行：好友，或目标开启了「允许非好友添加拘束」且职业规则允许时显示。
 	bool bIsFriend = false;
-	if (const UMyBondageLifeAccountSubsystem* FriendAccount = GetGameInstance()
+	bool bCanEdit = false;
+	const FString TargetAccount = Character->GetAccountName();
+	if (UMyBondageLifeAccountSubsystem* FriendAccount = GetGameInstance()
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
 	{
-		const FString TargetAccount = Character->GetAccountName();
 		for (const FMyBondageLifeFriendEntry& Entry : FriendAccount->GetFriends())
 		{
 			if (!TargetAccount.IsEmpty() && Entry.AccountName.Equals(TargetAccount, ESearchCase::IgnoreCase))
@@ -701,22 +706,27 @@ void UMyBondageLifePlayerInfoWidget::SetInteractionHintTarget(const AMyBondageLi
 				break;
 			}
 		}
+		if (!bIsFriend && !TargetAccount.IsEmpty())
+		{
+			bCanEdit = FriendAccount->CanEditRestraintsOf(TargetAccount);
+			FriendAccount->RequestUserProfile(TargetAccount);
+		}
 	}
+	const bool bShowG = bIsFriend || bCanEdit;
 
 	const FString TargetName = Character->GetCharacterName().IsEmpty()
 		? FString(TEXT("---"))
 		: Character->GetCharacterName().ToString();
 
+	if (HintRowG)
+	{
+		HintRowG->SetVisibility(bShowG ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+
 	if (HintTarget.Get() != Character || HintName != TargetName)
 	{
 		HintTarget = Character;
 		HintName = TargetName;
-
-		// G 行仅对好友显示。
-		if (HintRowG)
-	{
-		HintRowG->SetVisibility(bIsFriend ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	}
 
 	for (UTextBlock* NameBlock : HintNameBlocks)
 		{
@@ -728,8 +738,9 @@ void UMyBondageLifePlayerInfoWidget::SetInteractionHintTarget(const AMyBondageLi
 
 		if (HintNameBlocks.Num() == 0 && InteractionHintName)
 		{
-			InteractionHintName->SetText(FText::FromString(FString::Printf(
-				TEXT("[F]%s的个人信息\n[G]%s的拘束信息"), *TargetName, *TargetName)));
+			InteractionHintName->SetText(FText::FromString(bShowG
+				? FString::Printf(TEXT("[F]%s的个人信息\n[G]%s的拘束信息"), *TargetName, *TargetName)
+				: FString::Printf(TEXT("[F]%s的个人信息"), *TargetName)));
 		}
 	}
 
@@ -950,6 +961,14 @@ void UMyBondageLifePlayerInfoWidget::HandleUserProfileUpdated(const FString& Acc
 	if (!ShownAccount.IsEmpty() && ShownAccount == Account)
 	{
 		RefreshContents();
+	}
+
+	if (const AMyBondageLifeCharacter* Hint = HintTarget.Get())
+	{
+		if (Hint->GetAccountName().Equals(Account, ESearchCase::IgnoreCase))
+		{
+			SetInteractionHintTarget(Hint);
+		}
 	}
 }
 

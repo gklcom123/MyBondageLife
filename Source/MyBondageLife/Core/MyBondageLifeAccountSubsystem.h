@@ -274,6 +274,10 @@ struct FMyBondageLifeUserProfile
 	UPROPERTY(BlueprintReadOnly, Category = "Contract")
 	bool bOnline = false;
 
+	/** 允许非好友玩家给自己添加/管理拘束。 */
+	UPROPERTY(BlueprintReadOnly, Category = "Restraint")
+	bool bAllowAllBondage = false;
+
 	/** True when this character is somebody's slave (trial or formal). */
 	UPROPERTY(BlueprintReadOnly, Category = "Contract")
 	bool bHasMaster = false;
@@ -463,6 +467,13 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Account")
 	int32 GetCharacterClass() const { return CharacterClass; }
+
+	/** 自己是否允许非好友玩家给自己添加/管理拘束。 */
+	UFUNCTION(BlueprintPure, Category = "Account")
+	bool IsAllowAllBondageEnabled() const { return bAllowAllBondage; }
+
+	/** 修改自己的 allowAllBondage 设置（PATCH /users/me）。 */
+	void SetAllowAllBondage(bool bEnabled, TFunction<void(bool)> OnDone = nullptr);
 
 	/** JWT returned by the service, also used for the friend endpoints. */
 	UFUNCTION(BlueprintPure, Category = "Account")
@@ -778,6 +789,7 @@ public:
 	FMyBondageLifeRoomClosed OnRoomClosed;
 
 	void AnnounceRestraintChange(const FString& Target, const FString& ItemId, bool bEquipped);
+	void AnnounceLockChange(const FString& Target, int32 Slot, int32 LockType, const FString& ItemId);
 	void ClearOwnActiveRules();
 	uint64 OwnRuleRefreshRevision = 0;
 	TSet<FString> EnabledRules;              // own (effects)
@@ -1155,6 +1167,7 @@ private:
 	int32 OrgasmControl = 1;
 	bool bKneelForced = false;
 	FString KneelForcedBy;
+	bool bAllowAllBondage = false;
 	int32 SkinColorIndex = 1;
 	int32 LastBgmId = 1;
 

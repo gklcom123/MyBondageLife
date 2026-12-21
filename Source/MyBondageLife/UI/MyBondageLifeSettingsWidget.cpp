@@ -8,6 +8,7 @@
 #include "Components/Slider.h"
 #include "Components/TextBlock.h"
 #include "Components/WidgetSwitcher.h"
+#include "Core/MyBondageLifeAccountSubsystem.h"
 #include "Core/MyBondageLifeAudioSubsystem.h"
 #include "Core/MyBondageLifeLocalSettings.h"
 #include "Engine/GameInstance.h"
@@ -135,6 +136,15 @@ void UMyBondageLifeSettingsWidget::NativeOnInitialized()
 	W_EnableStruggleMinigame->SetIsChecked(MyBondageLifeLocalSettings::GetToggle(MyBondageLifeLocalSettings::StruggleMinigame));
 	W_EnableEarMuffling->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleEarMufflingChanged);
 	W_EnableStruggleMinigame->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleStruggleMinigameChanged);
+	if (W_EnableAllowAllBondage)
+	{
+		const UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+			? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+		bSyncingAllowAllBondage = true;
+		W_EnableAllowAllBondage->SetIsChecked(Account && Account->IsAllowAllBondageEnabled());
+		bSyncingAllowAllBondage = false;
+		W_EnableAllowAllBondage->OnCheckStateChanged.AddUniqueDynamic(this, &ThisClass::HandleAllowAllBondageChanged);
+	}
 
 	ClosePanel();
 }
@@ -196,6 +206,41 @@ void UMyBondageLifeSettingsWidget::HandleEarMufflingChanged(bool bEnabled)
 void UMyBondageLifeSettingsWidget::HandleStruggleMinigameChanged(bool bEnabled)
 {
 	MyBondageLifeLocalSettings::SetToggle(MyBondageLifeLocalSettings::StruggleMinigame, bEnabled);
+}
+
+void UMyBondageLifeSettingsWidget::HandleAllowAllBondageChanged(bool bEnabled)
+{
+	if (bSyncingAllowAllBondage)
+	{
+		return;
+	}
+	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	if (!Account)
+	{
+		bSyncingAllowAllBondage = true;
+		W_EnableAllowAllBondage->SetIsChecked(false);
+		bSyncingAllowAllBondage = false;
+		return;
+	}
+
+	TWeakObjectPtr<UMyBondageLifeSettingsWidget> WeakThis(this);
+	Account->SetAllowAllBondage(bEnabled, [WeakThis](bool bOk)
+	{
+		UMyBondageLifeSettingsWidget* Self = WeakThis.Get();
+		if (!Self || !Self->W_EnableAllowAllBondage)
+		{
+			return;
+		}
+		if (!bOk)
+		{
+			const UMyBondageLifeAccountSubsystem* AccountNow = Self->GetGameInstance()
+				? Self->GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+			Self->bSyncingAllowAllBondage = true;
+			Self->W_EnableAllowAllBondage->SetIsChecked(AccountNow && AccountNow->IsAllowAllBondageEnabled());
+			Self->bSyncingAllowAllBondage = false;
+		}
+	});
 }
 
 void UMyBondageLifeSettingsWidget::ApplyQualityLevel(int32 Level)

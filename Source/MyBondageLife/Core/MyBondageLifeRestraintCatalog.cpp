@@ -324,6 +324,7 @@ void FMyBondageLifeRestraintCatalog::Refresh()
 		// 口部道具的枚举类型（Enum_GagType）。旧表没有这一列时 bHasGagType 为 false。
 		Item.bCantVisiable = ReadBool(RowStruct, RowData, { TEXT("CantVisiable"), TEXT("CantVisible") });
 		Item.Libido = ReadFloat(RowStruct, RowData, { TEXT("Libido") });
+		Item.Elec = ReadFloat(RowStruct, RowData, { TEXT("Elec") });
 		Item.WearTime = ReadFloat(RowStruct, RowData, { TEXT("WearTime") });
 		Item.StruggleTime = ReadFloat(RowStruct, RowData, { TEXT("Struggle_Time") });
 		Item.StruggleLevel = ReadInt(RowStruct, RowData, { TEXT("Struggle_Level") });

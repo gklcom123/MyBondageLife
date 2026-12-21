@@ -452,6 +452,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Pet")
 	bool IsPetModeActive() const { return bInPetMode; }
 
+	/** 当前身上生效拘束的 Elec 总和（0 表示不会触发电击）。 */
+	UFUNCTION(BlueprintPure, Category = "Restraint")
+	float GetRestraintElecTotal() const { return RestraintElecTotal; }
+
+	/** 电击导致的停止移动状态（复制的服务器状态）。 */
+	UFUNCTION(BlueprintPure, Category = "Restraint")
+	bool IsElectricStunned() const { return bElectricStunned; }
+
 	/** 堵嘴音效：随机 8–10 秒播放一次（密封头套/XL 除外）。 */
 	void RefreshGagAudio();
 	UFUNCTION(NetMulticast, Unreliable)
@@ -637,6 +645,13 @@ protected:
 	UPROPERTY(Replicated, BlueprintReadOnly, Category="Restraint", meta = (AllowPrivateAccess = "true"))
 	bool bCantMove = false;
 
+	/** 电击强制停止移动 2 秒。服务器在电击触发时置 true，2 秒后清除；客户端据此外观/输入同步。 */
+	UPROPERTY(ReplicatedUsing = OnRep_ElectricStunned, BlueprintReadOnly, Category="Restraint", meta = (AllowPrivateAccess = "true"))
+	bool bElectricStunned = false;
+
+	UFUNCTION()
+	void OnRep_ElectricStunned();
+
 	UPROPERTY(ReplicatedUsing = OnRep_InPetMode, BlueprintReadOnly, Category="Restraint", meta = (AllowPrivateAccess = "true"))
 	bool bInPetMode = false;
 
@@ -753,6 +768,18 @@ protected:
 	/** Restraint-driven movement limits: legs force walking, CantMove blocks movement. */
 	void ApplyRestraintMovementLimits();
 
+	/** Server-only: schedule/refresh the Elec shock timer from the current worn restraints. */
+	void RefreshElectricShockTimer();
+
+	/** Server-only: apply one electric shock (stun, struggle interrupt, sound and montage). */
+	void TriggerElectricShock();
+
+	/** Server-only: clear the 2 second electric stun. */
+	void EndElectricShock();
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastElectricShock(bool bSkipMontage);
+
 	/** 眼罩：按 BlindLevel 平滑收紧视野（仅本人可见）。 */
 	void ApplyBlindEffect(float InDeltaTime);
 
@@ -761,9 +788,21 @@ public:
 	void SetLibidoScreenLevel(int32 InLevel);
 	void SetLibidoGasping(bool bEnabled);
 
-private:
+	private:
 	bool bLibidoGasping = false;
 	FTimerHandle LibidoGaspingTimer;
+
+	/** 电击计时相关状态（只在服务器上使用计时器）。 */
+	float RestraintElecTotal = 0.0f;
+	FTimerHandle ElectricShockTimer;
+	FTimerHandle ElectricShockEndTimer;
+
+	/** Electron assets, hard referenced so they cook into packaged builds. */
+	UPROPERTY(Transient)
+	TObjectPtr<class USoundCue> ElectricShockCue;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UAnimMontage> ElectricShockMontage;
 
 	void ScheduleLibidoGasp();
 	void PlayLibidoGasp();
@@ -1060,4 +1099,3 @@ public:
 	/** Returns FollowCamera subobject **/
 	FORCEINLINE class UCameraComponent* GetFollowCamera() const { return FollowCamera; }
 };
-
