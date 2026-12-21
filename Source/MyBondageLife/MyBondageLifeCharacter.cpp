@@ -1409,19 +1409,16 @@ void AMyBondageLifeCharacter::ApplyRestraintGearMorphs()
 		int32 Gear = (Index != INDEX_NONE && RestraintGears.IsValidIndex(Index)) ? RestraintGears[Index] : 1;
 		Gear = FMath::Clamp(Gear, 1, Item ? Item->GetEffectiveMaxGear() : 3);
 
-		// 实际模型（例如 Gear_1 / Gear_2）：1 档为基础形态，2 档 = Gear_1，3 档 = Gear_2。
-		bool bHasNamedGearMorph = false;
-		for (int32 MorphIndex = 1; MorphIndex <= 3; ++MorphIndex)
+		// Gear_1 / Gear_2 的组合规则（1颗/3颗/5颗 分别就是 1档/2档/3档）：
+		//   1 档 -> Gear_1=1, Gear_2=0
+		//   2 档 -> Gear_1=0, Gear_2=1
+		//   3 档 -> Gear_1=0, Gear_2=0
+		const FName Gear1Name(TEXT("Gear_1"));
+		const FName Gear2Name(TEXT("Gear_2"));
+		if (Component->FindMorphTarget(Gear1Name) || Component->FindMorphTarget(Gear2Name))
 		{
-			const FName Name(*FString::Printf(TEXT("Gear_%d"), MorphIndex));
-			if (Component->FindMorphTarget(Name))
-			{
-				bHasNamedGearMorph = true;
-				Component->SetMorphTarget(Name, MorphIndex == Gear - 1 ? 1.0f : 0.0f, false);
-			}
-		}
-		if (bHasNamedGearMorph)
-		{
+			Component->SetMorphTarget(Gear1Name, Gear == 1 ? 1.0f : 0.0f, false);
+			Component->SetMorphTarget(Gear2Name, Gear == 2 ? 1.0f : 0.0f, false);
 			continue;
 		}
 
