@@ -122,6 +122,13 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Restraint", meta = (AllowPrivateAccess = "true"))
 	TArray<TObjectPtr<UImage>> SlotLockBadges;
 
+	/** W_XF_Label / W_Ele_Label: summary of the restraint slots currently shown. */
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> LibidoSummaryLabel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> ElecSummaryLabel;
+
 protected:
 
 	void BuildLayout();

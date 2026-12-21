@@ -29,6 +29,25 @@ namespace
 	constexpr float CellOriginX = 56.0f;
 	constexpr float CellOriginY = 0.0f;
 	constexpr float HintY = 526.0f;
+
+	/** Compact UI number: integers stay integers, otherwise up to two decimals. */
+	FString FormatStatNumber(float Value)
+	{
+		if (Value <= 0.0f)
+		{
+			return TEXT("0");
+		}
+		FString Text = FString::Printf(TEXT("%.2f"), Value);
+		while (Text.EndsWith(TEXT("0")))
+		{
+			Text.LeftChopInline(1);
+		}
+		if (Text.EndsWith(TEXT(".")))
+		{
+			Text.LeftChopInline(1);
+		}
+		return Text;
+	}
 }
 
 void UMyBondageLifeRestraintSlotClickProxy::HandleClicked()
@@ -86,6 +105,9 @@ void UMyBondageLifeRestraintSlotsWidget::BuildLayout()
 		WidgetTree->RootWidget = RootCanvas;
 	}
 	RootCanvas->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+
+	LibidoSummaryLabel = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("W_XF_Label")));
+	ElecSummaryLabel = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("W_Ele_Label")));
 
 	// A designed slot (W_SlotButton_N + W_SlotIcon_N + W_SlotLabel_N + W_SlotBadge_N)
 	// wins over the generated one; missing slots are still built in code.
@@ -359,6 +381,81 @@ void UMyBondageLifeRestraintSlotsWidget::RefreshSlots()
 				SlotLockBadges[SlotIndex]->SetVisibility(ESlateVisibility::Collapsed);
 			}
 		}
+	}
+
+	// 兴奋值 / 电击频率汇总（按当前显示的账号与当前档位计算）
+	TArray<FString> LibidoLines;
+	TArray<FString> ElecLines;
+	float LibidoTotal = 0.0f;
+	float ElecTotal = 0.0f;
+	if (Account)
+	{
+		for (int32 SlotIndex = 0; SlotIndex < FMyBondageLifeRestraintCatalog::SlotCount; ++SlotIndex)
+		{
+			const FString ItemId = bOther
+				? Account->GetViewedRestraint(SlotIndex)
+				: Account->GetEquippedRestraint(SlotIndex);
+			if (ItemId.IsEmpty())
+			{
+				continue;
+			}
+			const FMyBondageLifeRestraintItem* Item = FMyBondageLifeRestraintCatalog::Find(FName(*ItemId));
+			if (!Item)
+			{
+				continue;
+			}
+			const int32 CurrentGear = bOther
+				? Account->GetViewedRestraintGear(SlotIndex)
+				: Account->GetEquippedRestraintGear(SlotIndex);
+			const FString DisplayName = FMyBondageLifeRestraintCatalog::GetDisplayName(Item->ItemId);
+
+			const float Libido = Item->GetLibidoForGear(CurrentGear);
+			if (Libido > 0.0f)
+			{
+				LibidoTotal += Libido;
+				LibidoLines.Add(FString::Printf(
+					TEXT("\u00B7%s\uFF1A%s/\u79D2\u00B7"),
+					*DisplayName, *FormatStatNumber(Libido)));
+			}
+
+			const float Elec = Item->GetElecForGear(CurrentGear);
+			if (Elec > 0.0f)
+			{
+				ElecTotal += Elec;
+				const float ItemInterval = 60.0f / Elec;
+				ElecLines.Add(FString::Printf(
+					TEXT("\u00B7%s\uFF1A%s\u79D2/1\u6B21\u00B7"),
+					*DisplayName, *FormatStatNumber(ItemInterval)));
+			}
+		}
+	}
+
+	FString LibidoText = FString::Printf(
+		TEXT("\u00B7\u5F53\u524D\u5174\u594B\u589E\u957F\u901F\u5EA6\uFF1A%s/\u79D2\u00B7"),
+		*FormatStatNumber(LibidoTotal));
+	for (const FString& Line : LibidoLines)
+	{
+		LibidoText += TEXT("\n");
+		LibidoText += Line;
+	}
+	if (LibidoSummaryLabel)
+	{
+		LibidoSummaryLabel->SetText(FText::FromString(LibidoText));
+	}
+
+	// 与 Character::RefreshElectricShockTimer 一致：60 / 总 Elec，最快 5 秒一次。
+	const float ElecInterval = ElecTotal > 0.0f ? FMath::Max(5.0f, 60.0f / ElecTotal) : 0.0f;
+	FString ElecText = FString::Printf(
+		TEXT("\u00B7\u5F53\u524D\u7535\u51FB\u9891\u7387\uFF1A%s\u79D2/1\u6B21\u00B7"),
+		*FormatStatNumber(ElecInterval));
+	for (const FString& Line : ElecLines)
+	{
+		ElecText += TEXT("\n");
+		ElecText += Line;
+	}
+	if (ElecSummaryLabel)
+	{
+		ElecSummaryLabel->SetText(FText::FromString(ElecText));
 	}
 }
 
