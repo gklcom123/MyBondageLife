@@ -13,10 +13,12 @@
 #include "Core/MyBondageLifeHairCatalog.h"
 #include "Core/MyBondageLifeRestraintCatalog.h"
 #include "Core/MyBondageLifeOutfitCatalog.h"
+#include "Core/MyBondageLifeHandItemCatalog.h"
 #include "Core/MyBondageLifeSkinCatalog.h"
 #include "Core/Garbler/MyBondageLifeGagTypeMap.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimClassInterface.h"
+#include "Animation/Skeleton.h"
 #include "BoneControllers/AnimNode_SpringBone.h"
 #include "Core/MyBondageLifeFurnitureBase.h"
 #include "Core/MyBondageLifeEmoteCatalog.h"
@@ -48,6 +50,7 @@
 #include "MyBondageLife.h"
 #include "MyBondageLifePlayerController.h"
 #include "Net/UnrealNetwork.h"
+#include "Misc/Paths.h"
 
 #include "Core/MyBondageLifeMakeupCatalog.h"
 #include "Core/MyBondageLifeEyeCatalog.h"
@@ -217,6 +220,7 @@ void AMyBondageLifeCharacter::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 	DOREPLIFETIME(AMyBondageLifeCharacter, OutfitSlots);
 	DOREPLIFETIME(AMyBondageLifeCharacter, OutfitItemIds);
 	DOREPLIFETIME(AMyBondageLifeCharacter, OutfitColorHex);
+	DOREPLIFETIME(AMyBondageLifeCharacter, HandItemId);
 	DOREPLIFETIME(AMyBondageLifeCharacter, MakeupIndex);
 	DOREPLIFETIME(AMyBondageLifeCharacter, EyeIndex);
 	DOREPLIFETIME(AMyBondageLifeCharacter, BreastIndex);
@@ -389,6 +393,7 @@ void AMyBondageLifeCharacter::BeginPlay()
 	RestraintMontagePath.TryLoad();   // warm the asset so the first toggle does not hitch
 	RefreshRestraintPose();
 	ApplyRestraintMovementLimits();
+	ApplyHandItem();
 
 	// Remember the designed camera distance: the wheel zoom keeps the range at
 	// 0.5x - 1.5x of it.
@@ -462,6 +467,10 @@ void AMyBondageLifeCharacter::Tick(float DeltaSeconds)
 		UpdateRestraintSoundTimers(DeltaSeconds);
 	}
 	UpdateRemoteBreastSprings();
+	if (HandItemInteractionType != 0 && !bHandItemInteractionApplied)
+	{
+		ApplyHandItemInteractionType(HandItemInteractionType);
+	}
 
 	// 移动时停止表情动作。
 	if (CurrentEmote)
@@ -1927,6 +1936,263 @@ void AMyBondageLifeCharacter::ApplyOutfits()
 	ApplyBodyPartHiding();
 	// 避免拿到隐藏逻辑写入的透明材质。
 }
+
+// ---------------------------------------------------------------------------
+// Hand item
+// ---------------------------------------------------------------------------
+
+void AMyBondageLifeCharacter::OnRep_HandItem()
+{
+	ApplyHandItem();
+}
+
+void AMyBondageLifeCharacter::SetHandItem(FName InItemId)
+{
+	if (HandItemId == InItemId)
+	{
+		return;
+	}
+
+	HandItemId = InItemId;
+	ApplyHandItem();
+	if (HasAuthority())
+	{
+		ForceNetUpdate();
+	}
+}
+
+void AMyBondageLifeCharacter::ApplyHandItem()
+{
+	if (HandItemComponent)
+	{
+		HandItemComponent->DestroyComponent();
+		HandItemComponent = nullptr;
+	}
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(HandItemInteractionResetTimer);
+	}
+	HandItemInteractionType = 0;
+	bHandItemInteractionApplied = false;
+
+	USkeletalMeshComponent* BodyMesh = GetMesh();
+	if (!BodyMesh || HandItemId.IsNone())
+	{
+		return;
+	}
+
+	const FMyBondageLifeHandItem* Item = FMyBondageLifeHandItemCatalog::Find(HandItemId);
+	if (!Item)
+	{
+		return;
+	}
+
+	USkeletalMesh* MeshAsset = Item->ItemMesh.LoadSynchronous();
+	if (!MeshAsset)
+	{
+		return;
+	}
+
+	USkeletalMeshComponent* Component = NewObject<USkeletalMeshComponent>(this);
+	if (!Component)
+	{
+		return;
+	}
+
+	Component->ComponentTags.Add(TEXT("HandItemPart"));
+	Component->SetSkeletalMeshAsset(MeshAsset);
+	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Component->SetGenerateOverlapEvents(false);
+	Component->SetupAttachment(BodyMesh, FName(TEXT("hand_item")));
+	Component->RegisterComponent();
+
+	// The item's anim blueprint follows the importer convention
+	// "<Skeleton>_AnimBlueprint" and exposes the InteractionType variable.
+	UClass* AnimClass = nullptr;
+	if (const USkeleton* Skeleton = MeshAsset->GetSkeleton())
+	{
+		const FString SkeletonPackage = Skeleton->GetOutermost()->GetName();
+		const FString MeshPackage = MeshAsset->GetOutermost()->GetName();
+		for (const FString& AnimPackage : { SkeletonPackage + TEXT("_AnimBlueprint"), MeshPackage + TEXT("_AnimBlueprint") })
+		{
+			const FString ClassName = FPaths::GetBaseFilename(AnimPackage) + TEXT("_C");
+			AnimClass = LoadClass<UAnimInstance>(nullptr, *(AnimPackage + TEXT(".") + ClassName));
+			if (AnimClass)
+			{
+				break;
+			}
+		}
+	}
+	if (AnimClass)
+	{
+		Component->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+		Component->SetAnimInstanceClass(AnimClass);
+	}
+	else
+	{
+		UE_LOG(LogMyBondageLife, Warning, TEXT("HandItem: no AnimBlueprint found for '%s'."), *HandItemId.ToString());
+	}
+
+	HandItemComponent = Component;
+	ApplyHandItemInteractionType(0);
+}
+
+void AMyBondageLifeCharacter::ApplyHandItemInteractionType(int32 Type)
+{
+	if (!HandItemComponent)
+	{
+		return;
+	}
+
+	UAnimInstance* Anim = HandItemComponent->GetAnimInstance();
+	if (!Anim)
+	{
+		return;
+	}
+
+	FProperty* Property = Anim->GetClass()->FindPropertyByName(TEXT("InteractionType"));
+	if (FIntProperty* IntProperty = CastField<FIntProperty>(Property))
+	{
+		IntProperty->SetPropertyValue_InContainer(Anim, Type);
+		bHandItemInteractionApplied = true;
+	}
+	else if (FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
+	{
+		ByteProperty->SetPropertyValue_InContainer(Anim, static_cast<uint8>(Type));
+		bHandItemInteractionApplied = true;
+	}
+}
+
+void AMyBondageLifeCharacter::ResetHandItemInteractionType()
+{
+	HandItemInteractionType = 0;
+	bHandItemInteractionApplied = false;
+	ApplyHandItemInteractionType(0);
+}
+
+void AMyBondageLifeCharacter::SetHandItemInteractionType(int32 Type, float Duration)
+{
+	HandItemInteractionType = Type;
+	bHandItemInteractionApplied = false;
+	if (HandItemComponent)
+	{
+		ApplyHandItemInteractionType(Type);
+	}
+
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(HandItemInteractionResetTimer);
+		if (Type != 0)
+		{
+			World->GetTimerManager().SetTimer(HandItemInteractionResetTimer, this,
+				&AMyBondageLifeCharacter::ResetHandItemInteractionType, FMath::Max(0.1f, Duration), false);
+		}
+	}
+}
+
+void AMyBondageLifeCharacter::ServerPlayHandItemAction_Implementation(AMyBondageLifeCharacter* Target, int32 InteractionType)
+{
+	if (!HasAuthority() || !Target || Target == this)
+	{
+		return;
+	}
+	if (IsArmsRestrained() || IsRestraintLegActive())
+	{
+		return;
+	}
+
+	const FMyBondageLifeHandItem* Item = FMyBondageLifeHandItemCatalog::Find(HandItemId);
+	if (!Item)
+	{
+		return;
+	}
+	const bool bLMBAction = (InteractionType == 1);
+	const bool bRMBAction = (InteractionType == 2);
+	if ((bLMBAction && !Item->bHasLMBAction) || (bRMBAction && !Item->bHasRMBAction) || (!bLMBAction && !bRMBAction))
+	{
+		return;
+	}
+
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const float Now = World->GetTimeSeconds();
+	if (LastHandItemActionTime >= 0.0f && (Now - LastHandItemActionTime) < 10.0f)
+	{
+		return;
+	}
+	if (FVector::Dist(GetActorLocation(), Target->GetActorLocation()) > Item->InteractionDistance)
+	{
+		return;
+	}
+
+	LastHandItemActionTime = Now;
+
+	UAnimMontage* Montage = (bLMBAction ? Item->LMBAnimation : Item->RMBAnimation).LoadSynchronous();
+	const FString MontagePath = Montage ? Montage->GetPathName() : FString();
+	const float MontageLength = Montage ? FMath::Max(0.1f, Montage->GetPlayLength()) : 1.0f;
+	MulticastPlayHandItemAction(MontagePath, InteractionType, MontageLength, Target);
+
+	FString Tip = bLMBAction ? Item->LMBTipChat : Item->RMBTipChat;
+	if (Tip.IsEmpty())
+	{
+		return;
+	}
+
+	auto ResolveName = [](const AMyBondageLifeCharacter* Character) -> FString
+	{
+		if (!Character)
+		{
+			return FString();
+		}
+		FString Name = Character->GetCharacterName().ToString();
+		if (Name.IsEmpty())
+		{
+			Name = Character->GetAccountName();
+		}
+		if (Name.IsEmpty())
+		{
+			Name = Character->GetName();
+		}
+		return Name;
+	};
+	Tip = Tip.Replace(TEXT("{me}"), *ResolveName(this), ESearchCase::CaseSensitive);
+	Tip = Tip.Replace(TEXT("{target}"), *ResolveName(Target), ESearchCase::CaseSensitive);
+
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (AMyBondageLifePlayerController* ChatPC = Cast<AMyBondageLifePlayerController>(It->Get()))
+		{
+			ChatPC->ClientReceiveRoomSystemMessage(Tip);
+		}
+	}
+}
+
+void AMyBondageLifeCharacter::MulticastPlayHandItemAction_Implementation(
+	const FString& MontagePath, int32 InteractionType, float MontageLength, AMyBondageLifeCharacter* Target)
+{
+	if (Target && Target != this)
+	{
+		FVector Delta = Target->GetActorLocation() - GetActorLocation();
+		Delta.Z = 0.0f;
+		if (!Delta.IsNearlyZero())
+		{
+			SetActorRotation(FRotator(0.0f, Delta.Rotation().Yaw, 0.0f));
+		}
+	}
+
+	if (!MontagePath.IsEmpty())
+	{
+		if (UAnimMontage* Montage = LoadObject<UAnimMontage>(nullptr, *MontagePath))
+		{
+			PlayEmote(Montage, false, FString());
+		}
+	}
+	SetHandItemInteractionType(InteractionType, MontageLength);
+}
+
 void AMyBondageLifeCharacter::ServerSetAccountName_Implementation(const FString& InAccount)
 {
 	if (GetNetMode() == NM_DedicatedServer)

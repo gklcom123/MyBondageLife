@@ -10,6 +10,7 @@
 #include "MyBondageLifeServerConfig.h"
 #include "Core/MyBondageLifeRestraintCatalog.h"
 #include "Core/MyBondageLifeOutfitCatalog.h"
+#include "Core/MyBondageLifeHandItemCatalog.h"
 #include "Core/MyBondageLifeClientVersion.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -425,6 +426,7 @@ bool UMyBondageLifeAccountSubsystem::ApplyAuthPayload(const TSharedPtr<FJsonObje
 
 	RefreshContractState();
 	RefreshRestraints();
+	RefreshHandItem();
 	RefreshShopOwnership();
 	RefreshShopState();
 	RefreshContractState();
@@ -530,6 +532,9 @@ void UMyBondageLifeAccountSubsystem::LogOut()
 	OwnOutfitColors.Reset();
 	OtherOutfitColors.Reset();
 	OtherOutfits.Reset();
+	EquippedHandItem.Reset();
+	ViewedHandItem.Reset();
+	OtherHandItems.Reset();
 	PendingOutfitColorWrites = 0;
 	AfterOutfitColorWrites.Reset();
 	Money = 0;
@@ -1743,6 +1748,10 @@ void UMyBondageLifeAccountSubsystem::RefreshRestraints()
 
 			UE_LOG(LogMyBondageLife, Log, TEXT("Restraint: %d slot(s) equipped."), Self->EquippedRestraints.Num());
 			Self->OnRestraintsChanged.Broadcast();
+			if (!Self->EquippedHandItem.IsEmpty() && Self->HasEquippedArmRestraint())
+			{
+				Self->UnequipHandItem();
+			}
 		});
 }
 
@@ -2714,6 +2723,151 @@ TMap<int32, FString> UMyBondageLifeAccountSubsystem::GetOutfitsForAccount(const 
 		return *Found;
 	}
 	return TMap<int32, FString>();
+}
+
+void UMyBondageLifeAccountSubsystem::RefreshHandItem(const FString& InAccount)
+{
+	const bool bOwn = InAccount.IsEmpty() || InAccount.Equals(AccountName, ESearchCase::IgnoreCase);
+	const FString Target = bOwn ? FString(TEXT("me")) : InAccount;
+	if (Target.IsEmpty())
+	{
+		return;
+	}
+
+	const FString Path = FString::Printf(TEXT("/users/%s/hand-item"), *FGenericPlatformHttp::UrlEncode(Target));
+	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	const FString RequestedAccount = InAccount;
+	SendFriendApiRequest(TEXT("GET"), Path, nullptr,
+		[WeakThis, bOwn, RequestedAccount](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		{
+			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
+			if (!Self || !bOk || !Json.IsValid())
+			{
+				return;
+			}
+
+			FString Parsed;
+			Json->TryGetStringField(TEXT("itemId"), Parsed);
+			if (bOwn)
+			{
+				const bool bChanged = Self->EquippedHandItem != Parsed;
+				Self->EquippedHandItem = Parsed;
+				if (bChanged)
+				{
+					Self->OnHandItemChanged.Broadcast();
+				}
+				// Client-side fallback for servers that have not yet implemented
+				// authority-side clearing when the hands become restrained.
+				if (!Parsed.IsEmpty() && Self->HasEquippedArmRestraint())
+				{
+					Self->UnequipHandItem();
+				}
+			}
+			else
+			{
+				Self->OtherHandItems.Add(RequestedAccount, Parsed);
+				if (Self->ViewedAccount.Equals(RequestedAccount, ESearchCase::IgnoreCase))
+				{
+					Self->ViewedHandItem = Parsed;
+				}
+				Self->OnAccountHandItemChanged.Broadcast(RequestedAccount);
+			}
+		});
+}
+
+FString UMyBondageLifeAccountSubsystem::GetHandItemForAccount(const FString& InAccount) const
+{
+	if (InAccount.IsEmpty() || InAccount.Equals(AccountName, ESearchCase::IgnoreCase))
+	{
+		return EquippedHandItem;
+	}
+	if (const FString* Found = OtherHandItems.Find(InAccount))
+	{
+		return *Found;
+	}
+	return FString();
+}
+
+void UMyBondageLifeAccountSubsystem::EquipHandItem(const FString& ItemId)
+{
+	if (ItemId.IsEmpty())
+	{
+		UnequipHandItem();
+		return;
+	}
+	if (!FMyBondageLifeHandItemCatalog::Find(FName(*ItemId)))
+	{
+		OnSystemChatMessage.Broadcast(TEXT("\u8BF7\u6C42\u4E2D\u7684\u624B\u6301\u7269\u54C1\u4E0D\u5B58\u5728\u3002"));
+		return;
+	}
+	if (HasEquippedArmRestraint())
+	{
+		OnSystemChatMessage.Broadcast(TEXT("\u53CC\u624B\u88AB\u62D8\u675F\u65F6\u65E0\u6CD5\u4F7F\u7528\u624B\u6301\u7269\u54C1\u3002"));
+		return;
+	}
+	if (EquippedHandItem == ItemId)
+	{
+		return;
+	}
+
+	EquippedHandItem = ItemId;
+	OnHandItemChanged.Broadcast();
+
+	TSharedPtr<FJsonObject> Body = MakeShared<FJsonObject>();
+	Body->SetStringField(TEXT("itemId"), ItemId);
+	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	SendFriendApiRequest(TEXT("PUT"), TEXT("/users/me/hand-item"), Body,
+		[WeakThis, ItemId](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		{
+			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
+			if (!Self)
+			{
+				return;
+			}
+			if (!bOk)
+			{
+				UE_LOG(LogMyBondageLife, Warning, TEXT("HandItem: equip %s failed (%d)."), *ItemId, StatusCode);
+				Self->RefreshHandItem();
+			}
+		});
+}
+
+void UMyBondageLifeAccountSubsystem::UnequipHandItem()
+{
+	if (EquippedHandItem.IsEmpty())
+	{
+		return;
+	}
+
+	EquippedHandItem.Reset();
+	OnHandItemChanged.Broadcast();
+
+	TWeakObjectPtr<UMyBondageLifeAccountSubsystem> WeakThis(this);
+	SendFriendApiRequest(TEXT("DELETE"), TEXT("/users/me/hand-item"), nullptr,
+		[WeakThis](bool bOk, int32 StatusCode, const TSharedPtr<FJsonObject>& Json)
+		{
+			UMyBondageLifeAccountSubsystem* Self = WeakThis.Get();
+			if (Self && !bOk)
+			{
+				UE_LOG(LogMyBondageLife, Warning, TEXT("HandItem: unequip failed (%d)."), StatusCode);
+				Self->RefreshHandItem();
+			}
+		});
+}
+
+bool UMyBondageLifeAccountSubsystem::HasEquippedArmRestraint() const
+{
+	for (const TPair<int32, FString>& Pair : EquippedRestraints)
+	{
+		if (const FMyBondageLifeRestraintItem* Item = FMyBondageLifeRestraintCatalog::Find(FName(*Pair.Value)))
+		{
+			if (Item->bRestraintArm)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 void UMyBondageLifeAccountSubsystem::RequestUpdateSkin(int32 NewSkinId)

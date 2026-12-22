@@ -14,6 +14,7 @@ class UVerticalBox;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMyBondageLifeOutfitSlotClicked, int32, Slot);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMyBondageLifeOutfitColorRequested, int32, Slot, int32, Channel);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMyBondageLifeHandItemClicked);
 
 
 
@@ -78,6 +79,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Outfit")
 	void RefreshSlots(const TMap<int32, FString>& Equipped);
 
+	/** Refreshes the single hand-item entry (own or viewed account). */
+	UFUNCTION(BlueprintCallable, Category = "HandItem")
+	void RefreshHandItem(const FString& ItemId);
+
+	void SetHandItemButtonEnabled(bool bEnabled);
+	void HandleHandItemClicked();
+
 	/** 空 = 自己，非空 = 查看该好友的衣柜。 */
 	void SetViewAccount(const FString& InAccount);
 
@@ -102,6 +110,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Outfit")
 	FMyBondageLifeOutfitColorRequested OnColorRequested;
 
+	UPROPERTY(BlueprintAssignable, Category = "HandItem")
+	FMyBondageLifeHandItemClicked OnHandItemClicked;
+
 protected:
 
 	void BuildLayout();
@@ -111,6 +122,9 @@ protected:
 	UPROPERTY(Transient) TArray<TObjectPtr<UButton>> SlotButtons;
 	UPROPERTY(Transient) TArray<TObjectPtr<UImage>> SlotIcons;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextBlock>> SlotLabels;
+	UPROPERTY(Transient) TObjectPtr<UButton> HandItemButton;
+	UPROPERTY(Transient) TObjectPtr<UImage> HandItemIcon;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> HandItemName;
 
 	bool bLayoutBuilt = false;
 

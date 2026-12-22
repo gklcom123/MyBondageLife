@@ -407,7 +407,9 @@ protected:
 	void BuildOutfitSlots();
 	void RefreshOwnOutfitPage();
 	void RefreshOutfitSlots();
+	void RefreshHandItemSlot();
 	void OpenOutfitPicker(int32 SlotIndex);
+	void OpenHandItemPicker();
 
 	UFUNCTION()
 	void HandleOutfitSlotClicked(int32 SlotIndex);
@@ -419,6 +421,21 @@ protected:
 
 	UFUNCTION()
 	void HandleOutfitRemoveChosen(int32 SlotIndex);
+
+	UFUNCTION()
+	void HandleHandItemClicked();
+
+	UFUNCTION()
+	void HandleHandItemChosen(FName ItemId);
+
+	UFUNCTION()
+	void HandleHandItemRemoveChosen();
+
+	UFUNCTION()
+	void HandleHandItemChanged();
+
+	UFUNCTION()
+	void HandleAccountHandItemChanged(const FString& Account);
 
 	UFUNCTION()
 	void OpenOutfitColorPicker(int32 SlotIndex, int32 Channel);
@@ -466,6 +483,9 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UMyBondageLifeOutfitPickerWidget> OutfitPicker;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UMyBondageLifeHandItemPickerWidget> HandItemPicker;
 
 	UFUNCTION()
 	void HandleGridSlotClicked(int32 SlotIndex);

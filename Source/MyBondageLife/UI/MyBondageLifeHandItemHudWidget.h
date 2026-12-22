@@ -1,0 +1,32 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Blueprint/UserWidget.h"
+#include "MyBondageLifeHandItemHudWidget.generated.h"
+
+class UBorder;
+class UTextBlock;
+class USizeBox;
+
+/** Crosshair + text prompt shown while aiming a hand item at another player. */
+UCLASS()
+class MYBONDAGELIFE_API UMyBondageLifeHandItemHudWidget : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+
+	void SetPrompt(const FString& Text);
+	void HidePrompt();
+
+protected:
+	void BuildLayout();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> PromptText;
+
+	bool bLayoutBuilt = false;
+};

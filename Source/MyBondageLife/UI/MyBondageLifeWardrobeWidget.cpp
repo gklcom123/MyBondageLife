@@ -8,6 +8,7 @@
 #include "UI/MyBondageLifeLockMenuWidget.h"
 #include "UI/MyBondageLifeLockInputWidget.h"
 #include "UI/MyBondageLifeOutfitWidgets.h"
+#include "UI/MyBondageLifeHandItemWidgets.h"
 #include "UI/MyBondageLifeColorPickerWidget.h"
 #include "UI/MyBondageLifeRestraintSlotsWidget.h"
 #include "Core/MyBondageLifeOutfitCatalog.h"
@@ -647,6 +648,11 @@ void UMyBondageLifeWardrobeWidget::NativeDestruct()
 		OutfitPicker->RemoveFromParent();
 		OutfitPicker = nullptr;
 	}
+	if (HandItemPicker)
+	{
+		HandItemPicker->RemoveFromParent();
+		HandItemPicker = nullptr;
+	}
 	CloseLockUnlock();
 	PendingViewedSlot = INDEX_NONE;
 	if (BodyPresetMenu)
@@ -659,6 +665,8 @@ void UMyBondageLifeWardrobeWidget::NativeDestruct()
 		Account->OnRestraintsChanged.RemoveDynamic(this, &UMyBondageLifeWardrobeWidget::HandleRestraintsChanged);
 		Account->OnSkinChanged.RemoveDynamic(this, &UMyBondageLifeWardrobeWidget::HandleSkinChanged);
 		Account->OnBodyPresetApplied.RemoveAll(this);
+		Account->OnHandItemChanged.RemoveDynamic(this, &UMyBondageLifeWardrobeWidget::HandleHandItemChanged);
+		Account->OnAccountHandItemChanged.RemoveDynamic(this, &UMyBondageLifeWardrobeWidget::HandleAccountHandItemChanged);
 	}
 	Super::NativeDestruct();
 }
@@ -1684,6 +1692,7 @@ void UMyBondageLifeWardrobeWidget::OpenRestraintPicker(int32 SlotIndex)
 void UMyBondageLifeWardrobeWidget::ResetToOwnMode()
 {
 	if (OutfitPicker) { OutfitPicker->ClosePicker(); }
+	if (HandItemPicker) { HandItemPicker->ClosePicker(); }
 	CloseLockUnlock();
 	PendingViewedSlot = INDEX_NONE;
 	if (UWorld* StopWorld = GetWorld())
@@ -2574,6 +2583,11 @@ void UMyBondageLifeWardrobeWidget::HandleRestraintsChanged()
 	RefreshLockBadges();
 	RefreshLockActionButton();
 	RefreshAutoCancelAllOutfitButton();
+	RefreshHandItemSlot();
+	if (IsLocalHandsRestrained() && HandItemPicker)
+	{
+		HandItemPicker->ClosePicker();
+	}
 	UpdateLockUnlock();
 
 	const UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
@@ -2593,6 +2607,7 @@ void UMyBondageLifeWardrobeWidget::EnterFriendMode(const FString& InAccount)
 	CloseRestraintPicker();
 	PendingViewedSlot = INDEX_NONE;
 	if (OutfitPicker) { OutfitPicker->ClosePicker(); }
+	if (HandItemPicker) { HandItemPicker->ClosePicker(); }
 	FriendAccount = InAccount;
 	bFriendMode = !InAccount.IsEmpty();
 	if (bFriendMode && BodyPresetMenu)
@@ -3131,6 +3146,28 @@ void UMyBondageLifeWardrobeWidget::BuildOutfitSlots()
 		OutfitPicker->OnRemoveChosen.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleOutfitRemoveChosen);
 		OutfitPicker->ClosePicker();
 	}
+
+	UClass* HandPickerClass = LoadClass<UUserWidget>(nullptr, TEXT("/Game/UI/WBP_HandItemPicker.WBP_HandItemPicker_C"));
+	if (!HandPickerClass)
+	{
+		HandPickerClass = UMyBondageLifeHandItemPickerWidget::StaticClass();
+	}
+
+	HandItemPicker = CreateWidget<UMyBondageLifeHandItemPickerWidget>(this, HandPickerClass);
+	if (HandItemPicker)
+	{
+		HandItemPicker->AddToViewport(71);
+		HandItemPicker->OnItemChosen.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleHandItemChosen);
+		HandItemPicker->OnRemoveChosen.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleHandItemRemoveChosen);
+		HandItemPicker->ClosePicker();
+	}
+
+	if (UMyBondageLifeAccountSubsystem* HandAccount = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
+	{
+		HandAccount->OnHandItemChanged.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleHandItemChanged);
+		HandAccount->OnAccountHandItemChanged.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleAccountHandItemChanged);
+	}
 }
 
 void UMyBondageLifeWardrobeWidget::RefreshOwnOutfitPage()
@@ -3162,6 +3199,95 @@ void UMyBondageLifeWardrobeWidget::RefreshOutfitSlots()
 			: Account->GetEquippedOutfits();
 
 		OutfitSlots->RefreshSlots(Equipped);
+	}
+	RefreshHandItemSlot();
+}
+
+void UMyBondageLifeWardrobeWidget::RefreshHandItemSlot()
+{
+	if (!OutfitSlots)
+	{
+		return;
+	}
+
+	const UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>()
+		: nullptr;
+	const FString Target = bFriendMode ? FriendAccount : FString();
+	OutfitSlots->RefreshHandItem(Account ? Account->GetHandItemForAccount(Target) : FString());
+	OutfitSlots->SetHandItemButtonEnabled(!bFriendMode && !IsLocalHandsRestrained());
+}
+
+void UMyBondageLifeWardrobeWidget::OpenHandItemPicker()
+{
+	if (bFriendMode)
+	{
+		NotifyBlockedByRestraint(TEXT("\u53EA\u80FD\u4FEE\u6539\u81EA\u5DF1\u7684\u624B\u6301\u7269\u54C1\u3002"), true);
+		return;
+	}
+	if (IsLocalHandsRestrained())
+	{
+		NotifyBlockedByRestraint(TEXT("\uFF08\u62D8\u675F\u72B6\u6001\u4E0B\u65E0\u6CD5\u66F4\u6539\u624B\u6301\u7269\u54C1\uFF09"), true);
+		return;
+	}
+	if (!HandItemPicker)
+	{
+		return;
+	}
+	if (OutfitPicker)
+	{
+		OutfitPicker->ClosePicker();
+	}
+
+	const UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>()
+		: nullptr;
+	HandItemPicker->OpenPicker(Account ? Account->GetHandItem() : FString());
+}
+
+void UMyBondageLifeWardrobeWidget::HandleHandItemClicked()
+{
+	OpenHandItemPicker();
+}
+
+void UMyBondageLifeWardrobeWidget::HandleHandItemChosen(FName ItemId)
+{
+	if (bFriendMode || IsLocalHandsRestrained())
+	{
+		return;
+	}
+	if (UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
+	{
+		Account->EquipHandItem(ItemId.ToString());
+	}
+	RefreshHandItemSlot();
+}
+
+void UMyBondageLifeWardrobeWidget::HandleHandItemRemoveChosen()
+{
+	if (bFriendMode || IsLocalHandsRestrained())
+	{
+		return;
+	}
+	if (UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
+	{
+		Account->UnequipHandItem();
+	}
+	RefreshHandItemSlot();
+}
+
+void UMyBondageLifeWardrobeWidget::HandleHandItemChanged()
+{
+	RefreshHandItemSlot();
+}
+
+void UMyBondageLifeWardrobeWidget::HandleAccountHandItemChanged(const FString& AccountName)
+{
+	if (bFriendMode && FriendAccount.Equals(AccountName, ESearchCase::IgnoreCase))
+	{
+		RefreshHandItemSlot();
 	}
 }
 
@@ -3212,6 +3338,10 @@ void UMyBondageLifeWardrobeWidget::OpenOutfitPicker(int32 SlotIndex)
 	if (!OutfitPicker)
 	{
 		return;
+	}
+	if (HandItemPicker)
+	{
+		HandItemPicker->ClosePicker();
 	}
 
 	const UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
@@ -3686,6 +3816,12 @@ bool UMyBondageLifeWardrobeWidget::CloseTopPopup()
 	if (IsShown(OutfitPicker))
 	{
 		OutfitPicker->ClosePicker();
+		return true;
+	}
+
+	if (IsShown(HandItemPicker))
+	{
+		HandItemPicker->ClosePicker();
 		return true;
 	}
 

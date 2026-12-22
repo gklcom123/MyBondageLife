@@ -60,6 +60,7 @@
 #include "Core/MyBondageLifeAccountSubsystem.h"
 #include "Core/MyBondageLifeOutfitCatalog.h"
 #include "Core/MyBondageLifeRestraintCatalog.h"
+#include "Core/MyBondageLifeHandItemCatalog.h"
 #include "Core/Garbler/MyBondageLifeGarbler.h"
 #include "EnhancedInputComponent.h"
 #include "GameFramework/InputSettings.h"
@@ -96,6 +97,7 @@
 #include "UI/MyBondageLifePlayerInfoWidget.h"
 #include "UI/MyBondageLifeWardrobeWidget.h"
 #include "UI/MyBondageLifeUIStyle.h"
+#include "UI/MyBondageLifeHandItemHudWidget.h"
 #include "UI/MyBondageLifeSettingsWidget.h"
 #include "Core/MyBondageLifeLocalSettings.h"
 #include "Core/MyBondageLifeAudioSubsystem.h"
@@ -1247,6 +1249,196 @@ void AMyBondageLifePlayerController::HandleInspectPressed()
 	}
 }
 
+void AMyBondageLifePlayerController::HandleHandItemLeftPressed()
+{
+	ExecuteHandItemInteraction(1);
+}
+
+void AMyBondageLifePlayerController::HandleHandItemRightPressed()
+{
+	ExecuteHandItemInteraction(2);
+}
+
+void AMyBondageLifePlayerController::ExecuteHandItemInteraction(int32 InteractionType)
+{
+	if (!IsLocalPlayerController() || bGameplayInputBlocked || bChatTextInput || IsGameMenuOpen() || bAltMouseMode)
+	{
+		return;
+	}
+
+	AMyBondageLifeCharacter* OwnCharacter = Cast<AMyBondageLifeCharacter>(GetPawn());
+	AMyBondageLifeCharacter* Target = HandItemTarget.Get();
+	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>()
+		: nullptr;
+	UWorld* World = GetWorld();
+	if (!OwnCharacter || !Target || Target == OwnCharacter || !Account || !World)
+	{
+		return;
+	}
+
+	const FString ItemId = Account->GetHandItem();
+	const FMyBondageLifeHandItem* Item = ItemId.IsEmpty() ? nullptr : FMyBondageLifeHandItemCatalog::Find(FName(*ItemId));
+	if (!Item)
+	{
+		return;
+	}
+	if ((InteractionType == 1 && !Item->bHasLMBAction)
+		|| (InteractionType == 2 && !Item->bHasRMBAction)
+		|| (InteractionType != 1 && InteractionType != 2))
+	{
+		return;
+	}
+	if (OwnCharacter->IsArmsRestrained() || OwnCharacter->GetLegActive())
+	{
+		return;
+	}
+	if (Item->InteractionDistance <= 0.0f
+		|| FVector::Dist(OwnCharacter->GetActorLocation(), Target->GetActorLocation()) > Item->InteractionDistance)
+	{
+		return;
+	}
+
+	const double Now = World->GetTimeSeconds();
+	if (Now < HandItemCooldownEndTime)
+	{
+		return;
+	}
+
+	// Face the target immediately on the owning client; the server repeats the
+	// authoritative rotation in the multicast.
+	FVector Delta = Target->GetActorLocation() - OwnCharacter->GetActorLocation();
+	Delta.Z = 0.0f;
+	if (!Delta.IsNearlyZero())
+	{
+		OwnCharacter->SetActorRotation(FRotator(0.0f, Delta.Rotation().Yaw, 0.0f));
+	}
+
+	HandItemCooldownEndTime = Now + 10.0;
+	OwnCharacter->ServerPlayHandItemAction(Target, InteractionType);
+}
+
+void AMyBondageLifePlayerController::UpdateHandItemInteraction()
+{
+	auto HideHandItemHud = [this]()
+	{
+		HandItemTarget.Reset();
+		if (HandItemHudWidget)
+		{
+			HandItemHudWidget->HidePrompt();
+		}
+	};
+
+	if (!IsLocalPlayerController() || bGameplayInputBlocked || bChatTextInput || IsGameMenuOpen() || bAltMouseMode)
+	{
+		HideHandItemHud();
+		return;
+	}
+
+	AMyBondageLifeCharacter* OwnCharacter = Cast<AMyBondageLifeCharacter>(GetPawn());
+	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>()
+		: nullptr;
+	UWorld* World = GetWorld();
+	if (!OwnCharacter || !Account || !World)
+	{
+		HideHandItemHud();
+		return;
+	}
+
+	const FString ItemId = Account->GetHandItem();
+	const FMyBondageLifeHandItem* Item = ItemId.IsEmpty() ? nullptr : FMyBondageLifeHandItemCatalog::Find(FName(*ItemId));
+	if (!Item || !Item->HasAnyAction() || Item->InteractionDistance <= 0.0f
+		|| OwnCharacter->IsArmsRestrained() || OwnCharacter->GetLegActive())
+	{
+		HideHandItemHud();
+		return;
+	}
+
+	FVector CameraLocation;
+	FRotator CameraRotation;
+	GetPlayerViewPoint(CameraLocation, CameraRotation);
+
+	FHitResult Hit;
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(HandItemAim), true);
+	QueryParams.AddIgnoredActor(OwnCharacter);
+	AMyBondageLifeCharacter* Target = nullptr;
+	if (World->LineTraceSingleByChannel(Hit, CameraLocation,
+		CameraLocation + CameraRotation.Vector() * 10000.0f, ECC_Pawn, QueryParams))
+	{
+		Target = Cast<AMyBondageLifeCharacter>(Hit.GetActor());
+	}
+	if (!Target || Target == OwnCharacter
+		|| FVector::Dist(OwnCharacter->GetActorLocation(), Target->GetActorLocation()) > Item->InteractionDistance)
+	{
+		HideHandItemHud();
+		return;
+	}
+
+	HandItemTarget = Target;
+	if (!HandItemHudWidget)
+	{
+		HandItemHudWidget = CreateWidget<UMyBondageLifeHandItemHudWidget>(this, UMyBondageLifeHandItemHudWidget::StaticClass());
+		if (HandItemHudWidget)
+		{
+			HandItemHudWidget->AddToViewport(55);
+		}
+	}
+
+	auto ResolveName = [](const AMyBondageLifeCharacter* InCharacter, const FString& Fallback) -> FString
+	{
+		if (InCharacter)
+		{
+			FString Name = InCharacter->GetCharacterName().ToString();
+			if (Name.IsEmpty())
+			{
+				Name = InCharacter->GetAccountName();
+			}
+			if (!Name.IsEmpty())
+			{
+				return Name;
+			}
+		}
+		return Fallback;
+	};
+	const FString OwnName = ResolveName(OwnCharacter, Account->GetAccountName());
+	const FString TargetName = ResolveName(Target, Target->GetName());
+
+	const double Remaining = HandItemCooldownEndTime - World->GetTimeSeconds();
+	FString PromptText;
+	if (Remaining > 0.0)
+	{
+		PromptText = FString::Printf(TEXT("\u4E92\u52A8\u51B7\u5374\u4E2D: %.1f\u79D2"), Remaining);
+	}
+	else
+	{
+		auto FormatTip = [&OwnName, &TargetName](const FString& Tip) -> FString
+		{
+			FString Result = Tip;
+			Result = Result.Replace(TEXT("{me}"), *OwnName, ESearchCase::CaseSensitive);
+			Result = Result.Replace(TEXT("{target}"), *TargetName, ESearchCase::CaseSensitive);
+			return Result;
+		};
+		if (Item->bHasLMBAction)
+		{
+			PromptText = FString::Printf(TEXT("[\u5DE6\u952E] %s"), *FormatTip(Item->LMBTipText));
+		}
+		if (Item->bHasRMBAction)
+		{
+			if (!PromptText.IsEmpty())
+			{
+				PromptText += TEXT("\n");
+			}
+			PromptText += FString::Printf(TEXT("[\u53F3\u952E] %s"), *FormatTip(Item->RMBTipText));
+		}
+	}
+
+	if (HandItemHudWidget)
+	{
+		HandItemHudWidget->SetPrompt(PromptText);
+	}
+}
+
 void AMyBondageLifePlayerController::UpdateNearbyCharacter()
 {
 	NearbyCharacter = nullptr;
@@ -1959,6 +2151,7 @@ void AMyBondageLifePlayerController::EndPlay(const EEndPlayReason::Type EndPlayR
 			if (UMyBondageLifeAccountSubsystem* Account = GameInstance->GetSubsystem<UMyBondageLifeAccountSubsystem>())
 			{
 				Account->OnRestraintsChanged.RemoveDynamic(this, &AMyBondageLifePlayerController::HandleRestraintsChanged);
+				Account->OnHandItemChanged.RemoveDynamic(this, &AMyBondageLifePlayerController::HandleHandItemChanged);
 				Account->OnSystemChatMessage.RemoveDynamic(this, &AMyBondageLifePlayerController::HandleSystemChatMessage);
 				Account->SendPresenceOffline();
 			}
@@ -2058,7 +2251,10 @@ void AMyBondageLifePlayerController::BeginPlay()
 			OutfitAccount->RefreshOutfits(FString());
 			OutfitAccount->OnAccountOutfitsChanged.AddUniqueDynamic(this, &AMyBondageLifePlayerController::HandleAccountOutfitsChanged);
 			OutfitAccount->OnSkinChanged.AddUniqueDynamic(this, &AMyBondageLifePlayerController::HandleSkinChanged);
+			OutfitAccount->OnHandItemChanged.AddUniqueDynamic(this, &AMyBondageLifePlayerController::HandleHandItemChanged);
+			OutfitAccount->RefreshHandItem();
 			PushSkinToPawn();
+			PushHandItemToPawn();
 
 			if (UWorld* OutfitWorld = HasAuthority() ? GetWorld() : nullptr)
 			{
@@ -2196,6 +2392,10 @@ void AMyBondageLifePlayerController::SetupInputComponent()
 	InputComponent->BindKey(EKeys::LeftAlt, IE_Released, this, &AMyBondageLifePlayerController::HandleAltReleased);
 	InputComponent->BindKey(EKeys::RightAlt, IE_Pressed, this, &AMyBondageLifePlayerController::HandleAltPressed);
 	InputComponent->BindKey(EKeys::RightAlt, IE_Released, this, &AMyBondageLifePlayerController::HandleAltReleased);
+
+	// Hand item interaction: click the aimed other player.
+	InputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AMyBondageLifePlayerController::HandleHandItemLeftPressed);
+	InputComponent->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AMyBondageLifePlayerController::HandleHandItemRightPressed);
 }
 
 void AMyBondageLifePlayerController::PlayerTick(float DeltaTime)
@@ -2278,6 +2478,7 @@ void AMyBondageLifePlayerController::PlayerTick(float DeltaTime)
 	UpdateTractionChains(DeltaTime);
 
 	UpdateNearbyCharacter();
+	UpdateHandItemInteraction();
 	TickRoomHeartbeat();
 }
 
@@ -2845,6 +3046,11 @@ void AMyBondageLifePlayerController::PushRestraintsToPawn()
 		ServerSetRestraintOnStates(OnStates);
 	}
 	PushRestraintColors();
+	if (TargetCharacter->IsArmsRestrained() && !Account->GetHandItem().IsEmpty())
+	{
+		Account->UnequipHandItem();
+	}
+	PushHandItemToPawn();
 }
 
 void AMyBondageLifePlayerController::ServerSetRestraints_Implementation(const TArray<int32>& Slots, const TArray<FName>& Items)
@@ -2891,6 +3097,7 @@ void AMyBondageLifePlayerController::OpenFriendWardrobe(const FString& InAccount
 		: nullptr)
 	{
 		Account->RefreshRestraintsFor(InAccount);
+		Account->RefreshHandItem(InAccount);
 	}
 
 	// ShowWardrobe() early-returns when the widget already exists, so handle both cases.
@@ -2927,6 +3134,7 @@ void AMyBondageLifePlayerController::SyncRestraintsFromServer()
 		if (!Account->GetAccountName().IsEmpty() && !Account->IsRealtimeConnected())
 		{
 			Account->RefreshRestraints();
+			Account->RefreshHandItem();
 		}
 	}
 }
@@ -3374,6 +3582,55 @@ void AMyBondageLifePlayerController::HandleOutfitsChanged()
 {
 	PushOutfitsToPawn();
 }
+
+void AMyBondageLifePlayerController::PushHandItemToPawn()
+{
+	AMyBondageLifeCharacter* TargetCharacter = Cast<AMyBondageLifeCharacter>(GetPawn());
+	if (!IsLocalPlayerController() || !TargetCharacter)
+	{
+		return;
+	}
+
+	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>()
+		: nullptr;
+	if (!Account || !Account->IsLoggedIn())
+	{
+		return;
+	}
+
+	const FString ItemId = Account->GetHandItem();
+	const FName HandItemName = ItemId.IsEmpty() ? NAME_None : FName(*ItemId);
+	const bool bChanged = TargetCharacter->GetHandItemId() != HandItemName;
+	TargetCharacter->SetHandItem(HandItemName);
+	if (!HasAuthority() && bChanged)
+	{
+		ServerSetHandItem(HandItemName);
+	}
+}
+
+void AMyBondageLifePlayerController::ServerSetHandItem_Implementation(FName ItemId)
+{
+	if (AMyBondageLifeCharacter* TargetCharacter = Cast<AMyBondageLifeCharacter>(GetPawn()))
+	{
+		TargetCharacter->SetHandItem(ItemId);
+	}
+}
+
+void AMyBondageLifePlayerController::HandleHandItemChanged()
+{
+	AMyBondageLifeCharacter* OwnCharacter = Cast<AMyBondageLifeCharacter>(GetPawn());
+	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>()
+		: nullptr;
+	if (OwnCharacter && OwnCharacter->IsArmsRestrained() && Account && !Account->GetHandItem().IsEmpty())
+	{
+		Account->UnequipHandItem();
+		return;
+	}
+	PushHandItemToPawn();
+}
+
 void AMyBondageLifePlayerController::PollOtherOutfits()
 {
 	UGameInstance* GameInstance = GetGameInstance();

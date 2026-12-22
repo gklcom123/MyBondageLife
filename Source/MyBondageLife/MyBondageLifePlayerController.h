@@ -501,6 +501,15 @@ protected:
 
 	void PushOutfitsToPawn();
 
+	/** Sends the account hand item to the locally controlled pawn. */
+	void PushHandItemToPawn();
+
+	UFUNCTION()
+	void HandleHandItemChanged();
+
+	UFUNCTION(Server, Reliable)
+	void ServerSetHandItem(FName ItemId);
+
 	void PushSkinToPawn();
 
 	UFUNCTION()
@@ -843,7 +852,19 @@ public:
 	UPROPERTY(Transient)
 	TObjectPtr<class UMyBondageLifeSitHintWidget> SeatHintWidget;
 
+	UPROPERTY(Transient)
+	TObjectPtr<class UMyBondageLifeHandItemHudWidget> HandItemHudWidget;
+
+	TWeakObjectPtr<AMyBondageLifeCharacter> HandItemTarget;
+	double HandItemCooldownEndTime = 0.0;
+
 	UFUNCTION() void HandleSitKeyPressed();
+
+	/** Left/right click hand-item interaction against the aimed other player. */
+	void HandleHandItemLeftPressed();
+	void HandleHandItemRightPressed();
+	void UpdateHandItemInteraction();
+	void ExecuteHandItemInteraction(int32 InteractionType);
 
 	/** G：靠近好友时打开对方拘束页。 */
 	void HandleFriendInteractKeyPressed();

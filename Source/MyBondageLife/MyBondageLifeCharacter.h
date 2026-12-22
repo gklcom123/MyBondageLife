@@ -272,6 +272,19 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Outfit")
 	int32 GetWornOutfitCount() const { return OutfitItemIds.Num(); }
 
+	// ---------------------------------------------------------------- hand item
+	UFUNCTION(BlueprintCallable, Category="HandItem")
+	void SetHandItem(FName InItemId);
+
+	UFUNCTION(BlueprintPure, Category="HandItem")
+	FName GetHandItemId() const { return HandItemId; }
+
+	UFUNCTION(Server, Reliable)
+	void ServerPlayHandItemAction(AMyBondageLifeCharacter* Target, int32 InteractionType);
+
+	UFUNCTION(NetMulticast, Reliable)
+	void MulticastPlayHandItemAction(const FString& MontagePath, int32 InteractionType, float MontageLength, AMyBondageLifeCharacter* Target);
+
 	// ---------------------------------------------------------------- sitting
 	UFUNCTION(Server, Reliable)
 	void ServerSitOnSeat(AMyBondageLifeSeatBase* Seat);
@@ -573,6 +586,14 @@ protected:
 	UFUNCTION()
 	void OnRep_Outfits();
 
+	UFUNCTION()
+	void OnRep_HandItem();
+
+	void ApplyHandItem();
+	void ApplyHandItemInteractionType(int32 Type);
+	void ResetHandItemInteractionType();
+	void SetHandItemInteractionType(int32 Type, float Duration);
+
 	/** 重建衣物网格并按 FeetOffset 调整胶囊。 */
 	void ApplyOutfits();
 
@@ -646,6 +667,17 @@ protected:
 
 	UPROPERTY(Transient)
 	TMap<int32, TObjectPtr<class USkeletalMeshComponent>> OutfitComponents;
+
+	UPROPERTY(ReplicatedUsing = OnRep_HandItem, BlueprintReadOnly, Category="HandItem", meta = (AllowPrivateAccess = "true"))
+	FName HandItemId;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class USkeletalMeshComponent> HandItemComponent;
+
+	int32 HandItemInteractionType = 0;
+	bool bHandItemInteractionApplied = false;
+	FTimerHandle HandItemInteractionResetTimer;
+	float LastHandItemActionTime = -1000.0f;
 
 	UPROPERTY(ReplicatedUsing = OnRep_Restraints, BlueprintReadOnly, Category="Restraint")
 	bool bRestraintBlind = false;

@@ -127,7 +127,15 @@ void UMyBondageLifeAccountSubsystem::HandleRealtimeMessage(const FString& InMess
 		return;
 	}
 
-	if (Type == TEXT("ready") || Type == TEXT("restraints.changed"))
+	if (Type == TEXT("ready"))
+	{
+		// The event carries no payload on purpose: always re-read the truth.
+		RefreshRestraints();
+		RefreshHandItem(FString());
+		return;
+	}
+
+	if (Type == TEXT("restraints.changed"))
 	{
 		// The event carries no payload on purpose: always re-read the truth.
 		RefreshRestraints();
@@ -172,6 +180,21 @@ void UMyBondageLifeAccountSubsystem::HandleRealtimeMessage(const FString& InMess
 	if (Type == TEXT("outfits.changed"))
 	{
 		RefreshOutfits(FString());
+		return;
+	}
+
+	if (Type == TEXT("hand_item.changed"))
+	{
+		FString ChangedAccount;
+		Json->TryGetStringField(TEXT("account"), ChangedAccount);
+		if (ChangedAccount.IsEmpty() || ChangedAccount.Equals(AccountName, ESearchCase::IgnoreCase))
+		{
+			RefreshHandItem(FString());
+		}
+		else if (ViewedAccount.Equals(ChangedAccount, ESearchCase::IgnoreCase))
+		{
+			RefreshHandItem(ChangedAccount);
+		}
 		return;
 	}
 

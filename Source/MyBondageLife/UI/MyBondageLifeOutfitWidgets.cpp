@@ -22,6 +22,7 @@
 #include "Components/WrapBox.h"
 #include "Components/WrapBoxSlot.h"
 #include "Core/MyBondageLifeOutfitCatalog.h"
+#include "Core/MyBondageLifeHandItemCatalog.h"
 #include "Core/MyBondageLifeAccountSubsystem.h"
 #include "MyBondageLife.h"
 #include "Engine/Texture2D.h"
@@ -185,6 +186,14 @@ void UMyBondageLifeOutfitSlotsWidget::BuildLayout()
 		ClickProxies.Add(Proxy);
 		Button->OnClicked.AddUniqueDynamic(Proxy, &UMyBondageLifeOutfitSlotProxy::HandleClicked);
 	}
+
+	HandItemButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_HandItemButton")));
+	HandItemIcon = Cast<UImage>(WidgetTree->FindWidget(TEXT("W_HandItemIcon")));
+	HandItemName = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("W_HandItem_Name")));
+	if (HandItemButton)
+	{
+		HandItemButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeOutfitSlotsWidget::HandleHandItemClicked);
+	}
 }
 
 void UMyBondageLifeOutfitSlotsWidget::RefreshSlots(const TMap<int32, FString>& Equipped)
@@ -341,6 +350,43 @@ void UMyBondageLifeOutfitSlotsWidget::RefreshSlots(const TMap<int32, FString>& E
 void UMyBondageLifeOutfitSlotsWidget::HandleSlotClicked(int32 InSlot)
 {
 	OnSlotClicked.Broadcast(InSlot);
+}
+
+void UMyBondageLifeOutfitSlotsWidget::RefreshHandItem(const FString& ItemId)
+{
+	const FMyBondageLifeHandItem* Item = ItemId.IsEmpty()
+		? nullptr : FMyBondageLifeHandItemCatalog::Find(FName(*ItemId));
+
+	if (HandItemName)
+	{
+		HandItemName->SetText(FText::FromString(Item ? Item->Name : FString()));
+	}
+	if (HandItemIcon)
+	{
+		UTexture2D* Icon = Item ? Item->Icon.LoadSynchronous() : nullptr;
+		if (Icon)
+		{
+			HandItemIcon->SetBrushFromTexture(Icon, true);
+			HandItemIcon->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else
+		{
+			HandItemIcon->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+}
+
+void UMyBondageLifeOutfitSlotsWidget::SetHandItemButtonEnabled(bool bEnabled)
+{
+	if (HandItemButton)
+	{
+		HandItemButton->SetIsEnabled(bEnabled);
+	}
+}
+
+void UMyBondageLifeOutfitSlotsWidget::HandleHandItemClicked()
+{
+	OnHandItemClicked.Broadcast();
 }
 
 // ---------------------------------------------------------------------------

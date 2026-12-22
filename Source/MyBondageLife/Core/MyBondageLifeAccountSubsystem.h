@@ -45,10 +45,12 @@ struct FMyBondageLifeNotification
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMyBondageLifeNotificationsChanged);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMyBondageLifeOutfitsChanged);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMyBondageLifeHandItemChanged);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMyBondageLifeSkinChanged, int32, SkinId);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMyBondageLifeDifficultyChanged, const FString&, Difficulty);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMyBondageLifeSystemChat, const FString&, Text);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMyBondageLifeAccountOutfitsChanged, const FString&, Account);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMyBondageLifeAccountHandItemChanged, const FString&, Account);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMyBondageLifeNotificationAdded, const FMyBondageLifeNotification&, Notification);
 
 /** Raised when the account service accepted the credentials. */
@@ -1396,6 +1398,35 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Outfit")
 	FMyBondageLifeAccountOutfitsChanged OnAccountOutfitsChanged;
+
+	// ---------------------------------------------------------------- hand item
+	UFUNCTION(BlueprintCallable, Category = "HandItem")
+	void RefreshHandItem(const FString& InAccount = FString());
+
+	UFUNCTION(BlueprintPure, Category = "HandItem")
+	FString GetHandItem() const { return EquippedHandItem; }
+
+	UFUNCTION(BlueprintPure, Category = "HandItem")
+	FString GetHandItemForAccount(const FString& InAccount) const;
+
+	UFUNCTION(BlueprintPure, Category = "HandItem")
+	FString GetViewedHandItem() const { return ViewedHandItem; }
+
+	UFUNCTION(BlueprintCallable, Category = "HandItem")
+	void EquipHandItem(const FString& ItemId);
+
+	UFUNCTION(BlueprintCallable, Category = "HandItem")
+	void UnequipHandItem();
+
+	/** True when any equipped restraint (regardless of isOn) binds the arms. */
+	UFUNCTION(BlueprintPure, Category = "HandItem")
+	bool HasEquippedArmRestraint() const;
+
+	UPROPERTY(BlueprintAssignable, Category = "HandItem")
+	FMyBondageLifeHandItemChanged OnHandItemChanged;
+
+	UPROPERTY(BlueprintAssignable, Category = "HandItem")
+	FMyBondageLifeAccountHandItemChanged OnAccountHandItemChanged;
 	// ---------------------------------------------------------------- notifications
 	UFUNCTION(BlueprintCallable, Category = "Notification")
 	void RefreshNotifications();
@@ -1441,6 +1472,12 @@ protected:
 	TMap<FString, TMap<int32, TMap<int32, FString>>> OtherOutfitColors;
 
 	TMap<FString, TMap<int32, FString>> OtherOutfits;
+
+	UPROPERTY(Transient)
+	FString EquippedHandItem;
+
+	FString ViewedHandItem;
+	TMap<FString, FString> OtherHandItems;
 
 	void MergeNotifications(const TArray<FMyBondageLifeNotification>& Fetched, bool bFriendKind);
 
