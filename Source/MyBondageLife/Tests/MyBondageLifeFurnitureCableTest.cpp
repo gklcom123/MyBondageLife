@@ -223,6 +223,8 @@ bool FMyBondageLifeFurnitureCableTest::RunTest(const FString& Parameters)
 	Pawn->SetOutfits({10, 9, 8}, {FName(TEXT("1")), FName(TEXT("missing_outfit_a")), FName(TEXT("missing_outfit_b"))});
 	Shoes = Pawn->OutfitComponents.FindRef(10);
 	World->GetTimerManager().Tick(0.6f);
+	// Pending timers become eligible on the next frame, even in a synchronous test.
+	++GFrameCounter;
 	World->GetTimerManager().Tick(0.6f);
 	TestTrue(TEXT("Missing outfit rows do not schedule a rebuild of the known outfit"),
 		IsValid(Shoes) && Pawn->OutfitComponents.FindRef(10) == Shoes);
