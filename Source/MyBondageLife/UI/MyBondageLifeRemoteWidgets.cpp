@@ -335,7 +335,7 @@ void UMyBondageLifeRemoteRowWidget::HandleShockClicked()
 		return;
 	}
 	// W_Ele fires regardless of bIsOn.
-	OnShockRequested.Broadcast(OwnerAccount, Slot, TargetDisplayName);
+	OnShockRequested.Broadcast(OwnerAccount, Slot, ItemId, TargetDisplayName);
 }
 
 // ---------------------------------------------------------------------------
@@ -621,11 +621,12 @@ void UMyBondageLifeRemoteWidget::HandleRowPowerRequested(const FString& OwnerAcc
 	}
 }
 
-void UMyBondageLifeRemoteWidget::HandleRowShockRequested(const FString& OwnerAccount, int32 InSlot, const FString& TargetDisplayName)
+void UMyBondageLifeRemoteWidget::HandleRowShockRequested(const FString& OwnerAccount, int32 InSlot,
+	const FString& InItemId, const FString& TargetDisplayName)
 {
 	if (AMyBondageLifePlayerController* PC = Cast<AMyBondageLifePlayerController>(GetOwningPlayer()))
 	{
-		PC->RequestRestraintElectricShock(OwnerAccount, InSlot);
+		PC->RequestRestraintElectricShock(OwnerAccount, InItemId, InSlot, TargetDisplayName);
 	}
 }
 

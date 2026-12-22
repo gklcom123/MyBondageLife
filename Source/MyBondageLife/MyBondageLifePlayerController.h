@@ -287,7 +287,8 @@ public:
 	bool IsWardrobeOpen() const { return bWardrobeOpen; }
 
 	/** Remote panel W_Ele: directly trigger an electric shock on the target. Empty account = self. */
-	void RequestRestraintElectricShock(const FString& InTargetAccount, int32 Slot);
+	void RequestRestraintElectricShock(const FString& InTargetAccount, const FString& InItemId, int32 Slot,
+		const FString& InTargetDisplayName);
 
 	//~ Animation test -------------------------------------------------------
 

@@ -1013,6 +1013,9 @@ public:
 
 	bool HasRemoteRestraintsFor(const FString& InAccountName) const;
 
+	/** Remote W_Ele shock: announce "xxx使用yyy电了zzz一下。" to the whole room. */
+	void AnnounceRestraintShock(const FString& TargetAccount, const FString& ItemId, const FString& TargetDisplayName);
+
 	/** Writes into another account's wardrobe (PUT /users/{account}/restraints/{slot}). */
 	UFUNCTION(BlueprintCallable, Category = "Restraint")
 	void EquipRestraintFor(const FString& InAccountName, int32 Slot, const FString& ItemId);

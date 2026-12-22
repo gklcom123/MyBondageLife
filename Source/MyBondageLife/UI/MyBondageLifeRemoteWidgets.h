@@ -21,8 +21,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FMyBondageLifeRemoteAllowGroupReq
 	const FString&, OwnerAccount, int32, Slot, int32, NewAllowGroup);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FMyBondageLifeRemotePowerRequested,
 	const FString&, OwnerAccount, int32, Slot, bool, bNewIsOn, const FString&, TargetDisplayName);
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FMyBondageLifeRemoteShockRequested,
-	const FString&, OwnerAccount, int32, Slot, const FString&, TargetDisplayName);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FMyBondageLifeRemoteShockRequested,
+	const FString&, OwnerAccount, int32, Slot, const FString&, ItemId, const FString&, TargetDisplayName);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMyBondageLifeRemoteCloseRequested);
 
 /** One worn restraint in the remote panel (WBP_RemoteRow). */
@@ -162,7 +162,7 @@ protected:
 	void HandleRowPowerRequested(const FString& OwnerAccount, int32 InSlot, bool bNewIsOn, const FString& TargetDisplayName);
 
 	UFUNCTION()
-	void HandleRowShockRequested(const FString& OwnerAccount, int32 InSlot, const FString& TargetDisplayName);
+	void HandleRowShockRequested(const FString& OwnerAccount, int32 InSlot, const FString& InItemId, const FString& TargetDisplayName);
 
 	void UpdateTabButtons();
 

@@ -6144,13 +6144,19 @@ void AMyBondageLifePlayerController::TriggerElectricRemovalPenalty()
 	UE_LOG(LogMyBondageLife, Log, TEXT("Struggle: electric penalty for %s."), *CharName);
 }
 
-void AMyBondageLifePlayerController::RequestRestraintElectricShock(const FString& InTargetAccount, int32 Slot)
+void AMyBondageLifePlayerController::RequestRestraintElectricShock(const FString& InTargetAccount,
+	const FString& InItemId, int32 Slot, const FString& InTargetDisplayName)
 {
 	if (!IsLocalController() || Slot < 0)
 	{
 		return;
 	}
 	ServerRequestRestraintElectricShock(InTargetAccount, Slot);
+	if (UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
+	{
+		Account->AnnounceRestraintShock(InTargetAccount, InItemId, InTargetDisplayName);
+	}
 }
 
 void AMyBondageLifePlayerController::ServerRequestRestraintElectricShock_Implementation(

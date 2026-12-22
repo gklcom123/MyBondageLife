@@ -1904,6 +1904,44 @@ void UMyBondageLifeAccountSubsystem::AnnouncePowerChange(const FString& TargetAc
 	Pawn->ServerAnnounceSystemMessage(Message);
 }
 
+void UMyBondageLifeAccountSubsystem::AnnounceRestraintShock(const FString& TargetAccount, const FString& ItemId, const FString& TargetDisplayName)
+{
+	const auto* Item = ItemId.IsEmpty() ? nullptr : FMyBondageLifeRestraintCatalog::Find(FName(*ItemId));
+	auto* PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr;
+	auto* Pawn = PC ? Cast<AMyBondageLifeCharacter>(PC->GetPawn()) : nullptr;
+	if (!Item || !Item->IsElectricToy() || !Pawn)
+	{
+		return;
+	}
+
+	const bool bSelf = TargetAccount.IsEmpty() || TargetAccount.Equals(AccountName, ESearchCase::IgnoreCase);
+	const FString Actor = CharacterName.IsEmpty() ? AccountName : CharacterName;
+	FString TargetCharacterName = bSelf ? Actor : TargetDisplayName;
+	if (!bSelf && TargetCharacterName.IsEmpty())
+	{
+		FMyBondageLifeFriendEntry Entry;
+		if (GetFriendEntry(TargetAccount, Entry) && !Entry.CharacterName.IsEmpty())
+		{
+			TargetCharacterName = Entry.CharacterName;
+		}
+		else if (const FMyBondageLifeUserProfile* Profile = UserProfiles.Find(TargetAccount))
+		{
+			if (!Profile->CharacterName.IsEmpty())
+			{
+				TargetCharacterName = Profile->CharacterName;
+			}
+		}
+		else
+		{
+			TargetCharacterName = TargetAccount;
+		}
+	}
+
+	const FString Message = FString::Printf(TEXT("%s使用%s电了%s一下。"),
+		*Actor, *Item->Name, *TargetCharacterName);
+	Pawn->ServerAnnounceSystemMessage(Message);
+}
+
 void UMyBondageLifeAccountSubsystem::EquipRestraint(int32 Slot, const FString& ItemId)
 {
 	if (Slot < 0 || Slot >= FMyBondageLifeRestraintCatalog::SlotCount || ItemId.IsEmpty())
