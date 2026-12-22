@@ -283,7 +283,7 @@ public:
 	void ServerPlayHandItemAction(AMyBondageLifeCharacter* Target, int32 InteractionType);
 
 	UFUNCTION(NetMulticast, Reliable)
-	void MulticastPlayHandItemAction(const FString& MontagePath, int32 InteractionType, float MontageLength, AMyBondageLifeCharacter* Target, const FString& SoundPath);
+	void MulticastPlayHandItemAction(const FString& MontagePath, int32 InteractionType, float MontageLength, AMyBondageLifeCharacter* Target);
 
 	// ---------------------------------------------------------------- sitting
 	UFUNCTION(Server, Reliable)
