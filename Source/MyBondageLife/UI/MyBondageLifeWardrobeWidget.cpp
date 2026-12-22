@@ -3123,6 +3123,7 @@ void UMyBondageLifeWardrobeWidget::BuildOutfitSlots()
 	OutfitSlots->SetViewAccount(bFriendMode ? FriendAccount : FString());
 	OutfitSlots->OnSlotClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleOutfitSlotClicked);
 	OutfitSlots->OnColorRequested.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::OpenOutfitColorPicker);
+	OutfitSlots->OnHandItemClicked.AddUniqueDynamic(this, &UMyBondageLifeWardrobeWidget::HandleHandItemClicked);
 
 	if (UMyBondageLifeAccountSubsystem* OutfitAccount = GetGameInstance()
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)

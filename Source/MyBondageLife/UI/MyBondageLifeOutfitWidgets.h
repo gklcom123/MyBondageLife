@@ -84,6 +84,8 @@ public:
 	void RefreshHandItem(const FString& ItemId);
 
 	void SetHandItemButtonEnabled(bool bEnabled);
+
+	UFUNCTION()
 	void HandleHandItemClicked();
 
 	/** 空 = 自己，非空 = 查看该好友的衣柜。 */
