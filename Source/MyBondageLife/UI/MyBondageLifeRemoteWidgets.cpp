@@ -13,6 +13,7 @@
 #include "EngineUtils.h"
 #include "MyBondageLife.h"
 #include "MyBondageLifeCharacter.h"
+#include "MyBondageLifePlayerController.h"
 
 namespace
 {
@@ -113,6 +114,8 @@ TSharedRef<SWidget> UMyBondageLifeRemoteRowWidget::RebuildWidget()
 		AllowSwitchButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_Allow_Switch")));
 		SwitchButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_Switch")));
 		SelectButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_Select")));
+		EleButton = Cast<UButton>(WidgetTree->FindWidget(TEXT("W_Ele")));
+		EleButtonContainer = EleButton ? EleButton->GetParent() : nullptr;
 		SwitchOnTexture = LoadObject<UTexture2D>(nullptr, TEXT("/Game/2DAssest/UI/UI_Switch_Close.UI_Switch_Close"));
 		SwitchOffTexture = LoadObject<UTexture2D>(nullptr, TEXT("/Game/2DAssest/UI/UI_Switch_Open.UI_Switch_Open"));
 
@@ -132,12 +135,17 @@ TSharedRef<SWidget> UMyBondageLifeRemoteRowWidget::RebuildWidget()
 		{
 			SwitchButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeRemoteRowWidget::HandleSwitchClicked);
 		}
+		if (EleButton)
+		{
+			EleButton->OnClicked.AddUniqueDynamic(this, &UMyBondageLifeRemoteRowWidget::HandleShockClicked);
+		}
 
-		if (!UpButton || !DownButton || !AllowSwitchButton || !SwitchButton)
+		if (!UpButton || !DownButton || !AllowSwitchButton || !SwitchButton || !EleButton)
 		{
 			UE_LOG(LogMyBondageLife, Warning,
-				TEXT("RemoteRow: missing buttons (up=%d down=%d allow=%d switch=%d)."),
-				UpButton != nullptr, DownButton != nullptr, AllowSwitchButton != nullptr, SwitchButton != nullptr);
+				TEXT("RemoteRow: missing buttons (up=%d down=%d allow=%d switch=%d ele=%d)."),
+				UpButton != nullptr, DownButton != nullptr, AllowSwitchButton != nullptr, SwitchButton != nullptr,
+				EleButton != nullptr);
 		}
 
 		ApplyVisualState();
@@ -161,6 +169,7 @@ void UMyBondageLifeRemoteRowWidget::Configure(
 	const int32 NewAllowGroupMax = FMath::Clamp(InEntry.AllowGroupMax, NewAllowGroupMin, 4);
 	const bool bNewCanControlGear = bInOwnRow || InEntry.bCanControlGear;
 	const bool bNewCanChangeAllowGroup = bInOwnRow || InEntry.bCanChangeAllowGroup;
+	const bool bNewIsElectricToy = InItem.IsElectricToy();
 	if (bConfigured
 		&& Slot == InEntry.Slot
 		&& ItemId == InEntry.ItemId
@@ -173,6 +182,7 @@ void UMyBondageLifeRemoteRowWidget::Configure(
 		&& bCanControlGear == bNewCanControlGear
 		&& bCanChangeAllowGroup == bNewCanChangeAllowGroup
 		&& bIsOn == InEntry.bIsOn
+		&& bIsElectricToy == bNewIsElectricToy
 		&& bHandsBlocked == bInHandsBlocked
 		&& OwnerAccount == InOwnerAccount
 		&& TargetDisplayName == InTargetDisplayName)
@@ -191,6 +201,7 @@ void UMyBondageLifeRemoteRowWidget::Configure(
 	bCanControlGear = bNewCanControlGear;
 	bCanChangeAllowGroup = bNewCanChangeAllowGroup;
 	bIsOn = InEntry.bIsOn;
+	bIsElectricToy = bNewIsElectricToy;
 	bHandsBlocked = bInHandsBlocked;
 	OwnerAccount = InOwnerAccount;
 	TargetDisplayName = InTargetDisplayName;
@@ -244,6 +255,16 @@ void UMyBondageLifeRemoteRowWidget::ApplyVisualState()
 	{
 		SwitchButton->SetIsEnabled(!bHandsBlocked && bCanControlGear);
 		ApplySwitchButtonStyle(SwitchButton, SwitchOnTexture, SwitchOffTexture, bIsOn);
+	}
+	if (EleButton)
+	{
+		EleButton->SetVisibility(bIsElectricToy ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		// W_Ele is independent of the power state; it can always fire while the toy is off.
+		EleButton->SetIsEnabled(!bHandsBlocked && bCanControlGear);
+	}
+	if (EleButtonContainer)
+	{
+		EleButtonContainer->SetVisibility(bIsElectricToy ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	}
 	if (SelectButton)
 	{
@@ -305,6 +326,16 @@ void UMyBondageLifeRemoteRowWidget::HandleSwitchClicked()
 		return;
 	}
 	OnPowerRequested.Broadcast(OwnerAccount, Slot, !bIsOn, TargetDisplayName);
+}
+
+void UMyBondageLifeRemoteRowWidget::HandleShockClicked()
+{
+	if (!bIsElectricToy || bHandsBlocked || !bCanControlGear)
+	{
+		return;
+	}
+	// W_Ele fires regardless of bIsOn.
+	OnShockRequested.Broadcast(OwnerAccount, Slot, TargetDisplayName);
 }
 
 // ---------------------------------------------------------------------------
@@ -590,6 +621,14 @@ void UMyBondageLifeRemoteWidget::HandleRowPowerRequested(const FString& OwnerAcc
 	}
 }
 
+void UMyBondageLifeRemoteWidget::HandleRowShockRequested(const FString& OwnerAccount, int32 InSlot, const FString& TargetDisplayName)
+{
+	if (AMyBondageLifePlayerController* PC = Cast<AMyBondageLifePlayerController>(GetOwningPlayer()))
+	{
+		PC->RequestRestraintElectricShock(OwnerAccount, InSlot);
+	}
+}
+
 void UMyBondageLifeRemoteWidget::RefreshOtherAccounts()
 {
 	UMyBondageLifeAccountSubsystem* Account = GetAccount();
@@ -692,6 +731,7 @@ void UMyBondageLifeRemoteWidget::AddRow(
 	Row->OnGearRequested.AddUniqueDynamic(this, &UMyBondageLifeRemoteWidget::HandleRowGearRequested);
 	Row->OnAllowGroupRequested.AddUniqueDynamic(this, &UMyBondageLifeRemoteWidget::HandleRowAllowGroupRequested);
 	Row->OnPowerRequested.AddUniqueDynamic(this, &UMyBondageLifeRemoteWidget::HandleRowPowerRequested);
+	Row->OnShockRequested.AddUniqueDynamic(this, &UMyBondageLifeRemoteWidget::HandleRowShockRequested);
 	ListBox->AddChild(Row);
 	Rows.Add(Row);
 	Row->Configure(InEntry, InItem, InOwnerAccount, InTargetDisplayName, bInOwnRow, bHandsBlocked);

@@ -6040,7 +6040,18 @@ bool AMyBondageLifePlayerController::TryStartStruggleFromSlot(int32 Slot)
 	}
 
 	const FName ItemId = StrugglingChar->GetRestraintItemIdForSlot(Slot);
-	if (ItemId.IsNone() || !MyBondageLifeLocalSettings::GetToggle(MyBondageLifeLocalSettings::StruggleMinigame))
+	if (ItemId.IsNone())
+	{
+		return false;
+	}
+	if (StrugglingChar->HasRunningGearThreeElectricToy())
+	{
+		TriggerElectricRemovalPenalty();
+		return true;
+	}
+	// 当前电击频率不为 0 时强制进入挣扎，不再受“启用挣扎小游戏”设置影响。
+	const bool bForcedByElectric = StrugglingChar->GetRestraintElecTotal() > 0.0f;
+	if (!bForcedByElectric && !MyBondageLifeLocalSettings::GetToggle(MyBondageLifeLocalSettings::StruggleMinigame))
 	{
 		return false;
 	}
@@ -6088,6 +6099,11 @@ bool AMyBondageLifePlayerController::TryStartStruggleFromSlot(int32 Slot)
 	SetIgnoreLookInput(true);
 	StrugglingChar->bBlockMoveInput = true;
 
+	if (StrugglingChar->GetGagActive())
+	{
+		// 服务器播放并 Multicast 堵嘴音效；开始挣扎不受聊天音效冷却限制。
+		StrugglingChar->ServerPlayGagSoundForStruggle();
+	}
 	PlayStruggleEmote();
 
 	StruggleWidget->SetStruggleProgress(1.0f);
@@ -6096,6 +6112,98 @@ bool AMyBondageLifePlayerController::TryStartStruggleFromSlot(int32 Slot)
 	GetWorldTimerManager().SetTimer(StruggleTickTimer, this,
 		&AMyBondageLifePlayerController::TickStruggle, 0.02f, true);
 	return true;
+}
+
+void AMyBondageLifePlayerController::TriggerElectricRemovalPenalty()
+{
+	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr;
+	AMyBondageLifeCharacter* Self = Cast<AMyBondageLifeCharacter>(GetPawn());
+
+	// 关闭衣柜及选择器等二级面板，再由服务器执行电击。
+	if (WardrobeWidget)
+	{
+		WardrobeWidget->SetPanelOpen(false);
+	}
+	ServerRequestSelfElectricPenalty();
+
+	FString CharName = Account ? Account->GetCharacterName() : FString();
+	if (CharName.IsEmpty() && Self)
+	{
+		CharName = Self->GetCharacterName().ToString();
+	}
+	if (CharName.IsEmpty() && Account)
+	{
+		CharName = Account->GetAccountName();
+	}
+	if (Account)
+	{
+		Account->BroadcastSystemText(
+			FString::Printf(TEXT("%s尝试解除拘束，被电击惩罚直接打断了"), *CharName), FString());
+	}
+	UE_LOG(LogMyBondageLife, Log, TEXT("Struggle: electric penalty for %s."), *CharName);
+}
+
+void AMyBondageLifePlayerController::RequestRestraintElectricShock(const FString& InTargetAccount, int32 Slot)
+{
+	if (!IsLocalController() || Slot < 0)
+	{
+		return;
+	}
+	ServerRequestRestraintElectricShock(InTargetAccount, Slot);
+}
+
+void AMyBondageLifePlayerController::ServerRequestRestraintElectricShock_Implementation(
+	const FString& InTargetAccount, int32 Slot)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+
+	AMyBondageLifeCharacter* TargetCharacter = nullptr;
+	if (InTargetAccount.IsEmpty())
+	{
+		TargetCharacter = Cast<AMyBondageLifeCharacter>(GetPawn());
+	}
+	else
+	{
+		for (TActorIterator<AMyBondageLifeCharacter> It(GetWorld()); It; ++It)
+		{
+			if (It->GetAccountName().Equals(InTargetAccount, ESearchCase::IgnoreCase))
+			{
+				TargetCharacter = *It;
+				break;
+			}
+		}
+	}
+	if (!TargetCharacter)
+	{
+		return;
+	}
+
+	const FName ItemId = TargetCharacter->GetRestraintItemIdForSlot(Slot);
+	const FMyBondageLifeRestraintItem* Item = ItemId.IsNone()
+		? nullptr : FMyBondageLifeRestraintCatalog::Find(ItemId);
+	if (!Item || !Item->IsElectricToy())
+	{
+		return;
+	}
+	// 直接电击不检查开机状态和当前电击频率。
+	TargetCharacter->ForceElectricShock();
+}
+
+void AMyBondageLifePlayerController::ServerRequestSelfElectricPenalty_Implementation()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	AMyBondageLifeCharacter* Self = Cast<AMyBondageLifeCharacter>(GetPawn());
+	if (Self && Self->HasRunningGearThreeElectricToy())
+	{
+		Self->ForceElectricShock();
+	}
 }
 
 void AMyBondageLifePlayerController::PlayStruggleEmote()

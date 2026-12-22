@@ -1338,6 +1338,24 @@ void AMyBondageLifeCharacter::TriggerElectricShock()
 	{
 		return;
 	}
+	ApplyElectricShock();
+}
+
+void AMyBondageLifeCharacter::ForceElectricShock()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	ApplyElectricShock();
+}
+
+void AMyBondageLifeCharacter::ApplyElectricShock()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
 
 	bElectricStunned = true;
 	ApplyRestraintMovementLimits();
@@ -1361,6 +1379,32 @@ void AMyBondageLifeCharacter::TriggerElectricShock()
 		World->GetTimerManager().SetTimer(ElectricShockEndTimer, this,
 			&ThisClass::EndElectricShock, 2.0f, false);
 	}
+}
+
+bool AMyBondageLifeCharacter::HasRunningGearThreeElectricToy() const
+{
+	for (int32 Index = 0; Index < RestraintItemIds.Num(); ++Index)
+	{
+		const FMyBondageLifeRestraintItem* Item = FMyBondageLifeRestraintCatalog::Find(RestraintItemIds[Index]);
+		if (!Item || !Item->IsElectricToy())
+		{
+			continue;
+		}
+		const int32 Slot = RestraintSlots.IsValidIndex(Index) ? RestraintSlots[Index] : Item->Slot;
+		if (IsRestraintSlotIgnored(Slot))
+		{
+			continue;
+		}
+		const int32 CurrentGear = FMath::Clamp(
+			RestraintGears.IsValidIndex(Index) ? RestraintGears[Index] : 1,
+			1, Item->GetEffectiveMaxGear());
+		const bool bIsOn = !RestraintOnStates.IsValidIndex(Index) || RestraintOnStates[Index] != 0;
+		if (bIsOn && CurrentGear >= 3 && Item->GetElecForGear(CurrentGear) > 0.0f)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 void AMyBondageLifeCharacter::EndElectricShock()
@@ -4382,6 +4426,19 @@ void AMyBondageLifeCharacter::TryPlayGaggedChatSound()
 		return;
 	}
 	LastGagChatSoundTime = Now;
+	MulticastPlayGagSound(GetActorLocation());
+}
+
+void AMyBondageLifeCharacter::ServerPlayGagSoundForStruggle_Implementation()
+{
+	if (!HasAuthority() || !CanPlayGagSound())
+	{
+		return;
+	}
+	if (UWorld* World = GetWorld())
+	{
+		LastGagChatSoundTime = World->GetTimeSeconds();
+	}
 	MulticastPlayGagSound(GetActorLocation());
 }
 

@@ -286,6 +286,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Wardrobe")
 	bool IsWardrobeOpen() const { return bWardrobeOpen; }
 
+	/** Remote panel W_Ele: directly trigger an electric shock on the target. Empty account = self. */
+	void RequestRestraintElectricShock(const FString& InTargetAccount, int32 Slot);
+
 	//~ Animation test -------------------------------------------------------
 
 	/** Toggles the temporary restraint pose on the local character. */
@@ -996,6 +999,15 @@ public:
 
 	/** 自己解除拘束前先进入挣扎 QTE；返回 true 表示已经接管，不要直接脱下。 */
 	bool TryStartStruggleFromSlot(int32 Slot);
+
+	/** 三档电击玩具在运行时尝试解除：关闭衣柜、触发电击并广播惩罚。 */
+	void TriggerElectricRemovalPenalty();
+
+	UFUNCTION(Server, Reliable)
+	void ServerRequestRestraintElectricShock(const FString& InTargetAccount, int32 Slot);
+
+	UFUNCTION(Server, Reliable)
+	void ServerRequestSelfElectricPenalty();
 
 	/** 电击直接打断当前挣扎小游戏（不判定成功，也不显示失败提示）。 */
 	void InterruptStruggleForElectric();

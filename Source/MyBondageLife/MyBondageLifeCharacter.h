@@ -477,12 +477,22 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restraint")
 	float GetRestraintElecTotal() const { return RestraintElecTotal; }
 
+	/** 是否有任意一件开机、当前三档、且电击频率大于 0 的电击玩具在运行。 */
+	UFUNCTION(BlueprintPure, Category = "Restraint")
+	bool HasRunningGearThreeElectricToy() const;
+
+	/** Server-only: 强制触发电击，无视当前 Elec 总和（用于电击按钮/三档惩罚）。 */
+	void ForceElectricShock();
+
 	/** 电击导致的停止移动状态（复制的服务器状态）。 */
 	UFUNCTION(BlueprintPure, Category = "Restraint")
 	bool IsElectricStunned() const { return bElectricStunned; }
 
 	/** 聊天发言触发堵嘴音效（OOC 也触发）；服务器执行并广播，同一角色至少 5 秒冷却。 */
 	void TryPlayGaggedChatSound();
+	/** 开始挣扎 QTE 时由本地客户端请求，服务器播放一次堵嘴音效（不受聊天冷却限制）。 */
+	UFUNCTION(Server, Reliable)
+	void ServerPlayGagSoundForStruggle();
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastPlayGagSound(FVector Location);
 
@@ -825,6 +835,9 @@ protected:
 
 	/** Server-only: apply one electric shock (stun, struggle interrupt, sound and montage). */
 	void TriggerElectricShock();
+
+	/** Shared server-side electric shock implementation. */
+	void ApplyElectricShock();
 
 	/** Server-only: clear the 2 second electric stun. */
 	void EndElectricShock();

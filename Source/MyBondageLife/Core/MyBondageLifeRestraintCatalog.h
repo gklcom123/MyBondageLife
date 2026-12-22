@@ -86,6 +86,9 @@ struct FMyBondageLifeRestraintItem
 	/** 当前档位对应的电击频率。 */
 	float GetElecForGear(int32 CurrentGear) const;
 
+	/** 任意一档配置了电击频率，即视为电击玩具。 */
+	bool IsElectricToy() const { return Elec > 0.0f || Elec1 > 0.0f || Elec2 > 0.0f; }
+
 	/** 穿戴所需时间（秒）；<=0 表示瞬间穿戴。 */
 	float WearTime = 0.0f;
 
