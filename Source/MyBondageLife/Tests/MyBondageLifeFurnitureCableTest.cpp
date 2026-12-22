@@ -21,6 +21,7 @@
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
+#include "TimerManager.h"
 #include "MyBondageLifeCharacter.h"
 #include "UObject/Script.h"
 
@@ -219,6 +220,12 @@ bool FMyBondageLifeFurnitureCableTest::RunTest(const FString& Parameters)
 	CheckFeetTexture(TEXT("Wear high heels after changing skin color"), SkinColors[1].Id);
 	Pawn->SetSkinColorIndex(SkinColors[0].Id);
 	CheckFeetTexture(TEXT("Change skin color while wearing high heels"), SkinColors[0].Id);
+	Pawn->SetOutfits({10, 9, 8}, {FName(TEXT("1")), FName(TEXT("missing_outfit_a")), FName(TEXT("missing_outfit_b"))});
+	Shoes = Pawn->OutfitComponents.FindRef(10);
+	World->GetTimerManager().Tick(0.6f);
+	World->GetTimerManager().Tick(0.6f);
+	TestTrue(TEXT("Missing outfit rows do not schedule a rebuild of the known outfit"),
+		IsValid(Shoes) && Pawn->OutfitComponents.FindRef(10) == Shoes);
 	TestEqual(TEXT("Heels raise the network smoothing base"), Pawn->GetBaseTranslationOffset().Z, BaseMeshZ + 9.0);
 	TestTrue(TEXT("Heels preserve root position and collision height"), Pawn->GetActorLocation().Equals(BeforeShoes)
 		&& FMath::IsNearlyEqual(Pawn->GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight(), BaseCapsuleHeight));

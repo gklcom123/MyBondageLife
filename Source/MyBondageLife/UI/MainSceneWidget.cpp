@@ -202,6 +202,7 @@ void UMainSceneWidget::BuildLayout()
 	UButton* JoinGameButton = CreateMenuButton(CenterBox, TEXT("\u52A0\u5165\u6E38\u620F"), MenuButtonHeight, true);
 	JoinGameButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandleJoinGameClicked);
 
+#if WITH_EDITOR
 	// 创建本地房间（局域网，测试用，不依赖服务器）
 	UButton* CreateLocalRoomButton = CreateMenuButton(CenterBox, TEXT("\u521B\u5EFA\u672C\u5730\u623F\u95F4"), MenuButtonHeight, true);
 	CreateLocalRoomButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandleCreateLocalRoomClicked);
@@ -209,6 +210,7 @@ void UMainSceneWidget::BuildLayout()
 	// 加入本地房间（局域网房间列表）
 	UButton* JoinLocalRoomButton = CreateMenuButton(CenterBox, TEXT("\u52A0\u5165\u672C\u5730\u623F\u95F4"), MenuButtonHeight, true);
 	JoinLocalRoomButton->OnClicked.AddDynamic(this, &UMainSceneWidget::HandleJoinLocalRoomClicked);
+#endif
 
 	// 游戏设置
 	if (bPatreonEntryEnabled)

@@ -1862,14 +1862,9 @@ void AMyBondageLifeCharacter::ApplyOutfits()
 		const FMyBondageLifeOutfitItem* Item = FMyBondageLifeOutfitCatalog::Find(OutfitItemIds[Index]);
 		if (!Item)
 		{
-			if (UWorld* World = GetWorld())
-			{
-				FTimerHandle RetryHandle;
-				World->GetTimerManager().SetTimer(RetryHandle, FTimerDelegate::CreateWeakLambda(this, [this]() { ApplyOutfits(); }), 0.5f, false);
-			}
-		}
-		if (!Item)
-		{
+			// The packaged catalog is loaded synchronously. Retrying an unknown ID
+			// only rebuilds the outfit and schedules more timers for each missing row.
+			UE_LOG(LogMyBondageLife, Warning, TEXT("Outfit: skipping item '%s' absent from the local catalog."), *OutfitItemIds[Index].ToString());
 			continue;
 		}
 
