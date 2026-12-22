@@ -468,7 +468,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restraint")
 	bool IsElectricStunned() const { return bElectricStunned; }
 
-	/** 非 OOC 聊天发言触发堵嘴音效；服务器执行并广播，同一角色至少 5 秒冷却。 */
+	/** 聊天发言触发堵嘴音效（OOC 也触发）；服务器执行并广播，同一角色至少 5 秒冷却。 */
 	void TryPlayGaggedChatSound();
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastPlayGagSound(FVector Location);

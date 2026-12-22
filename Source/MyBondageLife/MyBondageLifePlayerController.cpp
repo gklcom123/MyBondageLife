@@ -823,7 +823,7 @@ void AMyBondageLifePlayerController::ServerSendChatMessage_Implementation(const 
 		return;
 	}
 
-	if (SenderCharacter && !PlainMessage.IsEmpty() && !IsOOCMessage(PlainMessage))
+	if (SenderCharacter && !PlainMessage.IsEmpty())
 	{
 		SenderCharacter->TryPlayGaggedChatSound();
 	}
