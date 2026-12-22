@@ -471,6 +471,16 @@ void AMyBondageLifeCharacter::Tick(float DeltaSeconds)
 	{
 		ApplyHandItemInteractionType(HandItemInteractionType);
 	}
+	if (HandItemHoldMontage && !CurrentEmote)
+	{
+		if (UAnimInstance* BodyAnim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr)
+		{
+			if (!BodyAnim->Montage_IsPlaying(HandItemHoldMontage))
+			{
+				RefreshHandItemHoldAnimation();
+			}
+		}
+	}
 
 	// 移动时停止表情动作。
 	if (CurrentEmote)
@@ -1974,6 +1984,8 @@ void AMyBondageLifeCharacter::ApplyHandItem()
 	}
 	HandItemInteractionType = 0;
 	bHandItemInteractionApplied = false;
+	bHandItemInteractionPropertyWarned = false;
+	RefreshHandItemHoldAnimation();
 
 	USkeletalMeshComponent* BodyMesh = GetMesh();
 	if (!BodyMesh || HandItemId.IsNone())
@@ -2004,7 +2016,6 @@ void AMyBondageLifeCharacter::ApplyHandItem()
 	Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Component->SetGenerateOverlapEvents(false);
 	Component->SetupAttachment(BodyMesh, FName(TEXT("hand_item")));
-	Component->RegisterComponent();
 
 	// The item's anim blueprint follows the importer convention
 	// "<Skeleton>_AnimBlueprint" and exposes the InteractionType variable.
@@ -2032,9 +2043,48 @@ void AMyBondageLifeCharacter::ApplyHandItem()
 	{
 		UE_LOG(LogMyBondageLife, Warning, TEXT("HandItem: no AnimBlueprint found for '%s'."), *HandItemId.ToString());
 	}
+	Component->RegisterComponent();
 
 	HandItemComponent = Component;
 	ApplyHandItemInteractionType(0);
+	UE_LOG(LogMyBondageLife, Log, TEXT("HandItem: applied '%s' AnimBP=%s."),
+		*HandItemId.ToString(), AnimClass ? *AnimClass->GetName() : TEXT("none"));
+}
+
+void AMyBondageLifeCharacter::RefreshHandItemHoldAnimation()
+{
+	UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	UAnimMontage* Desired = nullptr;
+	if (!HandItemId.IsNone())
+	{
+		if (const FMyBondageLifeHandItem* Item = FMyBondageLifeHandItemCatalog::Find(HandItemId))
+		{
+			Desired = Item->HandAnimation.LoadSynchronous();
+		}
+	}
+
+	if (HandItemHoldMontage == Desired)
+	{
+		if (!Desired || (Anim && Anim->Montage_IsPlaying(Desired)))
+		{
+			return;
+		}
+	}
+	else if (Anim && HandItemHoldMontage && Anim->Montage_IsPlaying(HandItemHoldMontage))
+	{
+		Anim->Montage_Stop(0.15f, HandItemHoldMontage);
+	}
+
+	HandItemHoldMontage = Desired;
+	if (Anim && Desired)
+	{
+		Anim->Montage_Play(Desired, 1.0f, EMontagePlayReturnType::MontageLength, 0.0f, false);
+		if (Desired->CompositeSections.Num() > 0)
+		{
+			const FName SectionName = Desired->CompositeSections.Last().SectionName;
+			Anim->Montage_SetNextSection(SectionName, SectionName, Desired);
+		}
+	}
 }
 
 void AMyBondageLifeCharacter::ApplyHandItemInteractionType(int32 Type)
@@ -2051,15 +2101,42 @@ void AMyBondageLifeCharacter::ApplyHandItemInteractionType(int32 Type)
 	}
 
 	FProperty* Property = Anim->GetClass()->FindPropertyByName(TEXT("InteractionType"));
+	if (!Property)
+	{
+		// Blueprint variable names can keep accidental leading/trailing spaces
+		// (the whip AnimBP currently has "InteractionType ").
+		for (TFieldIterator<FProperty> It(Anim->GetClass()); It; ++It)
+		{
+			FString PropertyName = It->GetName();
+			PropertyName.TrimStartAndEndInline();
+			if (PropertyName.Equals(TEXT("InteractionType"), ESearchCase::IgnoreCase))
+			{
+				Property = *It;
+				break;
+			}
+		}
+	}
 	if (FIntProperty* IntProperty = CastField<FIntProperty>(Property))
 	{
 		IntProperty->SetPropertyValue_InContainer(Anim, Type);
+		bHandItemInteractionApplied = true;
+	}
+	else if (FInt64Property* Int64Property = CastField<FInt64Property>(Property))
+	{
+		Int64Property->SetPropertyValue_InContainer(Anim, static_cast<int64>(Type));
 		bHandItemInteractionApplied = true;
 	}
 	else if (FByteProperty* ByteProperty = CastField<FByteProperty>(Property))
 	{
 		ByteProperty->SetPropertyValue_InContainer(Anim, static_cast<uint8>(Type));
 		bHandItemInteractionApplied = true;
+	}
+	else if (!bHandItemInteractionPropertyWarned)
+	{
+		bHandItemInteractionPropertyWarned = true;
+		UE_LOG(LogMyBondageLife, Warning,
+			TEXT("HandItem: AnimInstance %s has no integer InteractionType property."),
+			Anim ? *Anim->GetClass()->GetName() : TEXT("none"));
 	}
 }
 
@@ -2074,6 +2151,10 @@ void AMyBondageLifeCharacter::SetHandItemInteractionType(int32 Type, float Durat
 {
 	HandItemInteractionType = Type;
 	bHandItemInteractionApplied = false;
+	if (Type != 0)
+	{
+		UE_LOG(LogMyBondageLife, Log, TEXT("HandItem: InteractionType=%d duration=%.2fs."), Type, Duration);
+	}
 	if (HandItemComponent)
 	{
 		ApplyHandItemInteractionType(Type);

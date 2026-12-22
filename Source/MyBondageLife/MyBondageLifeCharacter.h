@@ -590,6 +590,7 @@ protected:
 	void OnRep_HandItem();
 
 	void ApplyHandItem();
+	void RefreshHandItemHoldAnimation();
 	void ApplyHandItemInteractionType(int32 Type);
 	void ResetHandItemInteractionType();
 	void SetHandItemInteractionType(int32 Type, float Duration);
@@ -674,8 +675,12 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<class USkeletalMeshComponent> HandItemComponent;
 
+	UPROPERTY(Transient)
+	TObjectPtr<class UAnimMontage> HandItemHoldMontage;
+
 	int32 HandItemInteractionType = 0;
 	bool bHandItemInteractionApplied = false;
+	bool bHandItemInteractionPropertyWarned = false;
 	FTimerHandle HandItemInteractionResetTimer;
 	float LastHandItemActionTime = -1000.0f;
 

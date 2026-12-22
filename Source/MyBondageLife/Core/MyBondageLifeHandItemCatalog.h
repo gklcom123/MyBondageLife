@@ -22,6 +22,7 @@ struct FMyBondageLifeHandItem
 	FString RMBTipChat;
 	TSoftObjectPtr<UAnimMontage> LMBAnimation;
 	TSoftObjectPtr<UAnimMontage> RMBAnimation;
+	TSoftObjectPtr<UAnimMontage> HandAnimation;
 	float InteractionDistance = 0.0f;
 	TSoftObjectPtr<UTexture2D> Icon;
 

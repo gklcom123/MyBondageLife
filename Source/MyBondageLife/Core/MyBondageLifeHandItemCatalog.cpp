@@ -179,6 +179,10 @@ void FMyBondageLifeHandItemCatalog::Refresh()
 		ReadSoftObject(RowStruct, RowData, { TEXT("RMBAnimation") }, UAnimMontage::StaticClass(), RMBAnimationPtr);
 		Item.RMBAnimation = TSoftObjectPtr<UAnimMontage>(RMBAnimationPtr.ToSoftObjectPath());
 
+		TSoftObjectPtr<> HandAnimationPtr;
+		ReadSoftObject(RowStruct, RowData, { TEXT("HandAnimation") }, UAnimMontage::StaticClass(), HandAnimationPtr);
+		Item.HandAnimation = TSoftObjectPtr<UAnimMontage>(HandAnimationPtr.ToSoftObjectPath());
+
 		TSoftObjectPtr<> IconPtr;
 		ReadSoftObject(RowStruct, RowData, { TEXT("Icon") }, UTexture2D::StaticClass(), IconPtr);
 		Item.Icon = TSoftObjectPtr<UTexture2D>(IconPtr.ToSoftObjectPath());

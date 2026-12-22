@@ -507,6 +507,9 @@ protected:
 	UFUNCTION()
 	void HandleHandItemChanged();
 
+	/** Furniture/seat interaction occupies the hands: drop the held item first. */
+	void UnequipHandItemForFurnitureInteraction();
+
 	UFUNCTION(Server, Reliable)
 	void ServerSetHandItem(FName ItemId);
 

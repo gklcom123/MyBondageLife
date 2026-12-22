@@ -3631,6 +3631,19 @@ void AMyBondageLifePlayerController::HandleHandItemChanged()
 	PushHandItemToPawn();
 }
 
+void AMyBondageLifePlayerController::UnequipHandItemForFurnitureInteraction()
+{
+	if (UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
+		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>()
+		: nullptr)
+	{
+		if (!Account->GetHandItem().IsEmpty())
+		{
+			Account->UnequipHandItem();
+		}
+	}
+}
+
 void AMyBondageLifePlayerController::PollOtherOutfits()
 {
 	UGameInstance* GameInstance = GetGameInstance();
@@ -3836,6 +3849,7 @@ void AMyBondageLifePlayerController::TryToggleSitting(AMyBondageLifeSeatBase* Se
 
 	if (Seat)
 	{
+		UnequipHandItemForFurnitureInteraction();
 		SittingPawn->ServerSitOnSeat(Seat);
 	}
 }
@@ -5748,6 +5762,7 @@ bool AMyBondageLifePlayerController::HandleFurnitureInteraction(AMyBondageLifeFu
 		}
 
 		bFurnitureFollowerTransferPending = true;
+		UnequipHandItemForFurnitureInteraction();
 		const TWeakObjectPtr<AMyBondageLifePlayerController> WeakThis(this);
 		Account->EnterFurnitureWithFollower(Key, Host, NearbyFurnitureFollowerAccount, [WeakThis](bool bOk)
 		{
@@ -6466,6 +6481,10 @@ void AMyBondageLifePlayerController::RequestFurnitureOccupancy(const FString& Fu
 	{
 		return;
 	}
+	if (bEnter)
+	{
+		UnequipHandItemForFurnitureInteraction();
+	}
 	// The HTTP request times out in eight seconds. Bound the input lock even if room teardown drops the callback.
 	const double Deadline = FPlatformTime::Seconds() + 10.0;
 	FurnitureOccupancyDeadline = Deadline;
@@ -6535,6 +6554,7 @@ void AMyBondageLifePlayerController::ApplyFurnitureState()
 	PendingFurnitureKey = DesiredKey;
 	if (auto* Furniture = FurniturePawn ? AMyBondageLifeFurnitureBase::FindByKey(GetWorld(), DesiredKey) : nullptr)
 	{
+		UnequipHandItemForFurnitureInteraction();
 		AttachToFurniture(Furniture);
 		PendingFurnitureKey.Reset();
 	}
