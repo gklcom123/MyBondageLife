@@ -752,7 +752,8 @@ public:
 	void ServerAssignAccount(const FString& InAccount);
 
 	// ---- 拘束穿戴进度 ----
-	void CloseWardrobeForBondage();
+	void HideWardrobeForBondage();
+	void RestoreWardrobeAfterBondage();
 
 	void StartBondageWear(int32 SlotIndex, FName ItemId, AMyBondageLifeCharacter* Target, float Duration, bool bSelfTarget, const FString& TargetAccount = FString());
 	void ClientBondageStarted(float Duration, int32 Role, int32 SlotIndex, FName ItemId, const FString& BinderName, const FString& TargetName, const FString& TargetAccount);

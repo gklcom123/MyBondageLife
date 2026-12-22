@@ -4588,6 +4588,10 @@ void AMyBondageLifePlayerController::ClientBondageStarted(float Duration, int32 
 	BondageElapsed = 0.0f;
 	bBondageSelfTarget = (InRole == 2);
 	bBondageBinder = (InRole != 1);
+	if (bBondageBinder)
+	{
+		HideWardrobeForBondage();
+	}
 	BondagePendingSlot = SlotIndex;
 	BondagePendingItem = ItemId;
 	BondageBinderName = BinderName;
@@ -4649,6 +4653,11 @@ void AMyBondageLifePlayerController::ClientBondageEnded(bool bSuccess, bool bRes
 	if (MainHudWidget)
 	{
 		MainHudWidget->HideBondageProgress();
+	}
+
+	if (bBondageBinder)
+	{
+		RestoreWardrobeAfterBondage();
 	}
 
 	UMyBondageLifeAccountSubsystem* Account = GetGameInstance()
@@ -4718,11 +4727,19 @@ FString AMyBondageLifePlayerController::GetOwnAccountName() const
 	return FString();
 }
 
-void AMyBondageLifePlayerController::CloseWardrobeForBondage()
+void AMyBondageLifePlayerController::HideWardrobeForBondage()
 {
 	if (WardrobeWidget)
 	{
-		WardrobeWidget->SetPanelOpen(false);
+		WardrobeWidget->SetPanelHiddenForBondage(true);
+	}
+}
+
+void AMyBondageLifePlayerController::RestoreWardrobeAfterBondage()
+{
+	if (WardrobeWidget)
+	{
+		WardrobeWidget->SetPanelHiddenForBondage(false);
 	}
 }
 

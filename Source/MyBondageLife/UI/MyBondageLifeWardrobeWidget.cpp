@@ -841,6 +841,13 @@ float UMyBondageLifeWardrobeWidget::GetDisplayedHeightScale() const
 
 void UMyBondageLifeWardrobeWidget::SetPanelOpen(bool bOpen)
 {
+	if (bHiddenForBondage)
+	{
+		// Hidden for a timed restraint application: the panel must come back
+		// afterwards with its previous tab / friend / picker state intact.
+		return;
+	}
+
 	if (IsPanelOpen() == bOpen)
 	{
 		return;
@@ -880,6 +887,30 @@ void UMyBondageLifeWardrobeWidget::SetPanelOpen(bool bOpen)
 	}
 
 	OnPanelOpenChanged.Broadcast(bOpen);
+}
+
+void UMyBondageLifeWardrobeWidget::SetPanelHiddenForBondage(bool bHidden)
+{
+	if (bHidden)
+	{
+		if (bHiddenForBondage || !IsPanelOpen())
+		{
+			return;
+		}
+		bHiddenForBondage = true;
+		SavedVisibilityForBondage = GetVisibility();
+		SetVisibility(ESlateVisibility::Hidden);
+		OnPanelOpenChanged.Broadcast(false);
+		return;
+	}
+
+	if (!bHiddenForBondage)
+	{
+		return;
+	}
+	bHiddenForBondage = false;
+	SetVisibility(SavedVisibilityForBondage);
+	OnPanelOpenChanged.Broadcast(IsPanelOpen());
 }
 
 void UMyBondageLifeWardrobeWidget::TogglePanel()
@@ -1775,9 +1806,7 @@ void UMyBondageLifeWardrobeWidget::PickRestraintItem(FName ItemId)
 
 				if (Binder && Target)
 				{
-					PC->StartBondageWear(PickerSlot, ItemId, Target, WearTime, bSelfTarget);
-					CloseRestraintPicker();
-					SetPanelOpen(false);
+					PC->StartBondageWear(PickerSlot, ItemId, Target, WearTime, bSelfTarget, bFriendMode ? FriendAccount : FString());
 					return;
 				}
 			}
@@ -3612,6 +3641,11 @@ void UMyBondageLifeWardrobeWidget::HandleRestraintColorCommitted(int32 SlotIndex
 
 bool UMyBondageLifeWardrobeWidget::CloseTopPopup()
 {
+	if (bHiddenForBondage)
+	{
+		return false;
+	}
+
 	if (BodyPresetMenu && BodyPresetMenu->CloseTopPopup())
 	{
 		return true;

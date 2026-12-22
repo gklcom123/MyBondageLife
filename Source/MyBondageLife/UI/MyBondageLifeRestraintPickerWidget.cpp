@@ -495,8 +495,6 @@ void UMyBondageLifeRestraintPickerWidget::HandleItemClicked(FName ItemId)
 						*Binder->GetName(), *Target->GetName(), bSelfTarget ? 1 : 0);
 
 					PC->StartBondageWear(PickerSlot, ItemId, Target, WearTime, bSelfTarget, bOther ? ViewAccount : FString());
-					PC->CloseWardrobeForBondage();
-					ClosePicker();
 					return;
 				}
 

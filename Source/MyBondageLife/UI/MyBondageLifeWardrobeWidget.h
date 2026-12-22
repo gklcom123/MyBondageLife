@@ -77,6 +77,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Wardrobe")
 	void SetPanelOpen(bool bOpen);
 
+	/** Temporarily hide the open panel (preserving tab/friend/picker state) while a restraint is being applied. */
+	void SetPanelHiddenForBondage(bool bHidden);
+
 	/** ESC：优先关闭打开中的弹层（锁输入/锁菜单/颜色选择/拘束/衣服选择），返回是否关掉了东西。 */
 	bool CloseTopPopup();
 
@@ -543,6 +546,10 @@ protected:
 
 	/** Set by a write operation so the next refresh closes the popups once. */
 	bool bClosePanelsOnNextChange = false;
+
+	/** Panel is hidden only for the timed restraint application; restore exactly where it was. */
+	bool bHiddenForBondage = false;
+	ESlateVisibility SavedVisibilityForBondage = ESlateVisibility::SelfHitTestInvisible;
 
 	/** Rewrites the picker title with the remaining lock time. */
 	void UpdateLockCountdown();
