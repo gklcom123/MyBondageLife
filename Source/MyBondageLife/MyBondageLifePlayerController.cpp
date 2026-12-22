@@ -24,6 +24,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Components/UniformGridPanel.h"
 #include "Components/UniformGridSlot.h"
+#include "Components/WidgetComponent.h"
 
 
 
@@ -1323,6 +1324,7 @@ void AMyBondageLifePlayerController::UpdateHandItemInteraction()
 	auto HideHandItemHud = [this]()
 	{
 		HandItemTarget.Reset();
+		RemoveHandItemTargetMarker();
 		if (HandItemHudWidget)
 		{
 			HandItemHudWidget->HidePrompt();
@@ -1376,6 +1378,26 @@ void AMyBondageLifePlayerController::UpdateHandItemInteraction()
 	}
 
 	HandItemTarget = Target;
+	// A local-only screen-space widget X on the selected target. It is never
+	// replicated, so only this client sees it.
+	if (!IsValid(HandItemTargetMarker) || HandItemTargetMarker->GetOwner() != Target)
+	{
+		RemoveHandItemTargetMarker();
+		HandItemTargetMarker = NewObject<UWidgetComponent>(Target);
+		if (HandItemTargetMarker)
+		{
+			HandItemTargetMarker->SetWidgetClass(UMyBondageLifeHandItemTargetMarkerWidget::StaticClass());
+			HandItemTargetMarker->SetWidgetSpace(EWidgetSpace::Screen);
+			HandItemTargetMarker->SetDrawSize(FVector2D(44.0f, 44.0f));
+			HandItemTargetMarker->SetPivot(FVector2D(0.5f, 0.5f));
+			HandItemTargetMarker->SetTwoSided(true);
+			HandItemTargetMarker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			HandItemTargetMarker->SetGenerateOverlapEvents(false);
+			HandItemTargetMarker->SetupAttachment(Target->GetRootComponent());
+			HandItemTargetMarker->RegisterComponent();
+			HandItemTargetMarker->SetRelativeLocation(FVector(0.0f, 0.0f, 30.0f));
+		}
+	}
 	if (!HandItemHudWidget)
 	{
 		HandItemHudWidget = CreateWidget<UMyBondageLifeHandItemHudWidget>(this, UMyBondageLifeHandItemHudWidget::StaticClass());
@@ -1437,6 +1459,15 @@ void AMyBondageLifePlayerController::UpdateHandItemInteraction()
 	{
 		HandItemHudWidget->SetPrompt(PromptText);
 	}
+}
+
+void AMyBondageLifePlayerController::RemoveHandItemTargetMarker()
+{
+	if (IsValid(HandItemTargetMarker))
+	{
+		HandItemTargetMarker->DestroyComponent();
+	}
+	HandItemTargetMarker = nullptr;
 }
 
 void AMyBondageLifePlayerController::UpdateNearbyCharacter()
@@ -2115,6 +2146,7 @@ void AMyBondageLifePlayerController::EndPlay(const EEndPlayReason::Type EndPlayR
 		Panel->RemoveFromParent();
 		RoomLightPanel.Reset();
 	}
+	RemoveHandItemTargetMarker();
 	CloseTicketConfirmation();
 	ClearTractionChains();
 	// 房主关闭游戏时，尽量先通知所有客机，避免它们进入重连等待。

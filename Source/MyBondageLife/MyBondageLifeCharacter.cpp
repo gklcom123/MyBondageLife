@@ -51,6 +51,7 @@
 #include "MyBondageLifePlayerController.h"
 #include "Net/UnrealNetwork.h"
 #include "Misc/Paths.h"
+#include "Sound/SoundBase.h"
 
 #include "Core/MyBondageLifeMakeupCatalog.h"
 #include "Core/MyBondageLifeEyeCatalog.h"
@@ -65,6 +66,20 @@ namespace
 
 	/** Height above the head bone, in centimetres (clears the model's head). */
 	constexpr float NameplateHeadOffset = 45.0f;
+
+	FString ResolveHandItemActionSoundPath(const FMyBondageLifeHandItem& Item, int32 InteractionType)
+	{
+		// The current whip item uses the CC0 whip sounds imported under its folder.
+		const FString MeshPath = Item.ItemMesh.ToSoftObjectPath().ToString();
+		if (MeshPath.Contains(TEXT("OnyxWhip"), ESearchCase::IgnoreCase)
+			|| MeshPath.Contains(TEXT("/HandItem/Whip/"), ESearchCase::IgnoreCase))
+		{
+			return InteractionType == 1
+				? TEXT("/Game/Characters/HandItem/Whip/Sounds/SW_Whip_Hit.SW_Whip_Hit")
+				: TEXT("/Game/Characters/HandItem/Whip/Sounds/SW_Whip_Swing.SW_Whip_Swing");
+		}
+		return FString();
+	}
 }
 
 AMyBondageLifeCharacter::AMyBondageLifeCharacter()
@@ -2214,7 +2229,8 @@ void AMyBondageLifeCharacter::ServerPlayHandItemAction_Implementation(AMyBondage
 	UAnimMontage* Montage = (bLMBAction ? Item->LMBAnimation : Item->RMBAnimation).LoadSynchronous();
 	const FString MontagePath = Montage ? Montage->GetPathName() : FString();
 	const float MontageLength = Montage ? FMath::Max(0.1f, Montage->GetPlayLength()) : 1.0f;
-	MulticastPlayHandItemAction(MontagePath, InteractionType, MontageLength, Target);
+	const FString SoundPath = ResolveHandItemActionSoundPath(*Item, InteractionType);
+	MulticastPlayHandItemAction(MontagePath, InteractionType, MontageLength, Target, SoundPath);
 
 	FString Tip = bLMBAction ? Item->LMBTipChat : Item->RMBTipChat;
 	if (Tip.IsEmpty())
@@ -2252,7 +2268,7 @@ void AMyBondageLifeCharacter::ServerPlayHandItemAction_Implementation(AMyBondage
 }
 
 void AMyBondageLifeCharacter::MulticastPlayHandItemAction_Implementation(
-	const FString& MontagePath, int32 InteractionType, float MontageLength, AMyBondageLifeCharacter* Target)
+	const FString& MontagePath, int32 InteractionType, float MontageLength, AMyBondageLifeCharacter* Target, const FString& SoundPath)
 {
 	if (Target && Target != this)
 	{
@@ -2269,6 +2285,15 @@ void AMyBondageLifeCharacter::MulticastPlayHandItemAction_Implementation(
 		if (UAnimMontage* Montage = LoadObject<UAnimMontage>(nullptr, *MontagePath))
 		{
 			PlayEmote(Montage, false, FString());
+		}
+	}
+	if (!SoundPath.IsEmpty())
+	{
+		if (USoundBase* Sound = LoadObject<USoundBase>(nullptr, *SoundPath))
+		{
+			const FVector SoundLocation = (InteractionType == 1 && Target)
+				? Target->GetActorLocation() : GetActorLocation();
+			UGameplayStatics::PlaySoundAtLocation(this, Sound, SoundLocation);
 		}
 	}
 	SetHandItemInteractionType(InteractionType, MontageLength);

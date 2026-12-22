@@ -55,21 +55,6 @@ void UMyBondageLifeHandItemHudWidget::BuildLayout()
 	Root->SetVisibility(ESlateVisibility::HitTestInvisible);
 	SetVisibility(ESlateVisibility::Collapsed);
 
-	// Diagonal (45°) crosshair: a vertical + horizontal bar rotated together.
-	for (const TPair<FVector2D, float>& BarSpec : {
-		TPair<FVector2D, float>(FVector2D(4.0f, 30.0f), 45.0f),
-		TPair<FVector2D, float>(FVector2D(30.0f, 4.0f), 45.0f) })
-	{
-		USizeBox* Bar = MakeCrosshairBar(WidgetTree, BarSpec.Key.X, BarSpec.Key.Y, BarSpec.Value);
-		if (UCanvasPanelSlot* BarSlot = Root->AddChildToCanvas(Bar))
-		{
-			BarSlot->SetAnchors(FAnchors(0.5f, 0.5f, 0.5f, 0.5f));
-			BarSlot->SetAlignment(FVector2D(0.5f, 0.5f));
-			BarSlot->SetPosition(FVector2D(0.0f, 0.0f));
-			BarSlot->SetAutoSize(true);
-		}
-	}
-
 	PromptText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("PromptText"));
 	PromptText->SetColorAndOpacity(FSlateColor(FLinearColor::White));
 	PromptText->SetShadowOffset(FVector2D(1.0f, 1.0f));
@@ -104,4 +89,47 @@ void UMyBondageLifeHandItemHudWidget::SetPrompt(const FString& Text)
 void UMyBondageLifeHandItemHudWidget::HidePrompt()
 {
 	SetVisibility(ESlateVisibility::Collapsed);
+}
+
+TSharedRef<SWidget> UMyBondageLifeHandItemTargetMarkerWidget::RebuildWidget()
+{
+	if (!WidgetTree)
+	{
+		WidgetTree = NewObject<UWidgetTree>(this, TEXT("WidgetTree"));
+	}
+
+	if (!IsDesignTime() && WidgetTree && !bLayoutBuilt)
+	{
+		bLayoutBuilt = true;
+		BuildLayout();
+	}
+
+	return Super::RebuildWidget();
+}
+
+void UMyBondageLifeHandItemTargetMarkerWidget::BuildLayout()
+{
+	UCanvasPanel* Root = Cast<UCanvasPanel>(WidgetTree->RootWidget);
+	if (!Root)
+	{
+		Root = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("TargetMarkerRoot"));
+		WidgetTree->RootWidget = Root;
+	}
+	Root->SetVisibility(ESlateVisibility::HitTestInvisible);
+	SetVisibility(ESlateVisibility::HitTestInvisible);
+
+	// Diagonal (45°) X: a vertical + horizontal bar rotated together.
+	for (const TPair<FVector2D, float>& BarSpec : {
+		TPair<FVector2D, float>(FVector2D(4.0f, 30.0f), 45.0f),
+		TPair<FVector2D, float>(FVector2D(30.0f, 4.0f), 45.0f) })
+	{
+		USizeBox* Bar = MakeCrosshairBar(WidgetTree, BarSpec.Key.X, BarSpec.Key.Y, BarSpec.Value);
+		if (UCanvasPanelSlot* BarSlot = Root->AddChildToCanvas(Bar))
+		{
+			BarSlot->SetAnchors(FAnchors(0.5f, 0.5f, 0.5f, 0.5f));
+			BarSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+			BarSlot->SetPosition(FVector2D(0.0f, 0.0f));
+			BarSlot->SetAutoSize(true);
+		}
+	}
 }

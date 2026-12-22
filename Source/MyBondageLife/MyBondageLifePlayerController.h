@@ -858,6 +858,9 @@ public:
 	UPROPERTY(Transient)
 	TObjectPtr<class UMyBondageLifeHandItemHudWidget> HandItemHudWidget;
 
+	UPROPERTY(Transient)
+	TObjectPtr<class UWidgetComponent> HandItemTargetMarker;
+
 	TWeakObjectPtr<AMyBondageLifeCharacter> HandItemTarget;
 	double HandItemCooldownEndTime = 0.0;
 
@@ -868,6 +871,7 @@ public:
 	void HandleHandItemRightPressed();
 	void UpdateHandItemInteraction();
 	void ExecuteHandItemInteraction(int32 InteractionType);
+	void RemoveHandItemTargetMarker();
 
 	/** G：靠近好友时打开对方拘束页。 */
 	void HandleFriendInteractKeyPressed();
