@@ -372,8 +372,6 @@ void AMyBondageLifeCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
-	RefreshGagAudio();
-
 	// Reference values must be taken before anything is scaled.
 	CaptureBasePose();
 
@@ -1051,7 +1049,6 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 	ApplyRestraintMovementLimits();
 	RefreshElectricShockTimer();
 	RefreshGagPose();
-	RefreshGagAudio();
 
 	// 客户端不要把复制来的 bInPetMode 覆盖掉：客户端只负责显示，服务器才是权威。
 	if (HasAuthority())
@@ -3995,10 +3992,16 @@ bool AMyBondageLifeCharacter::CanPlayGagSound() const
 		return false;
 	}
 
-	for (const FName& ItemId : RestraintItemIds)
+	bool bHasEligibleGag = false;
+	for (int32 Index = 0; Index < RestraintItemIds.Num(); ++Index)
 	{
-		const FMyBondageLifeRestraintItem* Item = FMyBondageLifeRestraintCatalog::Find(ItemId);
+		const FMyBondageLifeRestraintItem* Item = FMyBondageLifeRestraintCatalog::Find(RestraintItemIds[Index]);
 		if (!Item || !Item->bInGag)
+		{
+			continue;
+		}
+		// A powered-off gag is silent, just like its other effects.
+		if (RestraintOnStates.IsValidIndex(Index) && RestraintOnStates[Index] == 0)
 		{
 			continue;
 		}
@@ -4007,49 +4010,31 @@ bool AMyBondageLifeCharacter::CanPlayGagSound() const
 		{
 			return false;
 		}
+		bHasEligibleGag = true;
 	}
-	return true;
+	return bHasEligibleGag;
 }
 
-void AMyBondageLifeCharacter::RefreshGagAudio()
-{
-	if (!HasAuthority())
-	{
-		return;
-	}
-
-	if (CanPlayGagSound())
-	{
-		if (!GetWorldTimerManager().IsTimerActive(GagSoundTimer))
-		{
-			ScheduleNextGagSound();
-		}
-	}
-	else
-	{
-		GetWorldTimerManager().ClearTimer(GagSoundTimer);
-	}
-}
-
-void AMyBondageLifeCharacter::ScheduleNextGagSound()
-{
-	GetWorldTimerManager().SetTimer(
-		GagSoundTimer,
-		this,
-		&AMyBondageLifeCharacter::PlayGagSound,
-		FMath::FRandRange(8.0f, 10.0f),
-		false);
-}
-
-void AMyBondageLifeCharacter::PlayGagSound()
+void AMyBondageLifeCharacter::TryPlayGaggedChatSound()
 {
 	if (!HasAuthority() || !CanPlayGagSound())
 	{
 		return;
 	}
 
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	const float Now = World->GetTimeSeconds();
+	if (LastGagChatSoundTime >= 0.0f && (Now - LastGagChatSoundTime) < 5.0f)
+	{
+		return;
+	}
+	LastGagChatSoundTime = Now;
 	MulticastPlayGagSound(GetActorLocation());
-	ScheduleNextGagSound();
 }
 
 void AMyBondageLifeCharacter::MulticastPlayGagSound_Implementation(FVector Location)

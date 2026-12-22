@@ -137,6 +137,13 @@ namespace
 	constexpr int32 PlayerInfoZOrder = 46;
 	constexpr int32 FriendListZOrder = 47;
 	constexpr int32 GameMenuZOrder = 150;
+
+	/** OOC chat is identified by the same * / : markers as the CantOOC rule. */
+	bool IsOOCMessage(const FString& Text)
+	{
+		return Text.Contains(TEXT("*")) || Text.Contains(TEXT(":"))
+			|| Text.Contains(TEXT("\uFF0A")) || Text.Contains(TEXT("\uFF1A"));
+	}
 }
 
 AMyBondageLifePlayerController::AMyBondageLifePlayerController()
@@ -623,9 +630,7 @@ void AMyBondageLifePlayerController::HandleChatMessageSubmitted(const FString& M
 	if (UMyBondageLifeAccountSubsystem* RuleAccount = GetGameInstance()
 		? GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>() : nullptr)
 	{
-		if (RuleAccount->IsRuleEnabled(TEXT("CantOOC"))
-			&& (Trimmed.Contains(TEXT("*")) || Trimmed.Contains(TEXT(":"))
-				|| Trimmed.Contains(TEXT("\uFF0A")) || Trimmed.Contains(TEXT("\uFF1A"))))
+		if (RuleAccount->IsRuleEnabled(TEXT("CantOOC")) && IsOOCMessage(Trimmed))
 		{
 			if (AMyBondageLifeCharacter* OOCCharacter = Cast<AMyBondageLifeCharacter>(GetPawn()))
 			{
@@ -762,7 +767,7 @@ void AMyBondageLifePlayerController::ServerSendChatMessage_Implementation(const 
 
 	// Character name only, matching the nameplate.
 	FString RoleName;
-	const AMyBondageLifeCharacter* SenderCharacter = Cast<AMyBondageLifeCharacter>(GetPawn());
+	AMyBondageLifeCharacter* SenderCharacter = Cast<AMyBondageLifeCharacter>(GetPawn());
 	if (SenderCharacter)
 	{
 		RoleName = SenderCharacter->GetCharacterName().ToString();
@@ -816,6 +821,11 @@ void AMyBondageLifePlayerController::ServerSendChatMessage_Implementation(const 
 	if (!World)
 	{
 		return;
+	}
+
+	if (SenderCharacter && !PlainMessage.IsEmpty() && !IsOOCMessage(PlainMessage))
+	{
+		SenderCharacter->TryPlayGaggedChatSound();
 	}
 
 	{

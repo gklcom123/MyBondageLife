@@ -468,16 +468,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restraint")
 	bool IsElectricStunned() const { return bElectricStunned; }
 
-	/** 堵嘴音效：随机 8–10 秒播放一次（密封头套/XL 除外）。 */
-	void RefreshGagAudio();
+	/** 非 OOC 聊天发言触发堵嘴音效；服务器执行并广播，同一角色至少 5 秒冷却。 */
+	void TryPlayGaggedChatSound();
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastPlayGagSound(FVector Location);
 
 protected:
 	bool CanPlayGagSound() const;
-	void ScheduleNextGagSound();
-	void PlayGagSound();
-	FTimerHandle GagSoundTimer;
+	/** Server time of the last chat-triggered gag sound (cooldown). */
+	float LastGagChatSoundTime = -1000.0f;
 
 	UPROPERTY(Transient)
 	TObjectPtr<class USoundBase> GagSoundCue;
