@@ -1424,11 +1424,6 @@ void AMyBondageLifeCharacter::ApplyRestraintGearMorphs()
 			? FMyBondageLifeRestraintCatalog::Find(RestraintItemIds[Index]) : nullptr;
 		int32 Gear = (Index != INDEX_NONE && RestraintGears.IsValidIndex(Index)) ? RestraintGears[Index] : 1;
 		Gear = FMath::Clamp(Gear, 1, Item ? Item->GetEffectiveMaxGear() : 3);
-		const bool bIsOn = Index == INDEX_NONE || !RestraintOnStates.IsValidIndex(Index) || RestraintOnStates[Index] != 0;
-		if (!bIsOn)
-		{
-			Gear = 1;
-		}
 
 		// Gear_1 / Gear_2 的组合规则（1颗/3颗/5颗 分别就是 1档/2档/3档）：
 		//   1 档 -> Gear_1=1, Gear_2=0
