@@ -910,6 +910,8 @@ void UMyBondageLifeWardrobeWidget::SetPanelHiddenForBondage(bool bHidden)
 	}
 	bHiddenForBondage = false;
 	SetVisibility(SavedVisibilityForBondage);
+	// Back from the wear/cancel flow: don't leave the restraint picker covering the wardrobe.
+	CloseRestraintPicker();
 	OnPanelOpenChanged.Broadcast(IsPanelOpen());
 }
 
