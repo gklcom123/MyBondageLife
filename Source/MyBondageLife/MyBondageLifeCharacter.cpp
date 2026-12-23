@@ -602,6 +602,16 @@ void AMyBondageLifeCharacter::ApplyHairStyle()
 	}
 
 	USkeletalMesh* HairMesh = FMyBondageLifeHairCatalog::LoadMesh(HairIndex);
+	const auto UsesInkPhysics = [](const USkeletalMesh* Candidate)
+	{
+		return Candidate && Candidate->GetPathName() == TEXT("/Game/Characters/Outfit/Outfit_Hair/InkTwinTails/SK_InkTwinTails.SK_InkTwinTails");
+	};
+	const bool bInkTails = UsesInkPhysics(HairMesh);
+	if (!bInkTails && HairComponent && UsesInkPhysics(HairComponent->GetSkeletalMeshAsset()))
+	{
+		HairComponent->RemoveTickPrerequisiteComponent(BodyMesh);
+		HairComponent->SetCollisionProfileName(TEXT("CharacterMesh"));
+	}
 	if (!HairMesh)
 	{
 		if (HairComponent)
@@ -630,6 +640,14 @@ void AMyBondageLifeCharacter::ApplyHairStyle()
 		HairComponent->SetCastShadow(true);
 	}
 
+	// InkTwinTails copies the attached body's pose in its post-process graph.
+	// A leader pose would skip the sim, and a head socket would transform it twice.
+	if (bInkTails)
+	{
+		HairComponent->SetLeaderPoseComponent(nullptr);
+		HairComponent->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		HairComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
 	HairComponent->SetSkeletalMeshAsset(HairMesh);
 
 	// Hair that shares the body skeleton follows the animation through master pose;
@@ -638,7 +656,11 @@ void AMyBondageLifeCharacter::ApplyHairStyle()
 	const bool bSameSkeleton = HairAsset && BodyMesh->GetSkeletalMeshAsset()
 		&& HairAsset->GetSkeleton() == BodyMesh->GetSkeletalMeshAsset()->GetSkeleton();
 
-	if (bSameSkeleton)
+	if (bInkTails)
+	{
+		HairComponent->AddTickPrerequisiteComponent(BodyMesh);
+	}
+	else if (bSameSkeleton)
 	{
 		HairComponent->SetMasterPoseComponent(BodyMesh);
 		HairComponent->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
