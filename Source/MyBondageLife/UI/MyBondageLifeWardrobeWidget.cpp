@@ -29,6 +29,7 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -42,6 +43,7 @@
 #include "Core/MyBondageLifeRestraintCatalog.h"
 #include "Engine/Texture2D.h"
 #include "Engine/SceneCapture2D.h"
+#include "Engine/PointLight.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "MyBondageLife.h"
 #include "UObject/ConstructorHelpers.h"
@@ -708,6 +710,7 @@ void UMyBondageLifeWardrobeWidget::NativeTick(const FGeometry& MyGeometry, float
 	}
 
 	UpdateCharacterPreviewCamera();
+	UpdateCharacterPreviewLights();
 }
 
 AMyBondageLifeCharacter* UMyBondageLifeWardrobeWidget::FindCharacterPreviewTarget()
@@ -772,10 +775,20 @@ void UMyBondageLifeWardrobeWidget::EnsureCharacterPreview()
 					Capture->bAlwaysPersistRenderingState = true;
 					Capture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
 					Capture->bUseRayTracingIfEnabled = false;
+					Capture->PostProcessSettings.bOverride_FilmGrainIntensity = true;
+					Capture->PostProcessSettings.FilmGrainIntensity = 0.0f;
+					Capture->PostProcessSettings.bOverride_FilmGrainIntensityShadows = true;
+					Capture->PostProcessSettings.FilmGrainIntensityShadows = 0.0f;
+					Capture->PostProcessSettings.bOverride_FilmGrainIntensityMidtones = true;
+					Capture->PostProcessSettings.FilmGrainIntensityMidtones = 0.0f;
+					Capture->PostProcessSettings.bOverride_FilmGrainIntensityHighlights = true;
+					Capture->PostProcessSettings.FilmGrainIntensityHighlights = 0.0f;
 				}
 			}
 		}
 	}
+
+	EnsureCharacterPreviewLights();
 
 	if (CharacterPreviewCapture)
 	{
@@ -784,6 +797,53 @@ void UMyBondageLifeWardrobeWidget::EnsureCharacterPreview()
 			Capture->TextureTarget = CharacterPreviewRenderTarget;
 		}
 	}
+}
+
+void UMyBondageLifeWardrobeWidget::EnsureCharacterPreviewLights()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	auto SpawnLight = [this, World](TObjectPtr<APointLight>& OutLight,
+		float Intensity, float AttenuationRadius, const FLinearColor& Color)
+	{
+		if (OutLight)
+		{
+			return;
+		}
+
+		FActorSpawnParameters Params;
+		Params.Owner = GetOwningPlayer();
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		OutLight = World->SpawnActor<APointLight>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
+		if (!OutLight)
+		{
+			return;
+		}
+
+		OutLight->SetReplicates(false);
+		OutLight->SetCanBeDamaged(false);
+		if (UPointLightComponent* LightComponent = OutLight->PointLightComponent)
+		{
+			LightComponent->SetMobility(EComponentMobility::Movable);
+			LightComponent->SetIntensity(Intensity);
+			LightComponent->SetAttenuationRadius(AttenuationRadius);
+			LightComponent->SetLightColor(Color, true);
+			LightComponent->SetCastShadows(false);
+			LightComponent->SetSpecularScale(0.5f);
+			LightComponent->SetIndirectLightingIntensity(0.0f);
+			LightComponent->SetVolumetricScatteringIntensity(0.0f);
+			LightComponent->SetSourceRadius(24.0f);
+			LightComponent->SetVisibility(false);
+		}
+		OutLight->SetActorHiddenInGame(true);
+	};
+
+	SpawnLight(CharacterPreviewKeyLight, 3500.0f, 340.0f, FLinearColor(1.0f, 0.92f, 0.84f));
+	SpawnLight(CharacterPreviewFillLight, 1300.0f, 300.0f, FLinearColor(0.78f, 0.86f, 1.0f));
 }
 
 void UMyBondageLifeWardrobeWidget::SetCharacterPreviewActive(bool bActive)
@@ -799,6 +859,7 @@ void UMyBondageLifeWardrobeWidget::SetCharacterPreviewActive(bool bActive)
 				Capture->bCaptureEveryFrame = false;
 			}
 		}
+		UpdateCharacterPreviewLights();
 		return;
 	}
 
@@ -815,6 +876,7 @@ void UMyBondageLifeWardrobeWidget::SetCharacterPreviewActive(bool bActive)
 	RefreshCharacterPreviewTarget();
 	RefreshCharacterPreviewComponents();
 	UpdateCharacterPreviewCamera();
+	UpdateCharacterPreviewLights();
 	Capture->bCaptureEveryFrame = true;
 }
 
@@ -826,6 +888,7 @@ void UMyBondageLifeWardrobeWidget::RefreshCharacterPreviewTarget()
 		CharacterPreviewTarget = NewTarget;
 		RefreshCharacterPreviewComponents();
 		UpdateCharacterPreviewCamera();
+		UpdateCharacterPreviewLights();
 	}
 
 	if (CharacterPreviewImage)
@@ -876,24 +939,29 @@ void UMyBondageLifeWardrobeWidget::UpdateCharacterPreviewRenderTarget()
 		return;
 	}
 
-	FVector2D LocalSize = ShowBorder->GetCachedGeometry().GetLocalSize();
-	if (LocalSize.X < 1.0f || LocalSize.Y < 1.0f)
+	// Match the render target to the on-screen widget size (including DPI scale)
+	// and supersample slightly so the preview stays sharp on high-DPI displays.
+	FVector2D AbsoluteSize = ShowBorder->GetCachedGeometry().GetAbsoluteSize();
+	if (AbsoluteSize.X < 1.0f || AbsoluteSize.Y < 1.0f)
 	{
 		// W_Show is 439 wide in the designed layout; this fallback only applies
 		// before the first layout pass (or if the widget is collapsed).
-		LocalSize = FVector2D(439.0f, 900.0f);
+		AbsoluteSize = FVector2D(439.0f, 900.0f);
 	}
 
-	const float Aspect = FMath::Max(0.1f, LocalSize.X / LocalSize.Y);
-	int32 Height = 768;
-	int32 Width = FMath::RoundToInt(static_cast<float>(Height) * Aspect);
-	if (Width > 1024)
+	const float ResolutionScale = 1.5f;
+	float TargetWidth = AbsoluteSize.X * ResolutionScale;
+	float TargetHeight = AbsoluteSize.Y * ResolutionScale;
+	const float MaxDimension = 2048.0f;
+	const float LargestTargetDimension = FMath::Max(TargetWidth, TargetHeight);
+	if (LargestTargetDimension > MaxDimension)
 	{
-		Width = 1024;
-		Height = FMath::RoundToInt(static_cast<float>(Width) / Aspect);
+		const float Scale = MaxDimension / LargestTargetDimension;
+		TargetWidth *= Scale;
+		TargetHeight *= Scale;
 	}
-	Width = FMath::Clamp(Width, 128, 1024);
-	Height = FMath::Clamp(Height, 128, 1024);
+	int32 Width = FMath::Clamp(FMath::RoundToInt(TargetWidth), 128, 2048);
+	int32 Height = FMath::Clamp(FMath::RoundToInt(TargetHeight), 128, 2048);
 
 	const bool bJustCreated = !CharacterPreviewRenderTarget;
 	const bool bSizeChanged = CharacterPreviewWidth != Width || CharacterPreviewHeight != Height;
@@ -903,7 +971,7 @@ void UMyBondageLifeWardrobeWidget::UpdateCharacterPreviewRenderTarget()
 		CharacterPreviewRenderTarget = NewObject<UTextureRenderTarget2D>(
 			this, TEXT("WardrobeCharacterPreviewRT"));
 		CharacterPreviewRenderTarget->RenderTargetFormat = RTF_RGBA8_SRGB;
-		CharacterPreviewRenderTarget->ClearColor = FLinearColor(0.012f, 0.012f, 0.016f, 1.0f);
+		CharacterPreviewRenderTarget->ClearColor = FLinearColor(0.06f, 0.07f, 0.09f, 1.0f);
 		CharacterPreviewRenderTarget->bAutoGenerateMips = false;
 		CharacterPreviewRenderTarget->InitAutoFormat(Width, Height);
 		CharacterPreviewRenderTarget->UpdateResourceImmediate(true);
@@ -972,6 +1040,59 @@ void UMyBondageLifeWardrobeWidget::UpdateCharacterPreviewCamera()
 		2.0f * FMath::Atan(FMath::Tan(HalfVerticalFov) * Aspect));
 }
 
+void UMyBondageLifeWardrobeWidget::UpdateCharacterPreviewLights()
+{
+	AMyBondageLifeCharacter* Target = CharacterPreviewTarget.Get();
+	const bool bShowLights = bCharacterPreviewActive && Target != nullptr;
+
+	auto ApplyLightVisibility = [bShowLights](APointLight* Light)
+	{
+		if (!Light)
+		{
+			return;
+		}
+
+		Light->SetActorHiddenInGame(!bShowLights);
+		if (UPointLightComponent* LightComponent = Light->PointLightComponent)
+		{
+			LightComponent->SetVisibility(bShowLights);
+		}
+	};
+
+	ApplyLightVisibility(CharacterPreviewKeyLight);
+	ApplyLightVisibility(CharacterPreviewFillLight);
+	if (!bShowLights)
+	{
+		return;
+	}
+
+	float HalfHeight = 96.0f;
+	if (const UCapsuleComponent* Capsule = Target->GetCapsuleComponent())
+	{
+		HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+	}
+
+	const FRotator YawRotation(0.0f, Target->GetActorRotation().Yaw, 0.0f);
+	const FVector Forward = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
+	const FVector Right = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
+	const FVector Center = Target->GetActorLocation();
+
+	if (CharacterPreviewKeyLight)
+	{
+		CharacterPreviewKeyLight->SetActorLocation(Center
+			+ Forward * (HalfHeight * 2.0f)
+			- Right * (HalfHeight * 0.7f)
+			+ FVector::UpVector * (HalfHeight * 0.7f));
+	}
+	if (CharacterPreviewFillLight)
+	{
+		CharacterPreviewFillLight->SetActorLocation(Center
+			+ Forward * (HalfHeight * 1.8f)
+			+ Right * (HalfHeight * 0.8f)
+			+ FVector::UpVector * (HalfHeight * 0.15f));
+	}
+}
+
 void UMyBondageLifeWardrobeWidget::DestroyCharacterPreview()
 {
 	bCharacterPreviewActive = false;
@@ -989,6 +1110,26 @@ void UMyBondageLifeWardrobeWidget::DestroyCharacterPreview()
 		}
 		CharacterPreviewCapture = nullptr;
 	}
+
+	auto DestroyLight = [](TObjectPtr<APointLight>& Light)
+	{
+		if (!Light)
+		{
+			return;
+		}
+		Light->SetActorHiddenInGame(true);
+		if (UPointLightComponent* LightComponent = Light->PointLightComponent)
+		{
+			LightComponent->SetVisibility(false);
+		}
+		if (IsValid(Light))
+		{
+			Light->Destroy();
+		}
+		Light = nullptr;
+	};
+	DestroyLight(CharacterPreviewKeyLight);
+	DestroyLight(CharacterPreviewFillLight);
 
 	if (ShowBorder && CharacterPreviewImage)
 	{
