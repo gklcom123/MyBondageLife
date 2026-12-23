@@ -602,12 +602,13 @@ void AMyBondageLifeCharacter::ApplyHairStyle()
 	}
 
 	USkeletalMesh* HairMesh = FMyBondageLifeHairCatalog::LoadMesh(HairIndex);
-	const auto UsesInkPhysics = [](const USkeletalMesh* Candidate)
+	const auto HasPostProcessAnim = [](const USkeletalMesh* Candidate)
 	{
-		return Candidate && Candidate->GetPathName() == TEXT("/Game/Characters/Outfit/Outfit_Hair/InkTwinTails/SK_InkTwinTails.SK_InkTwinTails");
+		return Candidate && Candidate->GetPostProcessAnimBlueprint() != nullptr;
 	};
-	const bool bInkTails = UsesInkPhysics(HairMesh);
-	if (!bInkTails && HairComponent && UsesInkPhysics(HairComponent->GetSkeletalMeshAsset()))
+	const bool bPostProcessHair = HasPostProcessAnim(HairMesh);
+	// Leaving a post-process hair: restore the regular hair component setup.
+	if (!bPostProcessHair && HairComponent && HasPostProcessAnim(HairComponent->GetSkeletalMeshAsset()))
 	{
 		HairComponent->RemoveTickPrerequisiteComponent(BodyMesh);
 		HairComponent->SetCollisionProfileName(TEXT("CharacterMesh"));
@@ -640,9 +641,11 @@ void AMyBondageLifeCharacter::ApplyHairStyle()
 		HairComponent->SetCastShadow(true);
 	}
 
-	// InkTwinTails copies the attached body's pose in its post-process graph.
-	// A leader pose would skip the sim, and a head socket would transform it twice.
-	if (bInkTails)
+	// Post-process hair (for example physics hair with its own skeleton) copies
+	// the body pose from its attached parent. Keep its component space aligned with
+	// the body mesh: a leader pose would skip the post-process graph, and a head
+	// socket would apply the head transform twice.
+	if (bPostProcessHair)
 	{
 		HairComponent->SetLeaderPoseComponent(nullptr);
 		HairComponent->AttachToComponent(BodyMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
@@ -650,13 +653,13 @@ void AMyBondageLifeCharacter::ApplyHairStyle()
 	}
 	HairComponent->SetSkeletalMeshAsset(HairMesh);
 
-	// Hair that shares the body skeleton follows the animation through master pose;
-	// anything else is parented to the head socket instead.
+	// Non-post-process hair that shares the body skeleton follows the animation
+	// through master pose; anything else is parented to the head socket instead.
 	const USkeletalMesh* HairAsset = HairComponent->GetSkeletalMeshAsset();
 	const bool bSameSkeleton = HairAsset && BodyMesh->GetSkeletalMeshAsset()
 		&& HairAsset->GetSkeleton() == BodyMesh->GetSkeletalMeshAsset()->GetSkeleton();
 
-	if (bInkTails)
+	if (bPostProcessHair)
 	{
 		HairComponent->AddTickPrerequisiteComponent(BodyMesh);
 	}
@@ -676,9 +679,10 @@ void AMyBondageLifeCharacter::ApplyHairStyle()
 	HairComponent->SetHiddenInGame(bHairHiddenByOutfit, true);
 
 	UE_LOG(LogMyBondageLife, Log,
-		TEXT("Hair: style %d -> %s (sameSkeleton=%d, headSocket=%d, extent=%s)"),
+		TEXT("Hair: style %d -> %s (sameSkeleton=%d, headSocket=%d, postProcess=%d, extent=%s)"),
 		HairIndex, *GetNameSafe(HairAsset), bSameSkeleton ? 1 : 0,
 		BodyMesh->DoesSocketExist(TEXT("head")) ? 1 : 0,
+		bPostProcessHair ? 1 : 0,
 		*HairAsset->GetBounds().BoxExtent.ToString());
 }
 
