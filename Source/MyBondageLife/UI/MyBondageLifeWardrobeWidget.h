@@ -693,6 +693,9 @@ protected:
 	TObjectPtr<APointLight> CharacterPreviewFillLight;
 
 	UPROPERTY(Transient)
+	TObjectPtr<APointLight> CharacterPreviewFaceLight;
+
+	UPROPERTY(Transient)
 	TObjectPtr<AStaticMeshActor> CharacterPreviewBackground;
 
 	TWeakObjectPtr<AMyBondageLifeCharacter> CharacterPreviewTarget;

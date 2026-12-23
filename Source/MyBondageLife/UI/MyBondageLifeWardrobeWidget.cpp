@@ -865,8 +865,9 @@ void UMyBondageLifeWardrobeWidget::EnsureCharacterPreviewLights()
 		OutLight->SetActorHiddenInGame(true);
 	};
 
-	SpawnLight(CharacterPreviewKeyLight, 3500.0f, 340.0f, FLinearColor(1.0f, 0.92f, 0.84f));
-	SpawnLight(CharacterPreviewFillLight, 1300.0f, 300.0f, FLinearColor(0.78f, 0.86f, 1.0f));
+	SpawnLight(CharacterPreviewKeyLight, 4500.0f, 340.0f, FLinearColor(1.0f, 0.92f, 0.84f));
+	SpawnLight(CharacterPreviewFillLight, 2000.0f, 300.0f, FLinearColor(0.78f, 0.86f, 1.0f));
+	SpawnLight(CharacterPreviewFaceLight, 2500.0f, 260.0f, FLinearColor(1.0f, 0.96f, 0.90f));
 }
 
 void UMyBondageLifeWardrobeWidget::EnsureCharacterPreviewBackground()
@@ -1201,6 +1202,7 @@ void UMyBondageLifeWardrobeWidget::UpdateCharacterPreviewLights()
 
 	ApplyLightVisibility(CharacterPreviewKeyLight);
 	ApplyLightVisibility(CharacterPreviewFillLight);
+	ApplyLightVisibility(CharacterPreviewFaceLight);
 	if (!bShowLights)
 	{
 		return;
@@ -1233,6 +1235,13 @@ void UMyBondageLifeWardrobeWidget::UpdateCharacterPreviewLights()
 			+ ToCamera * (HalfHeight * 1.8f)
 			+ ViewRight * (HalfHeight * 0.8f)
 			+ FVector::UpVector * (HalfHeight * 0.15f));
+	}
+	if (CharacterPreviewFaceLight)
+	{
+		CharacterPreviewFaceLight->SetActorLocation(Center
+			+ ToCamera * (HalfHeight * 1.5f)
+			+ ViewRight * (HalfHeight * 0.1f)
+			+ FVector::UpVector * (HalfHeight * 0.7f));
 	}
 }
 
@@ -1273,6 +1282,7 @@ void UMyBondageLifeWardrobeWidget::DestroyCharacterPreview()
 	};
 	DestroyLight(CharacterPreviewKeyLight);
 	DestroyLight(CharacterPreviewFillLight);
+	DestroyLight(CharacterPreviewFaceLight);
 
 	if (CharacterPreviewBackground)
 	{
