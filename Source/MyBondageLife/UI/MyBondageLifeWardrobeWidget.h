@@ -13,6 +13,9 @@ class UImage;
 class UEditableTextBox;
 class UTextBlock;
 class UTexture2D;
+class UTextureRenderTarget2D;
+class AMyBondageLifeCharacter;
+class ASceneCapture2D;
 
 class UMyBondageLifeWardrobeWidget;
 class UMyBondageLifeBodyPresetMenu;
@@ -118,6 +121,17 @@ protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+
+	/** Live 3D preview shown inside W_Show_Border while the wardrobe is open. */
+	void EnsureCharacterPreview();
+	void SetCharacterPreviewActive(bool bActive);
+	void RefreshCharacterPreviewTarget();
+	void RefreshCharacterPreviewComponents();
+	void UpdateCharacterPreviewRenderTarget();
+	void UpdateCharacterPreviewCamera();
+	void DestroyCharacterPreview();
+	AMyBondageLifeCharacter* FindCharacterPreviewTarget();
 
 	void RefreshBodyFromAccount();
 
@@ -648,4 +662,26 @@ protected:
 	/** Keeps the per-button proxies alive. */
 	UPROPERTY(Transient, BlueprintReadOnly, meta = (AllowPrivateAccess = "true"))
 	TArray<TObjectPtr<UMyBondageLifeWardrobeClickProxy>> ClickProxies;
+
+	// Character preview (W_Show / W_Show_Border)
+	UPROPERTY(Transient)
+	TObjectPtr<UCanvasPanel> ShowCanvas;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> ShowBorder;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> CharacterPreviewImage;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextureRenderTarget2D> CharacterPreviewRenderTarget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ASceneCapture2D> CharacterPreviewCapture;
+
+	TWeakObjectPtr<AMyBondageLifeCharacter> CharacterPreviewTarget;
+	bool bCharacterPreviewActive = false;
+	float CharacterPreviewRefreshTimer = 0.0f;
+	int32 CharacterPreviewWidth = 0;
+	int32 CharacterPreviewHeight = 0;
 };

@@ -28,6 +28,10 @@
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -37,6 +41,8 @@
 #include "Core/MyBondageLifeSkinCatalog.h"
 #include "Core/MyBondageLifeRestraintCatalog.h"
 #include "Engine/Texture2D.h"
+#include "Engine/SceneCapture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "MyBondageLife.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -639,10 +645,21 @@ void UMyBondageLifeWardrobeWidget::NativeConstruct()
 	}
 
 	RefreshBodyFromAccount();
+
+	// W_Show is part of the designed widget tree but is only meaningful while the
+	// wardrobe is open; the controller calls SetPanelOpen(false) right after adding
+	// us to the viewport.
+	if (ShowCanvas)
+	{
+		ShowCanvas->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	SetCharacterPreviewActive(false);
 }
 
 void UMyBondageLifeWardrobeWidget::NativeDestruct()
 {
+	DestroyCharacterPreview();
+
 	if (OutfitPicker)
 	{
 		OutfitPicker->RemoveFromParent();
@@ -669,6 +686,320 @@ void UMyBondageLifeWardrobeWidget::NativeDestruct()
 		Account->OnAccountHandItemChanged.RemoveDynamic(this, &UMyBondageLifeWardrobeWidget::HandleAccountHandItemChanged);
 	}
 	Super::NativeDestruct();
+}
+
+void UMyBondageLifeWardrobeWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	if (!bCharacterPreviewActive)
+	{
+		return;
+	}
+
+	UpdateCharacterPreviewRenderTarget();
+
+	CharacterPreviewRefreshTimer -= InDeltaTime;
+	if (CharacterPreviewRefreshTimer <= 0.0f)
+	{
+		CharacterPreviewRefreshTimer = 0.2f;
+		RefreshCharacterPreviewTarget();
+		RefreshCharacterPreviewComponents();
+	}
+
+	UpdateCharacterPreviewCamera();
+}
+
+AMyBondageLifeCharacter* UMyBondageLifeWardrobeWidget::FindCharacterPreviewTarget()
+{
+	if (bFriendMode && !FriendAccount.IsEmpty())
+	{
+		if (UWorld* World = GetWorld())
+		{
+			for (TActorIterator<AMyBondageLifeCharacter> It(World); It; ++It)
+			{
+				if (It->GetAccountName().Equals(FriendAccount, ESearchCase::IgnoreCase))
+				{
+					return *It;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	return Cast<AMyBondageLifeCharacter>(GetOwningPlayerPawn());
+}
+
+void UMyBondageLifeWardrobeWidget::EnsureCharacterPreview()
+{
+	if (!ShowBorder || !WidgetTree)
+	{
+		return;
+	}
+
+	if (!CharacterPreviewImage)
+	{
+		CharacterPreviewImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("W_CharacterPreview"));
+		if (CharacterPreviewImage)
+		{
+			CharacterPreviewImage->SetVisibility(ESlateVisibility::Collapsed);
+			ShowBorder->SetContent(CharacterPreviewImage);
+		}
+	}
+
+	UpdateCharacterPreviewRenderTarget();
+
+	if (!CharacterPreviewCapture)
+	{
+		if (UWorld* World = GetWorld())
+		{
+			FActorSpawnParameters Params;
+			Params.Owner = GetOwningPlayer();
+			Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			CharacterPreviewCapture = World->SpawnActor<ASceneCapture2D>(
+				FVector::ZeroVector, FRotator::ZeroRotator, Params);
+
+			if (CharacterPreviewCapture)
+			{
+				CharacterPreviewCapture->SetReplicates(false);
+				CharacterPreviewCapture->SetCanBeDamaged(false);
+
+				if (USceneCaptureComponent2D* Capture = CharacterPreviewCapture->GetCaptureComponent2D())
+				{
+					Capture->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
+					Capture->bCaptureEveryFrame = false;
+					Capture->bCaptureOnMovement = false;
+					Capture->bAlwaysPersistRenderingState = true;
+					Capture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
+					Capture->bUseRayTracingIfEnabled = false;
+				}
+			}
+		}
+	}
+
+	if (CharacterPreviewCapture)
+	{
+		if (USceneCaptureComponent2D* Capture = CharacterPreviewCapture->GetCaptureComponent2D())
+		{
+			Capture->TextureTarget = CharacterPreviewRenderTarget;
+		}
+	}
+}
+
+void UMyBondageLifeWardrobeWidget::SetCharacterPreviewActive(bool bActive)
+{
+	bCharacterPreviewActive = bActive;
+
+	if (!bActive)
+	{
+		if (CharacterPreviewCapture)
+		{
+			if (USceneCaptureComponent2D* Capture = CharacterPreviewCapture->GetCaptureComponent2D())
+			{
+				Capture->bCaptureEveryFrame = false;
+			}
+		}
+		return;
+	}
+
+	EnsureCharacterPreview();
+
+	USceneCaptureComponent2D* Capture = CharacterPreviewCapture
+		? CharacterPreviewCapture->GetCaptureComponent2D() : nullptr;
+	if (!Capture)
+	{
+		return;
+	}
+
+	CharacterPreviewRefreshTimer = 0.0f;
+	RefreshCharacterPreviewTarget();
+	RefreshCharacterPreviewComponents();
+	UpdateCharacterPreviewCamera();
+	Capture->bCaptureEveryFrame = true;
+}
+
+void UMyBondageLifeWardrobeWidget::RefreshCharacterPreviewTarget()
+{
+	AMyBondageLifeCharacter* NewTarget = FindCharacterPreviewTarget();
+	if (CharacterPreviewTarget.Get() != NewTarget)
+	{
+		CharacterPreviewTarget = NewTarget;
+		RefreshCharacterPreviewComponents();
+		UpdateCharacterPreviewCamera();
+	}
+
+	if (CharacterPreviewImage)
+	{
+		CharacterPreviewImage->SetVisibility(
+			NewTarget ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	}
+}
+
+void UMyBondageLifeWardrobeWidget::RefreshCharacterPreviewComponents()
+{
+	USceneCaptureComponent2D* Capture = CharacterPreviewCapture
+		? CharacterPreviewCapture->GetCaptureComponent2D() : nullptr;
+	if (!Capture)
+	{
+		return;
+	}
+
+	Capture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
+	Capture->ClearShowOnlyComponents();
+
+	AMyBondageLifeCharacter* Target = CharacterPreviewTarget.Get();
+	if (!Target)
+	{
+		return;
+	}
+
+	// Capture only the character's visual meshes: body, outfits, hair, restraints
+	// and held item. Screen-space helper widgets (nameplate / target marker) are
+	// deliberately excluded.
+	for (UActorComponent* Component : Target->GetComponents())
+	{
+		if (USkeletalMeshComponent* Skinned = Cast<USkeletalMeshComponent>(Component))
+		{
+			Capture->ShowOnlyComponent(Skinned);
+		}
+		else if (UStaticMeshComponent* Static = Cast<UStaticMeshComponent>(Component))
+		{
+			Capture->ShowOnlyComponent(Static);
+		}
+	}
+}
+
+void UMyBondageLifeWardrobeWidget::UpdateCharacterPreviewRenderTarget()
+{
+	if (!ShowBorder)
+	{
+		return;
+	}
+
+	FVector2D LocalSize = ShowBorder->GetCachedGeometry().GetLocalSize();
+	if (LocalSize.X < 1.0f || LocalSize.Y < 1.0f)
+	{
+		// W_Show is 439 wide in the designed layout; this fallback only applies
+		// before the first layout pass (or if the widget is collapsed).
+		LocalSize = FVector2D(439.0f, 900.0f);
+	}
+
+	const float Aspect = FMath::Max(0.1f, LocalSize.X / LocalSize.Y);
+	int32 Height = 768;
+	int32 Width = FMath::RoundToInt(static_cast<float>(Height) * Aspect);
+	if (Width > 1024)
+	{
+		Width = 1024;
+		Height = FMath::RoundToInt(static_cast<float>(Width) / Aspect);
+	}
+	Width = FMath::Clamp(Width, 128, 1024);
+	Height = FMath::Clamp(Height, 128, 1024);
+
+	const bool bJustCreated = !CharacterPreviewRenderTarget;
+	const bool bSizeChanged = CharacterPreviewWidth != Width || CharacterPreviewHeight != Height;
+
+	if (!CharacterPreviewRenderTarget)
+	{
+		CharacterPreviewRenderTarget = NewObject<UTextureRenderTarget2D>(
+			this, TEXT("WardrobeCharacterPreviewRT"));
+		CharacterPreviewRenderTarget->RenderTargetFormat = RTF_RGBA8_SRGB;
+		CharacterPreviewRenderTarget->ClearColor = FLinearColor(0.012f, 0.012f, 0.016f, 1.0f);
+		CharacterPreviewRenderTarget->bAutoGenerateMips = false;
+		CharacterPreviewRenderTarget->InitAutoFormat(Width, Height);
+		CharacterPreviewRenderTarget->UpdateResourceImmediate(true);
+	}
+	else if (bSizeChanged)
+	{
+		CharacterPreviewRenderTarget->ResizeTarget(Width, Height);
+		CharacterPreviewRenderTarget->UpdateResourceImmediate(true);
+	}
+
+	const bool bImageNeedsBrush = CharacterPreviewImage
+		&& CharacterPreviewImage->GetBrush().GetResourceObject() != CharacterPreviewRenderTarget;
+	if (bJustCreated || bSizeChanged || bImageNeedsBrush)
+	{
+		CharacterPreviewWidth = Width;
+		CharacterPreviewHeight = Height;
+
+		if (CharacterPreviewImage)
+		{
+			FSlateBrush Brush;
+			Brush.SetResourceObject(CharacterPreviewRenderTarget);
+			Brush.ImageSize = FVector2D(Width, Height);
+			Brush.ImageType = ESlateBrushImageType::FullColor;
+			Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+			Brush.OutlineSettings.CornerRadii = FVector4(35.0f, 35.0f, 35.0f, 35.0f);
+			Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+			CharacterPreviewImage->SetBrush(Brush);
+			CharacterPreviewImage->SetColorAndOpacity(FLinearColor::White);
+		}
+	}
+}
+
+void UMyBondageLifeWardrobeWidget::UpdateCharacterPreviewCamera()
+{
+	USceneCaptureComponent2D* Capture = CharacterPreviewCapture
+		? CharacterPreviewCapture->GetCaptureComponent2D() : nullptr;
+	AMyBondageLifeCharacter* Target = CharacterPreviewTarget.Get();
+	if (!Capture || !Target)
+	{
+		return;
+	}
+
+	float HalfHeight = 96.0f;
+	if (const UCapsuleComponent* Capsule = Target->GetCapsuleComponent())
+	{
+		HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+	}
+
+	const float Aspect = CharacterPreviewHeight > 0
+		? static_cast<float>(CharacterPreviewWidth) / static_cast<float>(CharacterPreviewHeight)
+		: 0.45f;
+	const float HalfVerticalFov = FMath::DegreesToRadians(13.0f);
+	const float Distance = (HalfHeight * 1.16f) / FMath::Tan(HalfVerticalFov);
+	const FRotator YawRotation(0.0f, Target->GetActorRotation().Yaw, 0.0f);
+	const FVector Forward = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
+	const FVector Right = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
+	const FVector Center = Target->GetActorLocation();
+	const FVector CameraLocation = Center
+		+ Forward * Distance
+		+ Right * (Distance * 0.14f)
+		+ FVector::UpVector * (HalfHeight * 0.08f);
+	const FRotator CameraRotation = (Center - CameraLocation).Rotation();
+
+	CharacterPreviewCapture->SetActorLocationAndRotation(CameraLocation, CameraRotation);
+	Capture->FOVAngle = FMath::RadiansToDegrees(
+		2.0f * FMath::Atan(FMath::Tan(HalfVerticalFov) * Aspect));
+}
+
+void UMyBondageLifeWardrobeWidget::DestroyCharacterPreview()
+{
+	bCharacterPreviewActive = false;
+
+	if (CharacterPreviewCapture)
+	{
+		if (USceneCaptureComponent2D* Capture = CharacterPreviewCapture->GetCaptureComponent2D())
+		{
+			Capture->bCaptureEveryFrame = false;
+			Capture->TextureTarget = nullptr;
+		}
+		if (IsValid(CharacterPreviewCapture))
+		{
+			CharacterPreviewCapture->Destroy();
+		}
+		CharacterPreviewCapture = nullptr;
+	}
+
+	if (ShowBorder && CharacterPreviewImage)
+	{
+		ShowBorder->SetContent(nullptr);
+	}
+	CharacterPreviewImage = nullptr;
+	CharacterPreviewRenderTarget = nullptr;
+	CharacterPreviewTarget = nullptr;
+	CharacterPreviewWidth = 0;
+	CharacterPreviewHeight = 0;
+	CharacterPreviewRefreshTimer = 0.0f;
 }
 
 void UMyBondageLifeWardrobeWidget::RefreshBodyFromAccount()
@@ -861,6 +1192,15 @@ void UMyBondageLifeWardrobeWidget::SetPanelOpen(bool bOpen)
 		return;
 	}
 
+	if (ShowCanvas)
+	{
+		ShowCanvas->SetVisibility(bOpen ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	if (!bOpen)
+	{
+		SetCharacterPreviewActive(false);
+	}
+
 	if (PanelBorder)
 	{
 		PanelBorder->SetVisibility(bOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
@@ -892,6 +1232,7 @@ void UMyBondageLifeWardrobeWidget::SetPanelOpen(bool bOpen)
 		RefreshRestraintSlots();
 		RefreshAutoCancelAllOutfitButton();
 		CloseRestraintPicker();
+		SetCharacterPreviewActive(true);
 	}
 
 	OnPanelOpenChanged.Broadcast(bOpen);
@@ -907,6 +1248,7 @@ void UMyBondageLifeWardrobeWidget::SetPanelHiddenForBondage(bool bHidden)
 		}
 		bHiddenForBondage = true;
 		SavedVisibilityForBondage = GetVisibility();
+		SetCharacterPreviewActive(false);
 		SetVisibility(ESlateVisibility::Hidden);
 		OnPanelOpenChanged.Broadcast(false);
 		return;
@@ -918,6 +1260,7 @@ void UMyBondageLifeWardrobeWidget::SetPanelHiddenForBondage(bool bHidden)
 	}
 	bHiddenForBondage = false;
 	SetVisibility(SavedVisibilityForBondage);
+	SetCharacterPreviewActive(IsPanelOpen());
 	// Back from the wear/cancel flow: don't leave the restraint picker covering the wardrobe.
 	CloseRestraintPicker();
 	OnPanelOpenChanged.Broadcast(IsPanelOpen());
@@ -1711,6 +2054,7 @@ void UMyBondageLifeWardrobeWidget::ResetToOwnMode()
 	RefreshLockBadges();
 	RefreshLockActionButton();
 	RefreshAutoCancelAllOutfitButton();
+	RefreshCharacterPreviewTarget();
 }
 
 void UMyBondageLifeWardrobeWidget::CloseRestraintPicker()
@@ -2654,6 +2998,7 @@ void UMyBondageLifeWardrobeWidget::EnterFriendMode(const FString& InAccount)
 			OutfitAccount->RefreshOutfitsForAccount(FriendAccount);
 		}
 	}
+	RefreshCharacterPreviewTarget();
 }
 void UMyBondageLifeWardrobeWidget::SyncViewedAccount()
 {
@@ -2742,6 +3087,8 @@ bool UMyBondageLifeWardrobeWidget::TryAdoptBlueprintLayout()
 	}
 
 	PanelBorder = ExistingPanel;
+	ShowCanvas = FindEither<UCanvasPanel>(WidgetTree, TEXT("W_Show"), TEXT("WardrobeShow"));
+	ShowBorder = FindEither<UBorder>(WidgetTree, TEXT("W_Show_Border"), TEXT("WardrobeShowBorder"));
 
 	BodyPage = FindEither<UCanvasPanel>(WidgetTree, TEXT("W_Page_Body"), TEXT("WardrobeBodyPage"));
 	AppearancePage = FindEither<UCanvasPanel>(WidgetTree, TEXT("W_Page_Appearance"), TEXT("WardrobeAppearancePage"));
