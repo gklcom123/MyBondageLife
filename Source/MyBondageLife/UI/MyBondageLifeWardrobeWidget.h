@@ -10,6 +10,7 @@ class UBorder;
 class UButton;
 class UCanvasPanel;
 class UImage;
+class UOverlay;
 class UEditableTextBox;
 class UTextBlock;
 class UTexture2D;
@@ -131,6 +132,10 @@ protected:
 	void EnsureCharacterPreviewLights();
 	void EnsureCharacterPreviewBackground();
 	void SetCharacterPreviewActive(bool bActive);
+	void BindCharacterPreviewTarget(AMyBondageLifeCharacter* NewTarget);
+	void HandleCharacterVisualRefreshStarted();
+	void HandleCharacterVisualRefreshFinished();
+	void ShowCharacterPreviewLoading(bool bVisible);
 	void RefreshCharacterPreviewTarget();
 	void RefreshCharacterPreviewComponents();
 	void UpdateCharacterPreviewRenderTarget();
@@ -681,6 +686,12 @@ protected:
 	TObjectPtr<UImage> CharacterPreviewImage;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UOverlay> CharacterPreviewRootOverlay;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> CharacterPreviewLoadingCover;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTarget2D> CharacterPreviewRenderTarget;
 
 	UPROPERTY(Transient)
@@ -700,6 +711,9 @@ protected:
 
 	TWeakObjectPtr<AMyBondageLifeCharacter> CharacterPreviewTarget;
 	bool bCharacterPreviewActive = false;
+	bool bCharacterPreviewRefreshing = false;
+	bool bCharacterPreviewLoadingVisible = false;
+	float CharacterPreviewRevealDelay = 0.0f;
 	float CharacterPreviewRefreshTimer = 0.0f;
 	float CharacterPreviewOrbitYaw = 8.0f;
 	int32 CharacterPreviewWidth = 0;

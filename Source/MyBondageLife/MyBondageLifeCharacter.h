@@ -19,6 +19,9 @@ struct FInputActionValue;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
 
+/** Raised before/after rebuilding the character's visual meshes. */
+DECLARE_MULTICAST_DELEGATE(FMyBondageLifeCharacterVisualRefresh);
+
 /**
  *  A simple player-controllable third person character
  *  Implements a controllable orbiting camera
@@ -261,6 +264,12 @@ public:
 	/** 衣物：槽位与道具 id（并行数组）。 */
 	UFUNCTION(BlueprintCallable, Category="Outfit")
 	void SetOutfits(const TArray<int32>& InSlots, const TArray<FName>& InItems);
+
+	/** Fired immediately before outfit/restraint meshes start being rebuilt. */
+	FMyBondageLifeCharacterVisualRefresh OnVisualRefreshStarted;
+
+	/** Fired after all rebuilt outfit/restraint meshes have been applied. */
+	FMyBondageLifeCharacterVisualRefresh OnVisualRefreshFinished;
 
 	/** 每个槽位 3 个通道的 #RRGGBB（与 OutfitItemIds 对应，3 个一组）。 */
 	UFUNCTION(BlueprintCallable, Category="Outfit")

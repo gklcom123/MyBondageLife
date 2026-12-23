@@ -945,6 +945,8 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 		return;
 	}
 
+	OnVisualRefreshStarted.Broadcast();
+
 	// Rebuild from scratch: the list is small and this keeps the state consistent.
 	for (USkeletalMeshComponent* Component : RestraintComponents)
 	{
@@ -1118,6 +1120,7 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 	ApplyRestraintColors();
 	ApplyBodyPartHiding();
 	ApplyLegBoundType();
+	OnVisualRefreshFinished.Broadcast();
 }
 
 FName AMyBondageLifeCharacter::GetGagProfileId() const
@@ -1903,6 +1906,8 @@ void AMyBondageLifeCharacter::ApplyOutfits()
 		return;
 	}
 
+	OnVisualRefreshStarted.Broadcast();
+
 	// 现有衣物组件（槽位 -> 组件）
 	static const FName OutfitComponentTag(TEXT("OutfitPart"));
 
@@ -2015,6 +2020,7 @@ void AMyBondageLifeCharacter::ApplyOutfits()
 	RefreshMeshPlacement();
 	ApplySkin();
 	ApplyBodyPartHiding();
+	OnVisualRefreshFinished.Broadcast();
 	// 避免拿到隐藏逻辑写入的透明材质。
 }
 

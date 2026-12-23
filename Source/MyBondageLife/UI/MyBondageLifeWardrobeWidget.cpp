@@ -24,6 +24,7 @@
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/Border.h"
+#include "Components/BorderSlot.h"
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
@@ -704,6 +705,22 @@ void UMyBondageLifeWardrobeWidget::NativeTick(const FGeometry& MyGeometry, float
 		return;
 	}
 
+	if (bCharacterPreviewLoadingVisible)
+	{
+		if (bCharacterPreviewRefreshing)
+		{
+			CharacterPreviewRevealDelay = 0.0f;
+		}
+		else
+		{
+			CharacterPreviewRevealDelay -= InDeltaTime;
+			if (CharacterPreviewRevealDelay <= 0.0f)
+			{
+				ShowCharacterPreviewLoading(false);
+			}
+		}
+	}
+
 	UpdateCharacterPreviewRenderTarget();
 
 	CharacterPreviewRefreshTimer -= InDeltaTime;
@@ -764,11 +781,50 @@ void UMyBondageLifeWardrobeWidget::EnsureCharacterPreview()
 
 	if (!CharacterPreviewImage)
 	{
+		CharacterPreviewRootOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("W_CharacterPreviewRoot"));
 		CharacterPreviewImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("W_CharacterPreview"));
-		if (CharacterPreviewImage)
+		CharacterPreviewLoadingCover = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("W_CharacterPreviewLoading"));
+
+		if (CharacterPreviewRootOverlay)
 		{
-			CharacterPreviewImage->SetVisibility(ESlateVisibility::Collapsed);
-			ShowBorder->SetContent(CharacterPreviewImage);
+			if (CharacterPreviewImage)
+			{
+				CharacterPreviewImage->SetVisibility(ESlateVisibility::Collapsed);
+				CharacterPreviewRootOverlay->AddChild(CharacterPreviewImage);
+			}
+
+			if (CharacterPreviewLoadingCover)
+			{
+				FSlateBrush CoverBrush;
+				CoverBrush.DrawAs = ESlateBrushDrawType::RoundedBox;
+				CoverBrush.TintColor = FSlateColor(FLinearColor(0.86f, 0.82f, 0.74f, 1.0f));
+				CoverBrush.OutlineSettings.CornerRadii = FVector4(35.0f, 35.0f, 35.0f, 35.0f);
+				CoverBrush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+				CharacterPreviewLoadingCover->SetBrush(CoverBrush);
+				CharacterPreviewLoadingCover->SetVisibility(ESlateVisibility::Collapsed);
+
+				if (UTextBlock* LoadingLabel = WidgetTree->ConstructWidget<UTextBlock>(
+					UTextBlock::StaticClass(), TEXT("W_CharacterPreviewLoadingLabel")))
+				{
+					LoadingLabel->SetText(FText::FromString(TEXT("刷新中...")));
+					LoadingLabel->SetColorAndOpacity(FSlateColor(FLinearColor(0.18f, 0.16f, 0.14f, 1.0f)));
+					LoadingLabel->SetJustification(ETextJustify::Center);
+					LoadingLabel->SetFont(MyBondageLifeUI::Font(30));
+
+					if (UPanelSlot* ContentSlot = CharacterPreviewLoadingCover->SetContent(LoadingLabel))
+					{
+						if (UBorderSlot* BorderSlot = Cast<UBorderSlot>(ContentSlot))
+						{
+							BorderSlot->SetHorizontalAlignment(HAlign_Center);
+							BorderSlot->SetVerticalAlignment(VAlign_Center);
+						}
+					}
+				}
+
+				CharacterPreviewRootOverlay->AddChild(CharacterPreviewLoadingCover);
+			}
+
+			ShowBorder->SetContent(CharacterPreviewRootOverlay);
 		}
 	}
 
@@ -951,10 +1007,16 @@ void UMyBondageLifeWardrobeWidget::SetCharacterPreviewActive(bool bActive)
 		}
 		UpdateCharacterPreviewLights();
 		UpdateCharacterPreviewBackground();
+		bCharacterPreviewRefreshing = false;
+		CharacterPreviewRevealDelay = 0.0f;
+		ShowCharacterPreviewLoading(false);
 		return;
 	}
 
 	EnsureCharacterPreview();
+	bCharacterPreviewRefreshing = false;
+	CharacterPreviewRevealDelay = 0.0f;
+	ShowCharacterPreviewLoading(false);
 
 	USceneCaptureComponent2D* Capture = CharacterPreviewCapture
 		? CharacterPreviewCapture->GetCaptureComponent2D() : nullptr;
@@ -977,17 +1039,88 @@ void UMyBondageLifeWardrobeWidget::RefreshCharacterPreviewTarget()
 	AMyBondageLifeCharacter* NewTarget = FindCharacterPreviewTarget();
 	if (CharacterPreviewTarget.Get() != NewTarget)
 	{
-		CharacterPreviewTarget = NewTarget;
-		RefreshCharacterPreviewComponents();
-		UpdateCharacterPreviewCamera();
-		UpdateCharacterPreviewLights();
-		UpdateCharacterPreviewBackground();
+		BindCharacterPreviewTarget(NewTarget);
 	}
 
 	if (CharacterPreviewImage)
 	{
+		const bool bShowImage = NewTarget && !bCharacterPreviewLoadingVisible;
 		CharacterPreviewImage->SetVisibility(
-			NewTarget ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+			bShowImage ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	}
+}
+
+void UMyBondageLifeWardrobeWidget::BindCharacterPreviewTarget(AMyBondageLifeCharacter* NewTarget)
+{
+	AMyBondageLifeCharacter* OldTarget = CharacterPreviewTarget.Get();
+	if (OldTarget == NewTarget)
+	{
+		return;
+	}
+
+	if (OldTarget)
+	{
+		OldTarget->OnVisualRefreshStarted.RemoveAll(this);
+		OldTarget->OnVisualRefreshFinished.RemoveAll(this);
+	}
+
+	CharacterPreviewTarget = NewTarget;
+	if (NewTarget)
+	{
+		NewTarget->OnVisualRefreshStarted.AddUObject(
+			this, &UMyBondageLifeWardrobeWidget::HandleCharacterVisualRefreshStarted);
+		NewTarget->OnVisualRefreshFinished.AddUObject(
+			this, &UMyBondageLifeWardrobeWidget::HandleCharacterVisualRefreshFinished);
+	}
+
+	bCharacterPreviewRefreshing = false;
+	CharacterPreviewRevealDelay = 0.0f;
+	ShowCharacterPreviewLoading(false);
+
+	RefreshCharacterPreviewComponents();
+	UpdateCharacterPreviewCamera();
+	UpdateCharacterPreviewLights();
+	UpdateCharacterPreviewBackground();
+}
+
+void UMyBondageLifeWardrobeWidget::HandleCharacterVisualRefreshStarted()
+{
+	if (!bCharacterPreviewActive)
+	{
+		return;
+	}
+
+	bCharacterPreviewRefreshing = true;
+	CharacterPreviewRevealDelay = 0.0f;
+	ShowCharacterPreviewLoading(true);
+}
+
+void UMyBondageLifeWardrobeWidget::HandleCharacterVisualRefreshFinished()
+{
+	if (!bCharacterPreviewActive)
+	{
+		return;
+	}
+
+	bCharacterPreviewRefreshing = false;
+	// Keep the cover up briefly so the capture has rendered the completed model.
+	CharacterPreviewRevealDelay = 0.15f;
+	ShowCharacterPreviewLoading(true);
+}
+
+void UMyBondageLifeWardrobeWidget::ShowCharacterPreviewLoading(bool bVisible)
+{
+	bCharacterPreviewLoadingVisible = bVisible;
+	if (CharacterPreviewLoadingCover)
+	{
+		CharacterPreviewLoadingCover->SetVisibility(
+			bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	if (CharacterPreviewImage)
+	{
+		const bool bShowImage = !bVisible && CharacterPreviewTarget.IsValid();
+		CharacterPreviewImage->SetVisibility(
+			bShowImage ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	}
 }
 
@@ -1249,6 +1382,12 @@ void UMyBondageLifeWardrobeWidget::DestroyCharacterPreview()
 {
 	bCharacterPreviewActive = false;
 
+	if (AMyBondageLifeCharacter* OldTarget = CharacterPreviewTarget.Get())
+	{
+		OldTarget->OnVisualRefreshStarted.RemoveAll(this);
+		OldTarget->OnVisualRefreshFinished.RemoveAll(this);
+	}
+
 	if (CharacterPreviewCapture)
 	{
 		if (USceneCaptureComponent2D* Capture = CharacterPreviewCapture->GetCaptureComponent2D())
@@ -1293,13 +1432,18 @@ void UMyBondageLifeWardrobeWidget::DestroyCharacterPreview()
 		CharacterPreviewBackground = nullptr;
 	}
 
-	if (ShowBorder && CharacterPreviewImage)
+	if (ShowBorder && CharacterPreviewRootOverlay)
 	{
 		ShowBorder->SetContent(nullptr);
 	}
+	CharacterPreviewRootOverlay = nullptr;
+	CharacterPreviewLoadingCover = nullptr;
 	CharacterPreviewImage = nullptr;
 	CharacterPreviewRenderTarget = nullptr;
 	CharacterPreviewTarget = nullptr;
+	bCharacterPreviewRefreshing = false;
+	bCharacterPreviewLoadingVisible = false;
+	CharacterPreviewRevealDelay = 0.0f;
 	CharacterPreviewWidth = 0;
 	CharacterPreviewHeight = 0;
 	CharacterPreviewRefreshTimer = 0.0f;
