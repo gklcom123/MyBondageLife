@@ -24,7 +24,6 @@
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/Border.h"
-#include "Components/BorderSlot.h"
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
@@ -661,6 +660,10 @@ void UMyBondageLifeWardrobeWidget::NativeConstruct()
 	{
 		ShowCanvas->SetVisibility(ESlateVisibility::Collapsed);
 	}
+	if (ShowMask)
+	{
+		ShowMask->SetVisibility(ESlateVisibility::Hidden);
+	}
 	SetCharacterPreviewActive(false);
 }
 
@@ -777,50 +780,11 @@ void UMyBondageLifeWardrobeWidget::EnsureCharacterPreview()
 
 	if (!CharacterPreviewImage)
 	{
-		CharacterPreviewRootOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("W_CharacterPreviewRoot"));
 		CharacterPreviewImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("W_CharacterPreview"));
-		CharacterPreviewLoadingCover = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("W_CharacterPreviewLoading"));
-
-		if (CharacterPreviewRootOverlay)
+		if (CharacterPreviewImage)
 		{
-			if (CharacterPreviewImage)
-			{
-				CharacterPreviewImage->SetVisibility(ESlateVisibility::Collapsed);
-				CharacterPreviewRootOverlay->AddChild(CharacterPreviewImage);
-			}
-
-			if (CharacterPreviewLoadingCover)
-			{
-				FSlateBrush CoverBrush;
-				CoverBrush.DrawAs = ESlateBrushDrawType::RoundedBox;
-				CoverBrush.TintColor = FSlateColor(FLinearColor(0.86f, 0.82f, 0.74f, 1.0f));
-				CoverBrush.OutlineSettings.CornerRadii = FVector4(35.0f, 35.0f, 35.0f, 35.0f);
-				CoverBrush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
-				CharacterPreviewLoadingCover->SetBrush(CoverBrush);
-				CharacterPreviewLoadingCover->SetVisibility(ESlateVisibility::Collapsed);
-
-				if (UTextBlock* LoadingLabel = WidgetTree->ConstructWidget<UTextBlock>(
-					UTextBlock::StaticClass(), TEXT("W_CharacterPreviewLoadingLabel")))
-				{
-					LoadingLabel->SetText(FText::FromString(TEXT("刷新中...")));
-					LoadingLabel->SetColorAndOpacity(FSlateColor(FLinearColor(0.18f, 0.16f, 0.14f, 1.0f)));
-					LoadingLabel->SetJustification(ETextJustify::Center);
-					LoadingLabel->SetFont(MyBondageLifeUI::Font(30));
-
-					if (UPanelSlot* ContentSlot = CharacterPreviewLoadingCover->SetContent(LoadingLabel))
-					{
-						if (UBorderSlot* BorderSlot = Cast<UBorderSlot>(ContentSlot))
-						{
-							BorderSlot->SetHorizontalAlignment(HAlign_Center);
-							BorderSlot->SetVerticalAlignment(VAlign_Center);
-						}
-					}
-				}
-
-				CharacterPreviewRootOverlay->AddChild(CharacterPreviewLoadingCover);
-			}
-
-			ShowBorder->SetContent(CharacterPreviewRootOverlay);
+			CharacterPreviewImage->SetVisibility(ESlateVisibility::Collapsed);
+			ShowBorder->SetContent(CharacterPreviewImage);
 		}
 	}
 
@@ -1117,10 +1081,9 @@ void UMyBondageLifeWardrobeWidget::HandleCharacterVisualRefreshFinished()
 void UMyBondageLifeWardrobeWidget::ShowCharacterPreviewLoading(bool bVisible)
 {
 	bCharacterPreviewLoadingVisible = bVisible;
-	if (CharacterPreviewLoadingCover)
+	if (ShowMask)
 	{
-		CharacterPreviewLoadingCover->SetVisibility(
-			bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		ShowMask->SetVisibility(bVisible ? ESlateVisibility::Visible : ESlateVisibility::Hidden);
 	}
 	if (CharacterPreviewImage)
 	{
@@ -1438,12 +1401,10 @@ void UMyBondageLifeWardrobeWidget::DestroyCharacterPreview()
 		CharacterPreviewBackground = nullptr;
 	}
 
-	if (ShowBorder && CharacterPreviewRootOverlay)
+	if (ShowBorder && CharacterPreviewImage)
 	{
 		ShowBorder->SetContent(nullptr);
 	}
-	CharacterPreviewRootOverlay = nullptr;
-	CharacterPreviewLoadingCover = nullptr;
 	CharacterPreviewImage = nullptr;
 	CharacterPreviewRenderTarget = nullptr;
 	CharacterPreviewTarget = nullptr;
@@ -3546,6 +3507,7 @@ bool UMyBondageLifeWardrobeWidget::TryAdoptBlueprintLayout()
 	PanelBorder = ExistingPanel;
 	ShowCanvas = FindEither<UCanvasPanel>(WidgetTree, TEXT("W_Show"), TEXT("WardrobeShow"));
 	ShowBorder = FindEither<UBorder>(WidgetTree, TEXT("W_Show_Border"), TEXT("WardrobeShowBorder"));
+	ShowMask = FindEither<UBorder>(WidgetTree, TEXT("W_Show_Mask"), TEXT("WardrobeShowMask"));
 
 	BodyPage = FindEither<UCanvasPanel>(WidgetTree, TEXT("W_Page_Body"), TEXT("WardrobeBodyPage"));
 	AppearancePage = FindEither<UCanvasPanel>(WidgetTree, TEXT("W_Page_Appearance"), TEXT("WardrobeAppearancePage"));

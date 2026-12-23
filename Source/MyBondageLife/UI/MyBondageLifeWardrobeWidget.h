@@ -10,7 +10,6 @@ class UBorder;
 class UButton;
 class UCanvasPanel;
 class UImage;
-class UOverlay;
 class UEditableTextBox;
 class UTextBlock;
 class UTexture2D;
@@ -686,10 +685,7 @@ protected:
 	TObjectPtr<UImage> CharacterPreviewImage;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UOverlay> CharacterPreviewRootOverlay;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UBorder> CharacterPreviewLoadingCover;
+	TObjectPtr<UBorder> ShowMask;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTarget2D> CharacterPreviewRenderTarget;
