@@ -123,6 +123,7 @@ protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual FReply NativeOnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 
 	/** Live 3D preview shown inside W_Show_Border while the wardrobe is open. */
 	void EnsureCharacterPreview();
@@ -691,6 +692,7 @@ protected:
 	TWeakObjectPtr<AMyBondageLifeCharacter> CharacterPreviewTarget;
 	bool bCharacterPreviewActive = false;
 	float CharacterPreviewRefreshTimer = 0.0f;
+	float CharacterPreviewOrbitYaw = 8.0f;
 	int32 CharacterPreviewWidth = 0;
 	int32 CharacterPreviewHeight = 0;
 };

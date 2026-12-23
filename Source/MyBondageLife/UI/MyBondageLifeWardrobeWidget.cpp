@@ -47,6 +47,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "MyBondageLife.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Input/Reply.h"
 
 #include "Core/MyBondageLifeMakeupCatalog.h"
 
@@ -713,6 +714,21 @@ void UMyBondageLifeWardrobeWidget::NativeTick(const FGeometry& MyGeometry, float
 	UpdateCharacterPreviewLights();
 }
 
+FReply UMyBondageLifeWardrobeWidget::NativeOnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
+{
+	if (bCharacterPreviewActive && ShowBorder && CharacterPreviewTarget.IsValid()
+		&& ShowBorder->GetCachedGeometry().IsUnderLocation(InMouseEvent.GetScreenSpacePosition()))
+	{
+		CharacterPreviewOrbitYaw = FMath::UnwindDegrees(
+			CharacterPreviewOrbitYaw + InMouseEvent.GetWheelDelta() * 15.0f);
+		UpdateCharacterPreviewCamera();
+		UpdateCharacterPreviewLights();
+		return FReply::Handled();
+	}
+
+	return Super::NativeOnMouseWheel(InGeometry, InMouseEvent);
+}
+
 AMyBondageLifeCharacter* UMyBondageLifeWardrobeWidget::FindCharacterPreviewTarget()
 {
 	if (bFriendMode && !FriendAccount.IsEmpty())
@@ -971,7 +987,7 @@ void UMyBondageLifeWardrobeWidget::UpdateCharacterPreviewRenderTarget()
 		CharacterPreviewRenderTarget = NewObject<UTextureRenderTarget2D>(
 			this, TEXT("WardrobeCharacterPreviewRT"));
 		CharacterPreviewRenderTarget->RenderTargetFormat = RTF_RGBA8_SRGB;
-		CharacterPreviewRenderTarget->ClearColor = FLinearColor(0.06f, 0.07f, 0.09f, 1.0f);
+		CharacterPreviewRenderTarget->ClearColor = FLinearColor(0.86f, 0.82f, 0.74f, 1.0f);
 		CharacterPreviewRenderTarget->bAutoGenerateMips = false;
 		CharacterPreviewRenderTarget->InitAutoFormat(Width, Height);
 		CharacterPreviewRenderTarget->UpdateResourceImmediate(true);
@@ -1029,9 +1045,10 @@ void UMyBondageLifeWardrobeWidget::UpdateCharacterPreviewCamera()
 	const FVector Forward = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
 	const FVector Right = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
 	const FVector Center = Target->GetActorLocation();
+	const float OrbitRadians = FMath::DegreesToRadians(CharacterPreviewOrbitYaw);
+	const FVector ToCamera = Forward * FMath::Cos(OrbitRadians) + Right * FMath::Sin(OrbitRadians);
 	const FVector CameraLocation = Center
-		+ Forward * Distance
-		+ Right * (Distance * 0.14f)
+		+ ToCamera * Distance
 		+ FVector::UpVector * (HalfHeight * 0.08f);
 	const FRotator CameraRotation = (Center - CameraLocation).Rotation();
 
@@ -1076,19 +1093,22 @@ void UMyBondageLifeWardrobeWidget::UpdateCharacterPreviewLights()
 	const FVector Forward = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
 	const FVector Right = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
 	const FVector Center = Target->GetActorLocation();
+	const float OrbitRadians = FMath::DegreesToRadians(CharacterPreviewOrbitYaw);
+	const FVector ToCamera = Forward * FMath::Cos(OrbitRadians) + Right * FMath::Sin(OrbitRadians);
+	const FVector ViewRight = FVector::CrossProduct(ToCamera, FVector::UpVector).GetSafeNormal();
 
 	if (CharacterPreviewKeyLight)
 	{
 		CharacterPreviewKeyLight->SetActorLocation(Center
-			+ Forward * (HalfHeight * 2.0f)
-			- Right * (HalfHeight * 0.7f)
+			+ ToCamera * (HalfHeight * 2.0f)
+			- ViewRight * (HalfHeight * 0.7f)
 			+ FVector::UpVector * (HalfHeight * 0.7f));
 	}
 	if (CharacterPreviewFillLight)
 	{
 		CharacterPreviewFillLight->SetActorLocation(Center
-			+ Forward * (HalfHeight * 1.8f)
-			+ Right * (HalfHeight * 0.8f)
+			+ ToCamera * (HalfHeight * 1.8f)
+			+ ViewRight * (HalfHeight * 0.8f)
 			+ FVector::UpVector * (HalfHeight * 0.15f));
 	}
 }
@@ -1373,6 +1393,7 @@ void UMyBondageLifeWardrobeWidget::SetPanelOpen(bool bOpen)
 		RefreshRestraintSlots();
 		RefreshAutoCancelAllOutfitButton();
 		CloseRestraintPicker();
+		CharacterPreviewOrbitYaw = 8.0f;
 		SetCharacterPreviewActive(true);
 	}
 
@@ -2195,6 +2216,7 @@ void UMyBondageLifeWardrobeWidget::ResetToOwnMode()
 	RefreshLockBadges();
 	RefreshLockActionButton();
 	RefreshAutoCancelAllOutfitButton();
+	CharacterPreviewOrbitYaw = 8.0f;
 	RefreshCharacterPreviewTarget();
 }
 
@@ -3139,6 +3161,7 @@ void UMyBondageLifeWardrobeWidget::EnterFriendMode(const FString& InAccount)
 			OutfitAccount->RefreshOutfitsForAccount(FriendAccount);
 		}
 	}
+	CharacterPreviewOrbitYaw = 8.0f;
 	RefreshCharacterPreviewTarget();
 }
 void UMyBondageLifeWardrobeWidget::SyncViewedAccount()
