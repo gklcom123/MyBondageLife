@@ -2245,7 +2245,7 @@ void AMyBondageLifeCharacter::ServerPlayHandItemAction_Implementation(AMyBondage
 		return;
 	}
 	const float Now = World->GetTimeSeconds();
-	if (LastHandItemActionTime >= 0.0f && (Now - LastHandItemActionTime) < 10.0f)
+	if (LastHandItemActionTime >= 0.0f && (Now - LastHandItemActionTime) < 3.0f)
 	{
 		return;
 	}

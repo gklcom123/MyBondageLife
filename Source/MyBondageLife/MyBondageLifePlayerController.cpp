@@ -1315,7 +1315,7 @@ void AMyBondageLifePlayerController::ExecuteHandItemInteraction(int32 Interactio
 		OwnCharacter->SetActorRotation(FRotator(0.0f, Delta.Rotation().Yaw, 0.0f));
 	}
 
-	HandItemCooldownEndTime = Now + 10.0;
+	HandItemCooldownEndTime = Now + 3.0;
 	OwnCharacter->ServerPlayHandItemAction(Target, InteractionType);
 }
 
