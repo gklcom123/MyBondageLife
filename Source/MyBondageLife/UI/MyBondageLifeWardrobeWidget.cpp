@@ -895,11 +895,13 @@ void UMyBondageLifeWardrobeWidget::EnsureCharacterPreviewBackground()
 		return;
 	}
 
+	// AStaticMeshActor defaults to Static mobility. SetStaticMesh is rejected on a
+	// static component at runtime, so make it movable before assigning the mesh.
+	MeshComponent->SetMobility(EComponentMobility::Movable);
 	if (UStaticMesh* PlaneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")))
 	{
 		MeshComponent->SetStaticMesh(PlaneMesh);
 	}
-	MeshComponent->SetMobility(EComponentMobility::Movable);
 	MeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	MeshComponent->SetGenerateOverlapEvents(false);
 	MeshComponent->SetCastShadow(false);
