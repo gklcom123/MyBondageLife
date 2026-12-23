@@ -17,6 +17,7 @@ class UTextureRenderTarget2D;
 class AMyBondageLifeCharacter;
 class ASceneCapture2D;
 class APointLight;
+class AStaticMeshActor;
 
 class UMyBondageLifeWardrobeWidget;
 class UMyBondageLifeBodyPresetMenu;
@@ -128,12 +129,14 @@ protected:
 	/** Live 3D preview shown inside W_Show_Border while the wardrobe is open. */
 	void EnsureCharacterPreview();
 	void EnsureCharacterPreviewLights();
+	void EnsureCharacterPreviewBackground();
 	void SetCharacterPreviewActive(bool bActive);
 	void RefreshCharacterPreviewTarget();
 	void RefreshCharacterPreviewComponents();
 	void UpdateCharacterPreviewRenderTarget();
 	void UpdateCharacterPreviewCamera();
 	void UpdateCharacterPreviewLights();
+	void UpdateCharacterPreviewBackground();
 	void DestroyCharacterPreview();
 	AMyBondageLifeCharacter* FindCharacterPreviewTarget();
 
@@ -688,6 +691,9 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<APointLight> CharacterPreviewFillLight;
+
+	UPROPERTY(Transient)
+	TObjectPtr<AStaticMeshActor> CharacterPreviewBackground;
 
 	TWeakObjectPtr<AMyBondageLifeCharacter> CharacterPreviewTarget;
 	bool bCharacterPreviewActive = false;

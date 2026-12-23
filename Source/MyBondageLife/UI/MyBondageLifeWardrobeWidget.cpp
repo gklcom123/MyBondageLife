@@ -44,7 +44,11 @@
 #include "Engine/Texture2D.h"
 #include "Engine/SceneCapture2D.h"
 #include "Engine/PointLight.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "MyBondageLife.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Input/Reply.h"
@@ -712,6 +716,7 @@ void UMyBondageLifeWardrobeWidget::NativeTick(const FGeometry& MyGeometry, float
 
 	UpdateCharacterPreviewCamera();
 	UpdateCharacterPreviewLights();
+	UpdateCharacterPreviewBackground();
 }
 
 FReply UMyBondageLifeWardrobeWidget::NativeOnMouseWheel(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
@@ -723,6 +728,7 @@ FReply UMyBondageLifeWardrobeWidget::NativeOnMouseWheel(const FGeometry& InGeome
 			CharacterPreviewOrbitYaw + InMouseEvent.GetWheelDelta() * 15.0f);
 		UpdateCharacterPreviewCamera();
 		UpdateCharacterPreviewLights();
+		UpdateCharacterPreviewBackground();
 		return FReply::Handled();
 	}
 
@@ -805,6 +811,7 @@ void UMyBondageLifeWardrobeWidget::EnsureCharacterPreview()
 	}
 
 	EnsureCharacterPreviewLights();
+	EnsureCharacterPreviewBackground();
 
 	if (CharacterPreviewCapture)
 	{
@@ -862,6 +869,70 @@ void UMyBondageLifeWardrobeWidget::EnsureCharacterPreviewLights()
 	SpawnLight(CharacterPreviewFillLight, 1300.0f, 300.0f, FLinearColor(0.78f, 0.86f, 1.0f));
 }
 
+void UMyBondageLifeWardrobeWidget::EnsureCharacterPreviewBackground()
+{
+	if (CharacterPreviewBackground || !GetWorld())
+	{
+		return;
+	}
+
+	FActorSpawnParameters Params;
+	Params.Owner = GetOwningPlayer();
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	CharacterPreviewBackground = GetWorld()->SpawnActor<AStaticMeshActor>(
+		FVector::ZeroVector, FRotator::ZeroRotator, Params);
+	if (!CharacterPreviewBackground)
+	{
+		return;
+	}
+
+	CharacterPreviewBackground->SetReplicates(false);
+	CharacterPreviewBackground->SetCanBeDamaged(false);
+
+	UStaticMeshComponent* MeshComponent = CharacterPreviewBackground->GetStaticMeshComponent();
+	if (!MeshComponent)
+	{
+		return;
+	}
+
+	if (UStaticMesh* PlaneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")))
+	{
+		MeshComponent->SetStaticMesh(PlaneMesh);
+	}
+	MeshComponent->SetMobility(EComponentMobility::Movable);
+	MeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	MeshComponent->SetGenerateOverlapEvents(false);
+	MeshComponent->SetCastShadow(false);
+	MeshComponent->SetVisibleInSceneCaptureOnly(true);
+
+	UMaterialInterface* BackgroundMaterial = LoadObject<UMaterialInterface>(nullptr,
+		TEXT("/Game/UI/M_WardrobePreviewBackground.M_WardrobePreviewBackground"));
+	if (!BackgroundMaterial)
+	{
+		BackgroundMaterial = LoadObject<UMaterialInterface>(nullptr,
+			TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	}
+	if (BackgroundMaterial)
+	{
+		if (UMaterialInstanceDynamic* BackgroundMID = UMaterialInstanceDynamic::Create(BackgroundMaterial, this))
+		{
+			BackgroundMID->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.86f, 0.82f, 0.74f, 1.0f));
+			if (BackgroundMaterial->GetPathName().Contains(TEXT("BasicShapeMaterial")))
+			{
+				BackgroundMID->SetScalarParameterValue(TEXT("Roughness"), 1.0f);
+			}
+			MeshComponent->SetMaterial(0, BackgroundMID);
+		}
+		else
+		{
+			MeshComponent->SetMaterial(0, BackgroundMaterial);
+		}
+	}
+
+	CharacterPreviewBackground->SetActorScale3D(FVector(20.0f, 20.0f, 1.0f));
+	MeshComponent->SetVisibility(true);
+}
+
 void UMyBondageLifeWardrobeWidget::SetCharacterPreviewActive(bool bActive)
 {
 	bCharacterPreviewActive = bActive;
@@ -876,6 +947,7 @@ void UMyBondageLifeWardrobeWidget::SetCharacterPreviewActive(bool bActive)
 			}
 		}
 		UpdateCharacterPreviewLights();
+		UpdateCharacterPreviewBackground();
 		return;
 	}
 
@@ -893,6 +965,7 @@ void UMyBondageLifeWardrobeWidget::SetCharacterPreviewActive(bool bActive)
 	RefreshCharacterPreviewComponents();
 	UpdateCharacterPreviewCamera();
 	UpdateCharacterPreviewLights();
+	UpdateCharacterPreviewBackground();
 	Capture->bCaptureEveryFrame = true;
 }
 
@@ -905,6 +978,7 @@ void UMyBondageLifeWardrobeWidget::RefreshCharacterPreviewTarget()
 		RefreshCharacterPreviewComponents();
 		UpdateCharacterPreviewCamera();
 		UpdateCharacterPreviewLights();
+		UpdateCharacterPreviewBackground();
 	}
 
 	if (CharacterPreviewImage)
@@ -925,6 +999,14 @@ void UMyBondageLifeWardrobeWidget::RefreshCharacterPreviewComponents()
 
 	Capture->PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
 	Capture->ClearShowOnlyComponents();
+
+	if (CharacterPreviewBackground)
+	{
+		if (UStaticMeshComponent* BackgroundComponent = CharacterPreviewBackground->GetStaticMeshComponent())
+		{
+			Capture->ShowOnlyComponent(BackgroundComponent);
+		}
+	}
 
 	AMyBondageLifeCharacter* Target = CharacterPreviewTarget.Get();
 	if (!Target)
@@ -1057,6 +1139,45 @@ void UMyBondageLifeWardrobeWidget::UpdateCharacterPreviewCamera()
 		2.0f * FMath::Atan(FMath::Tan(HalfVerticalFov) * Aspect));
 }
 
+void UMyBondageLifeWardrobeWidget::UpdateCharacterPreviewBackground()
+{
+	if (!CharacterPreviewBackground)
+	{
+		return;
+	}
+
+	UStaticMeshComponent* MeshComponent = CharacterPreviewBackground->GetStaticMeshComponent();
+	if (!MeshComponent)
+	{
+		return;
+	}
+
+	AMyBondageLifeCharacter* Target = CharacterPreviewTarget.Get();
+	const bool bShowBackground = bCharacterPreviewActive && Target != nullptr;
+	MeshComponent->SetVisibility(bShowBackground);
+	if (!bShowBackground)
+	{
+		return;
+	}
+
+	float HalfHeight = 96.0f;
+	if (const UCapsuleComponent* Capsule = Target->GetCapsuleComponent())
+	{
+		HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+	}
+
+	const FRotator YawRotation(0.0f, Target->GetActorRotation().Yaw, 0.0f);
+	const FVector Forward = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
+	const FVector Right = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
+	const FVector Center = Target->GetActorLocation();
+	const float OrbitRadians = FMath::DegreesToRadians(CharacterPreviewOrbitYaw);
+	const FVector ToCamera = Forward * FMath::Cos(OrbitRadians) + Right * FMath::Sin(OrbitRadians);
+
+	const FVector PlaneLocation = Center - ToCamera * (HalfHeight * 3.0f);
+	const FRotator PlaneRotation = FRotationMatrix::MakeFromZ(ToCamera).Rotator();
+	CharacterPreviewBackground->SetActorLocationAndRotation(PlaneLocation, PlaneRotation);
+}
+
 void UMyBondageLifeWardrobeWidget::UpdateCharacterPreviewLights()
 {
 	AMyBondageLifeCharacter* Target = CharacterPreviewTarget.Get();
@@ -1150,6 +1271,15 @@ void UMyBondageLifeWardrobeWidget::DestroyCharacterPreview()
 	};
 	DestroyLight(CharacterPreviewKeyLight);
 	DestroyLight(CharacterPreviewFillLight);
+
+	if (CharacterPreviewBackground)
+	{
+		if (IsValid(CharacterPreviewBackground))
+		{
+			CharacterPreviewBackground->Destroy();
+		}
+		CharacterPreviewBackground = nullptr;
+	}
 
 	if (ShowBorder && CharacterPreviewImage)
 	{
