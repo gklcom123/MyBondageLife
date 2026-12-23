@@ -713,6 +713,7 @@ protected:
 	bool bCharacterPreviewActive = false;
 	bool bCharacterPreviewRefreshing = false;
 	bool bCharacterPreviewLoadingVisible = false;
+	float CharacterPreviewMinimumVisibleTime = 0.0f;
 	float CharacterPreviewRevealDelay = 0.0f;
 	float CharacterPreviewRefreshTimer = 0.0f;
 	float CharacterPreviewOrbitYaw = 8.0f;

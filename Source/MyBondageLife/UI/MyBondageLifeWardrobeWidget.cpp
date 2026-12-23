@@ -707,17 +707,13 @@ void UMyBondageLifeWardrobeWidget::NativeTick(const FGeometry& MyGeometry, float
 
 	if (bCharacterPreviewLoadingVisible)
 	{
-		if (bCharacterPreviewRefreshing)
+		CharacterPreviewMinimumVisibleTime = FMath::Max(0.0f, CharacterPreviewMinimumVisibleTime - InDeltaTime);
+		CharacterPreviewRevealDelay = FMath::Max(0.0f, CharacterPreviewRevealDelay - InDeltaTime);
+		if (!bCharacterPreviewRefreshing
+			&& CharacterPreviewMinimumVisibleTime <= 0.0f
+			&& CharacterPreviewRevealDelay <= 0.0f)
 		{
-			CharacterPreviewRevealDelay = 0.0f;
-		}
-		else
-		{
-			CharacterPreviewRevealDelay -= InDeltaTime;
-			if (CharacterPreviewRevealDelay <= 0.0f)
-			{
-				ShowCharacterPreviewLoading(false);
-			}
+			ShowCharacterPreviewLoading(false);
 		}
 	}
 
@@ -1008,6 +1004,7 @@ void UMyBondageLifeWardrobeWidget::SetCharacterPreviewActive(bool bActive)
 		UpdateCharacterPreviewLights();
 		UpdateCharacterPreviewBackground();
 		bCharacterPreviewRefreshing = false;
+		CharacterPreviewMinimumVisibleTime = 0.0f;
 		CharacterPreviewRevealDelay = 0.0f;
 		ShowCharacterPreviewLoading(false);
 		return;
@@ -1015,6 +1012,7 @@ void UMyBondageLifeWardrobeWidget::SetCharacterPreviewActive(bool bActive)
 
 	EnsureCharacterPreview();
 	bCharacterPreviewRefreshing = false;
+	CharacterPreviewMinimumVisibleTime = 0.0f;
 	CharacterPreviewRevealDelay = 0.0f;
 	ShowCharacterPreviewLoading(false);
 
@@ -1074,6 +1072,7 @@ void UMyBondageLifeWardrobeWidget::BindCharacterPreviewTarget(AMyBondageLifeChar
 	}
 
 	bCharacterPreviewRefreshing = false;
+	CharacterPreviewMinimumVisibleTime = 0.0f;
 	CharacterPreviewRevealDelay = 0.0f;
 	ShowCharacterPreviewLoading(false);
 
@@ -1092,7 +1091,11 @@ void UMyBondageLifeWardrobeWidget::HandleCharacterVisualRefreshStarted()
 
 	bCharacterPreviewRefreshing = true;
 	CharacterPreviewRevealDelay = 0.0f;
-	ShowCharacterPreviewLoading(true);
+	CharacterPreviewMinimumVisibleTime = FMath::Max(CharacterPreviewMinimumVisibleTime, 1.0f);
+	if (!bCharacterPreviewLoadingVisible)
+	{
+		ShowCharacterPreviewLoading(true);
+	}
 }
 
 void UMyBondageLifeWardrobeWidget::HandleCharacterVisualRefreshFinished()
@@ -1105,7 +1108,10 @@ void UMyBondageLifeWardrobeWidget::HandleCharacterVisualRefreshFinished()
 	bCharacterPreviewRefreshing = false;
 	// Keep the cover up briefly so the capture has rendered the completed model.
 	CharacterPreviewRevealDelay = 0.15f;
-	ShowCharacterPreviewLoading(true);
+	if (!bCharacterPreviewLoadingVisible)
+	{
+		ShowCharacterPreviewLoading(true);
+	}
 }
 
 void UMyBondageLifeWardrobeWidget::ShowCharacterPreviewLoading(bool bVisible)
@@ -1443,6 +1449,7 @@ void UMyBondageLifeWardrobeWidget::DestroyCharacterPreview()
 	CharacterPreviewTarget = nullptr;
 	bCharacterPreviewRefreshing = false;
 	bCharacterPreviewLoadingVisible = false;
+	CharacterPreviewMinimumVisibleTime = 0.0f;
 	CharacterPreviewRevealDelay = 0.0f;
 	CharacterPreviewWidth = 0;
 	CharacterPreviewHeight = 0;
