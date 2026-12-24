@@ -2062,6 +2062,7 @@ void AMyBondageLifeCharacter::ApplyHandItem()
 	HandItemInteractionType = 0;
 	bHandItemInteractionApplied = false;
 	bHandItemInteractionPropertyWarned = false;
+	SetInHandItemAnimFlag(!HandItemId.IsNone());
 	RefreshHandItemHoldAnimation();
 
 	USkeletalMeshComponent* BodyMesh = GetMesh();
@@ -2126,6 +2127,36 @@ void AMyBondageLifeCharacter::ApplyHandItem()
 	ApplyHandItemInteractionType(0);
 	UE_LOG(LogMyBondageLife, Log, TEXT("HandItem: applied '%s' AnimBP=%s."),
 		*HandItemId.ToString(), AnimClass ? *AnimClass->GetName() : TEXT("none"));
+}
+
+void AMyBondageLifeCharacter::SetInHandItemAnimFlag(bool bActive)
+{
+	bInHandItemAnimFlag = bActive;
+	InHandItemAnimFlagRetries = 0;
+	ApplyInHandItemAnimFlag();
+}
+
+void AMyBondageLifeCharacter::ApplyInHandItemAnimFlag()
+{
+	UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (Anim)
+	{
+		if (FBoolProperty* FlagProperty = FindFProperty<FBoolProperty>(
+			Anim->GetClass(), TEXT("InHandItem")))
+		{
+			FlagProperty->SetPropertyValue_InContainer(Anim, bInHandItemAnimFlag);
+			return;
+		}
+	}
+
+	// AnimBP / 变量可能晚一点才就绪，短时间重试几次。
+	if (InHandItemAnimFlagRetries < 20 && GetWorld())
+	{
+		++InHandItemAnimFlagRetries;
+		FTimerHandle RetryHandle;
+		GetWorld()->GetTimerManager().SetTimer(RetryHandle,
+			FTimerDelegate::CreateWeakLambda(this, [this]() { ApplyInHandItemAnimFlag(); }), 0.1f, false);
+	}
 }
 
 void AMyBondageLifeCharacter::RefreshHandItemHoldAnimation()

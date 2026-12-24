@@ -609,6 +609,8 @@ protected:
 	void OnRep_HandItem();
 
 	void ApplyHandItem();
+	void SetInHandItemAnimFlag(bool bActive);
+	void ApplyInHandItemAnimFlag();
 	void RefreshHandItemHoldAnimation();
 	void ApplyHandItemInteractionType(int32 Type);
 	void ResetHandItemInteractionType();
@@ -700,6 +702,8 @@ protected:
 	int32 HandItemInteractionType = 0;
 	bool bHandItemInteractionApplied = false;
 	bool bHandItemInteractionPropertyWarned = false;
+	bool bInHandItemAnimFlag = false;
+	int32 InHandItemAnimFlagRetries = 0;
 	FTimerHandle HandItemInteractionResetTimer;
 	float LastHandItemActionTime = -1000.0f;
 
