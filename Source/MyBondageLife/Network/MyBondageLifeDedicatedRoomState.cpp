@@ -2,7 +2,9 @@
 
 #include "MyBondageLifeGameMode.h"
 
+#include "Core/MyBondageLifeBgmCatalog.h"
 #include "Core/MyBondageLifeDoor.h"
+#include "Core/MyBondageLifeRoomBgmActor.h"
 #include "Dom/JsonObject.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -12,10 +14,96 @@
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
 #include "MyBondageLifeCharacter.h"
+#include "MyBondageLife.h"
 #include "Serialization/JsonSerializer.h"
+
+void AMyBondageLifeGameMode::RefreshDedicatedBgmConfig()
+{
+	if (bDedicatedBgmInitialized || bDedicatedBgmRequestPending)
+	{
+		return;
+	}
+	const double Now = FPlatformTime::Seconds();
+	if (Now < NextDedicatedBgmRequest)
+	{
+		return;
+	}
+
+	FString Url = OfficialApi + TEXT("/dedicated/config?generation=") + FString::FromInt(Generation);
+	if (!RoomId.IsEmpty())
+	{
+		Url += TEXT("&roomId=") + FGenericPlatformHttp::UrlEncode(RoomId);
+	}
+
+	const auto Request = FHttpModule::Get().CreateRequest();
+	Request->SetURL(Url);
+	Request->SetHeader(TEXT("ngrok-skip-browser-warning"), TEXT("1"));
+	Request->SetVerb(TEXT("GET"));
+	Request->SetHeader(TEXT("Authorization"), TEXT("Bearer ") + DeviceCredential);
+	Request->SetTimeout(4.0f);
+	Request->OnProcessRequestComplete().BindWeakLambda(this,
+		[this](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnected)
+		{
+			bDedicatedBgmRequestPending = false;
+			TSharedPtr<FJsonObject> Result;
+			const int32 Status = Response ? Response->GetResponseCode() : 0;
+			double BgmValue = 0.0;
+			const bool bParsed = bConnected && Status == 200 && Response
+				&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Response->GetContentAsString()), Result)
+				&& Result && Result->TryGetNumberField(TEXT("bgmId"), BgmValue);
+			if (!bParsed)
+			{
+				NextDedicatedBgmRequest = FPlatformTime::Seconds() + (Status == 429 ? 4.0 : 1.0);
+				return;
+			}
+
+			const int32 BgmId = FMyBondageLifeBgmCatalog::ClampId(
+				FMath::RoundToInt(static_cast<float>(BgmValue)));
+			TArray<AMyBondageLifeRoomBgmActor*> Actors;
+			bool bAlreadySetByClient = false;
+			for (TActorIterator<AMyBondageLifeRoomBgmActor> It(GetWorld()); It; ++It)
+			{
+				AMyBondageLifeRoomBgmActor* Actor = *It;
+				if (!Actor)
+				{
+					continue;
+				}
+				Actors.Add(Actor);
+				if (Actor->GetCurrentBgmId() != 1)
+				{
+					bAlreadySetByClient = true;
+				}
+			}
+
+			if (Actors.Num() > 0)
+			{
+				if (!bAlreadySetByClient)
+				{
+					for (AMyBondageLifeRoomBgmActor* Actor : Actors)
+					{
+						Actor->CurrentBgmId = BgmId;
+						Actor->MulticastSetBgm(BgmId);
+					}
+					UE_LOG(LogMyBondageLife, Log, TEXT("Dedicated BGM: applied saved room BGM %d."), BgmId);
+				}
+				bDedicatedBgmInitialized = true;
+				return;
+			}
+
+			// No room BGM actor is present yet; retry after the map has finished loading.
+			NextDedicatedBgmRequest = FPlatformTime::Seconds() + 1.0;
+		});
+	bDedicatedBgmRequestPending = Request->ProcessRequest();
+	if (!bDedicatedBgmRequestPending)
+	{
+		NextDedicatedBgmRequest = FPlatformTime::Seconds() + 1.0;
+	}
+}
 
 void AMyBondageLifeGameMode::RefreshDedicatedRoomState()
 {
+	RefreshDedicatedBgmConfig();
+
 	const double Now = FPlatformTime::Seconds();
 	if (bRoomStateRequestPending || Now < NextRoomStateRequest) { return; }
 

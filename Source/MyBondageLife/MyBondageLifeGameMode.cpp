@@ -80,6 +80,7 @@ void AMyBondageLifeGameMode::StartPlay()
 	PublishDedicatedStatus();
 	GetWorldTimerManager().SetTimer(DedicatedStatusTimer, this, &ThisClass::PublishDedicatedStatus, 1.0f, true);
 	GetWorldTimerManager().SetTimer(DedicatedRoomStateTimer, this, &ThisClass::RefreshDedicatedRoomState, 1.0f, true);
+	RefreshDedicatedBgmConfig();
 }
 
 void AMyBondageLifeGameMode::PublishDedicatedStatus()

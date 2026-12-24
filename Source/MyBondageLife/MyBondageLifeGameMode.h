@@ -45,6 +45,7 @@ private:
 	void PublishDedicatedStatus();
 	void BroadcastDedicatedPresence(const FString& Message, const AController* Excluded = nullptr) const;
 	void RefreshDedicatedRoomState();
+	void RefreshDedicatedBgmConfig();
 	bool ApplyDedicatedRoomState(const FJsonObject& Snapshot, bool bFull);
 	void PreLoginWhenRoomStateReady(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId,
 		const FOnPreLoginCompleteDelegate& OnComplete, double Deadline);
@@ -58,8 +59,11 @@ private:
 	FDateTime RoomStateVersion;
 	double LastFullRoomState = 0.0;
 	double NextRoomStateRequest = 0.0;
+	double NextDedicatedBgmRequest = 0.0;
 	bool bRoomStateReady = false;
 	bool bRoomStateRequestPending = false;
+	bool bDedicatedBgmInitialized = false;
+	bool bDedicatedBgmRequestPending = false;
 	TMap<FString, FString> DedicatedFurnitureOccupants;
 	int32 Generation = 0;
 	uint32 SupervisorPid = 0;
@@ -68,6 +72,5 @@ private:
 	FTimerHandle DedicatedStatusTimer;
 	FTimerHandle DedicatedRoomStateTimer;
 };
-
 
 
