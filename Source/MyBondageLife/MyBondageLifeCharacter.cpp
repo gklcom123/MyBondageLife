@@ -22,9 +22,11 @@
 #include "BoneControllers/AnimNode_SpringBone.h"
 #include "Core/MyBondageLifeFurnitureBase.h"
 #include "Core/MyBondageLifeEmoteCatalog.h"
+#include "Core/MyBondageLifeEmojiCatalog.h"
 #include "EngineUtils.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimNode_RelevantAssetPlayerBase.h"
 #include "Animation/AnimSequence.h"
 #include "Engine/LocalPlayer.h"
 #include "Camera/CameraComponent.h"
@@ -501,6 +503,8 @@ void AMyBondageLifeCharacter::Tick(float DeltaSeconds)
 			}
 		}
 	}
+
+	UpdateEmojiFaceAnimation(DeltaSeconds);
 
 	// 坐着时按移动键（WASD）立即起身。
 	if (bSitting && GetWorld())
@@ -2226,6 +2230,138 @@ void AMyBondageLifeCharacter::RefreshHandItemHoldAnimation()
 			Anim->Montage_SetNextSection(SectionName, SectionName, Desired);
 		}
 	}
+}
+
+void AMyBondageLifeCharacter::UpdateEmojiFaceAnimation(float DeltaSeconds)
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	EmojiFaceCheckAccumulator += DeltaSeconds;
+	if (EmojiFaceCheckAccumulator < 0.05f)
+	{
+		return;
+	}
+	EmojiFaceCheckAccumulator = 0.0f;
+
+	UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!Anim)
+	{
+		CurrentEmojiFaceMontage = nullptr;
+		return;
+	}
+
+	UAnimMontage* Desired = FindDesiredEmojiFaceMontage();
+	if (Desired == CurrentEmojiFaceMontage)
+	{
+		if (Desired && !Anim->Montage_IsPlaying(Desired))
+		{
+			StartEmojiFaceMontage(Desired);
+		}
+		return;
+	}
+
+	StopEmojiFaceMontage();
+	if (Desired)
+	{
+		StartEmojiFaceMontage(Desired);
+	}
+}
+
+UAnimMontage* AMyBondageLifeCharacter::FindDesiredEmojiFaceMontage()
+{
+	UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!Anim)
+	{
+		return nullptr;
+	}
+
+	// A body animation can be played by a montage (for example the struggle montages).
+	for (FAnimMontageInstance* Instance : Anim->MontageInstances)
+	{
+		if (!Instance || !Instance->Montage || !Instance->IsActive())
+		{
+			continue;
+		}
+		const float Position = Instance->GetPosition();
+		for (const FSlotAnimationTrack& Track : Instance->Montage->SlotAnimTracks)
+		{
+			for (const FAnimSegment& Segment : Track.AnimTrack.AnimSegments)
+			{
+				if (!Segment.IsInRange(Position))
+				{
+					continue;
+				}
+				const UAnimSequence* BodySequence = Cast<UAnimSequence>(Segment.GetAnimReference().Get());
+				if (!BodySequence)
+				{
+					continue;
+				}
+				if (const FMyBondageLifeEmojiItem* Item = FMyBondageLifeEmojiCatalog::FindByBodySequence(BodySequence))
+				{
+					return Item->FaceAnmi.LoadSynchronous();
+				}
+			}
+		}
+	}
+
+	// Other body animations are played directly by a state machine in the AnimBP.
+	if (const IAnimClassInterface* AnimClass = IAnimClassInterface::GetFromClass(Anim->GetClass()))
+	{
+		for (const TPair<FName, FGraphAssetPlayerInformation>& Graph : AnimClass->GetGraphAssetPlayerInformation())
+		{
+			for (const FAnimNode_AssetPlayerRelevancyBase* Player : Anim->GetInstanceRelevantAssetPlayers(Graph.Key))
+			{
+				if (!Player || Player->GetCachedBlendWeight() <= 0.01f)
+				{
+					continue;
+				}
+				const UAnimSequence* BodySequence = Cast<UAnimSequence>(Player->GetAnimAsset());
+				if (!BodySequence)
+				{
+					continue;
+				}
+				if (const FMyBondageLifeEmojiItem* Item = FMyBondageLifeEmojiCatalog::FindByBodySequence(BodySequence))
+				{
+					return Item->FaceAnmi.LoadSynchronous();
+				}
+			}
+		}
+	}
+
+	return nullptr;
+}
+
+void AMyBondageLifeCharacter::StartEmojiFaceMontage(UAnimMontage* FaceMontage)
+{
+	UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (!Anim || !FaceMontage)
+	{
+		return;
+	}
+
+	if (!Anim->Montage_IsPlaying(FaceMontage))
+	{
+		Anim->Montage_Play(FaceMontage, 1.0f, EMontagePlayReturnType::MontageLength, 0.0f, false);
+	}
+	if (FaceMontage->CompositeSections.Num() > 0)
+	{
+		const FName SectionName = FaceMontage->CompositeSections.Last().SectionName;
+		Anim->Montage_SetNextSection(SectionName, SectionName, FaceMontage);
+	}
+	CurrentEmojiFaceMontage = FaceMontage;
+}
+
+void AMyBondageLifeCharacter::StopEmojiFaceMontage()
+{
+	UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (Anim && CurrentEmojiFaceMontage && Anim->Montage_IsPlaying(CurrentEmojiFaceMontage))
+	{
+		Anim->Montage_Stop(0.15f, CurrentEmojiFaceMontage);
+	}
+	CurrentEmojiFaceMontage = nullptr;
 }
 
 void AMyBondageLifeCharacter::ApplyHandItemInteractionType(int32 Type)

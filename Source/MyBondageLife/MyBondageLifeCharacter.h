@@ -614,6 +614,10 @@ protected:
 	void SetInHandItemAnimFlag(bool bActive);
 	void ApplyInHandItemAnimFlag();
 	void RefreshHandItemHoldAnimation();
+	void UpdateEmojiFaceAnimation(float DeltaSeconds);
+	UAnimMontage* FindDesiredEmojiFaceMontage();
+	void StartEmojiFaceMontage(UAnimMontage* FaceMontage);
+	void StopEmojiFaceMontage();
 	void ApplyHandItemInteractionType(int32 Type);
 	void ResetHandItemInteractionType();
 	void SetHandItemInteractionType(int32 Type, float Duration);
@@ -700,6 +704,10 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UAnimMontage> HandItemHoldMontage;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UAnimMontage> CurrentEmojiFaceMontage;
+	float EmojiFaceCheckAccumulator = 0.0f;
 
 	int32 HandItemInteractionType = 0;
 	bool bHandItemInteractionApplied = false;
