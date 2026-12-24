@@ -26,6 +26,7 @@
 #include "EngineUtils.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimNode_StateMachine.h"
 #include "Animation/AnimNode_RelevantAssetPlayerBase.h"
 #include "Animation/AnimSequence.h"
 #include "Engine/LocalPlayer.h"
@@ -2307,7 +2308,49 @@ UAnimMontage* AMyBondageLifeCharacter::FindDesiredEmojiFaceMontage()
 		}
 	}
 
-	// Other body animations are played directly by a state machine in the AnimBP.
+	// State machine animations live in state graphs, which are not listed in
+	// GetGraphAssetPlayerInformation(). Query the current state directly.
+	if (const IAnimClassInterface* AnimClass = IAnimClassInterface::GetFromClass(Anim->GetClass()))
+	{
+		const TArray<FStructProperty*>& NodeProperties = AnimClass->GetAnimNodeProperties();
+		for (int32 NodePropertyIndex = 0; NodePropertyIndex < NodeProperties.Num(); ++NodePropertyIndex)
+		{
+			const FStructProperty* NodeProperty = NodeProperties[NodePropertyIndex];
+			if (!NodeProperty || !NodeProperty->Struct
+				|| !NodeProperty->Struct->IsChildOf(FAnimNode_StateMachine::StaticStruct()))
+			{
+				continue;
+			}
+			const int32 MachineIndex = NodeProperties.Num() - 1 - NodePropertyIndex;
+			const FAnimNode_StateMachine* Machine = Anim->GetStateMachineInstance(MachineIndex);
+			if (!Machine)
+			{
+				continue;
+			}
+			const int32 StateIndex = Machine->GetCurrentState();
+			if (StateIndex < 0)
+			{
+				continue;
+			}
+			const FAnimNode_AssetPlayerRelevancyBase* Player =
+				Anim->GetRelevantAssetPlayerInterfaceFromState(MachineIndex, StateIndex);
+			if (!Player)
+			{
+				continue;
+			}
+			const UAnimSequence* BodySequence = Cast<UAnimSequence>(Player->GetAnimAsset());
+			if (!BodySequence)
+			{
+				continue;
+			}
+			if (const FMyBondageLifeEmojiItem* Item = FMyBondageLifeEmojiCatalog::FindByBodySequence(BodySequence))
+			{
+				return Item->FaceAnmi.LoadSynchronous();
+			}
+		}
+	}
+
+	// Direct asset players outside state graphs (root graph / anim layers).
 	if (const IAnimClassInterface* AnimClass = IAnimClassInterface::GetFromClass(Anim->GetClass()))
 	{
 		for (const TPair<FName, FGraphAssetPlayerInformation>& Graph : AnimClass->GetGraphAssetPlayerInformation())
