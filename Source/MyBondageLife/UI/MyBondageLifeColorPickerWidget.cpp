@@ -19,6 +19,53 @@
 #include "Components/VerticalBoxSlot.h"
 #include "MyBondageLife.h"
 
+namespace
+{
+	bool ParseHexColor(const FString& Input, FLinearColor& OutColor, FString& OutHex6)
+	{
+		FString Hex = Input.TrimStartAndEnd();
+		if (Hex.StartsWith(TEXT("#")))
+		{
+			Hex.RightChopInline(1);
+		}
+		else if (Hex.StartsWith(TEXT("0x"), ESearchCase::IgnoreCase))
+		{
+			Hex.RightChopInline(2);
+		}
+
+		if (Hex.Len() == 3)
+		{
+			FString Expanded;
+			Expanded.Reserve(6);
+			for (const TCHAR Character : Hex)
+			{
+				Expanded.AppendChar(Character);
+				Expanded.AppendChar(Character);
+			}
+			Hex = MoveTemp(Expanded);
+		}
+		if (Hex.Len() != 6)
+		{
+			return false;
+		}
+		for (const TCHAR Character : Hex)
+		{
+			const bool bHexDigit = (Character >= TEXT('0') && Character <= TEXT('9'))
+				|| (Character >= TEXT('a') && Character <= TEXT('f'))
+				|| (Character >= TEXT('A') && Character <= TEXT('F'));
+			if (!bHexDigit)
+			{
+				return false;
+			}
+		}
+
+		Hex.ToUpperInline();
+		OutColor = FLinearColor::FromSRGBColor(FColor::FromHex(Hex));
+		OutHex6 = MoveTemp(Hex);
+		return true;
+	}
+}
+
 TSharedRef<SWidget> UMyBondageLifeColorPickerWidget::RebuildWidget()
 {
 	if (!WidgetTree)
@@ -162,6 +209,7 @@ void UMyBondageLifeColorPickerWidget::BuildLayout()
 	if (ValueSlider) { ValueSlider->OnValueChanged.AddUniqueDynamic(this, &UMyBondageLifeColorPickerWidget::HandleValueChanged); }
 	if (HexBox)
 	{
+		HexBox->SetIsReadOnly(false);
 		HexBox->OnTextCommitted.AddUniqueDynamic(this, &UMyBondageLifeColorPickerWidget::HandleHexCommitted);
 		HexBox->OnTextChanged.AddUniqueDynamic(this, &UMyBondageLifeColorPickerWidget::HandleHexChanged);
 	}
@@ -289,53 +337,14 @@ void UMyBondageLifeColorPickerWidget::OpenForColor(int32 InSlot, int32 InChannel
 
 	PickerSlot = InSlot;
 	PickerChannel = InChannel;
-	if (HexColor.Len() != 7) { PendingColor = FLinearColor::White; }
-
-	if (HexColor.Len() == 7 && HexColor.StartsWith(TEXT("#")))
+	FLinearColor Color;
+	FString Hex6;
+	if (!ParseHexColor(HexColor, Color, Hex6))
 	{
-		const FLinearColor Color = FLinearColor::FromSRGBColor(FColor::FromHex(HexColor));
-		const FLinearColor Hsv = Color.LinearRGBToHSV();
-		Hue = Hsv.R;
-		Saturation = Hsv.G;
-		Brightness = Hsv.B;
-		PendingColor = Color;
+		Color = FLinearColor::White;
 	}
-
-	LastHueValue = Hue / 360.0f;
-	LastSatValue = Saturation;
-	LastValValue = Brightness;
-	PendingColor = PendingColor;
-	bUpdatingSliders = true;
-	if (HueSlider) { HueSlider->SetValue(Hue / 360.0f); }
-	if (HexColor.Len() != 7 || !HexColor.StartsWith(TEXT("#")))
-	{
-		// 没有配置颜色时回到默认白色，避免沿用上一次打开时的取值。
-		Hue = 0.0f;
-		Saturation = 0.0f;
-		Brightness = 1.0f;
-		if (HueSlider) { HueSlider->SetValue(0.0f); }
-		if (SaturationSlider) { SaturationSlider->SetValue(0.0f); }
-		if (ValueSlider) { ValueSlider->SetValue(1.0f); }
-	}
-	if (SaturationSlider) { SaturationSlider->SetValue(Saturation); }
-	if (ValueSlider) { ValueSlider->SetValue(Brightness); }
-	bUpdatingSliders = false;
-
-	RefreshPreview();
+	ApplyColorFromHex(Color, true);
 	SetVisibility(ESlateVisibility::Visible);
-	{
-		const FString UiHex = HexBox ? HexBox->GetText().ToString() : TEXT("<null>");
-		const FString Msg = FString::Printf(TEXT("读取到的服务器配色为：%s，计算的配色为：%s，计算的HSV为：(%.1f, %.3f, %.3f)，UI面板中实际显示的RGB值为：%s"),
-			*HexColor, *PendingColor.ToFColor(true).ToHex().LeftChop(2), Hue, Saturation, Brightness, *UiHex);
-		// UE_LOG(LogMyBondageLife, Log, TEXT("%s"), *Msg);
-		// if (GEngine) { GEngine->AddOnScreenDebugMessage(-1, 10.0f, FColor::Yellow, Msg); }
-	}
-	{
-		const FLinearColor DebugHsvColor = FLinearColor::MakeFromHSV8(
-			static_cast<uint8>(FMath::Clamp(Hue, 0.0f, 360.0f) / 360.0f * 255.0f),
-			static_cast<uint8>(FMath::Clamp(Saturation, 0.0f, 1.0f) * 255.0f),
-			static_cast<uint8>(FMath::Clamp(Brightness, 0.0f, 1.0f) * 255.0f));
-	}
 }
 
 void UMyBondageLifeColorPickerWidget::ClosePicker()
@@ -343,7 +352,7 @@ void UMyBondageLifeColorPickerWidget::ClosePicker()
 	SetVisibility(ESlateVisibility::Collapsed);
 }
 
-void UMyBondageLifeColorPickerWidget::RefreshPreview()
+void UMyBondageLifeColorPickerWidget::RefreshPreview(bool bUpdateHexText)
 {
 	const FLinearColor Color = PendingColor;
 
@@ -353,15 +362,48 @@ void UMyBondageLifeColorPickerWidget::RefreshPreview()
 		PreviewImage->SetBrushTintColor(FSlateColor(Color));
 		PreviewImage->SetColorAndOpacity(FLinearColor::White);
 	}
-	if (HexBox)
+	if (HexBox && bUpdateHexText)
 	{
+		const bool bWasUpdatingHex = bUpdatingHex;
+		bUpdatingHex = true;
 		HexBox->SetText(FText::FromString(Color.ToFColor(true).ToHex().LeftChop(2)));
+		bUpdatingHex = bWasUpdatingHex;
 	}
+}
+
+void UMyBondageLifeColorPickerWidget::ApplyColorFromHex(const FLinearColor& Color, bool bUpdateHexText)
+{
+	const FLinearColor Hsv = Color.LinearRGBToHSV();
+	Hue = Hsv.R;
+	Saturation = Hsv.G;
+	Brightness = Hsv.B;
+	PendingColor = Color;
+
+	bUpdatingSliders = true;
+	if (HueSlider)
+	{
+		HueSlider->SetValue(Hue / 360.0f);
+		LastHueValue = HueSlider->GetValue();
+	}
+	if (SaturationSlider)
+	{
+		SaturationSlider->SetValue(Saturation);
+		LastSatValue = SaturationSlider->GetValue();
+	}
+	if (ValueSlider)
+	{
+		ValueSlider->SetValue(Brightness);
+		LastValValue = ValueSlider->GetValue();
+	}
+	bUpdatingSliders = false;
+
+	RefreshPreview(bUpdateHexText);
 }
 
 void UMyBondageLifeColorPickerWidget::HandleHueChanged(float Value)
 {
 	if (bUpdatingSliders) { return; }
+	LastHueValue = Value;
 	float Min = 0.0f, Max = 1.0f;
 	if (HueSlider) { Min = HueSlider->GetMinValue(); Max = HueSlider->GetMaxValue(); }
 	const float Norm = (Max - Min) > KINDA_SMALL_NUMBER ? FMath::Clamp((Value - Min) / (Max - Min), 0.0f, 1.0f) : FMath::Clamp(Value, 0.0f, 1.0f);
@@ -373,6 +415,7 @@ void UMyBondageLifeColorPickerWidget::HandleHueChanged(float Value)
 void UMyBondageLifeColorPickerWidget::HandleSaturationChanged(float Value)
 {
 	if (bUpdatingSliders) { return; }
+	LastSatValue = Value;
 	float Min = 0.0f, Max = 1.0f;
 	if (SaturationSlider) { Min = SaturationSlider->GetMinValue(); Max = SaturationSlider->GetMaxValue(); }
 	Saturation = (Max - Min) > KINDA_SMALL_NUMBER ? FMath::Clamp((Value - Min) / (Max - Min), 0.0f, 1.0f) : FMath::Clamp(Value, 0.0f, 1.0f);
@@ -383,6 +426,7 @@ void UMyBondageLifeColorPickerWidget::HandleSaturationChanged(float Value)
 void UMyBondageLifeColorPickerWidget::HandleValueChanged(float Value)
 {
 	if (bUpdatingSliders) { return; }
+	LastValValue = Value;
 	float Min = 0.0f, Max = 1.0f;
 	if (ValueSlider) { Min = ValueSlider->GetMinValue(); Max = ValueSlider->GetMaxValue(); }
 	Brightness = (Max - Min) > KINDA_SMALL_NUMBER ? FMath::Clamp((Value - Min) / (Max - Min), 0.0f, 1.0f) : FMath::Clamp(Value, 0.0f, 1.0f);
@@ -392,27 +436,49 @@ void UMyBondageLifeColorPickerWidget::HandleValueChanged(float Value)
 
 void UMyBondageLifeColorPickerWidget::HandleHexCommitted(const FText& Text, ETextCommit::Type CommitType)
 {
-	const FString Hex = Text.ToString().TrimStartAndEnd();
-	if (Hex.Len() == 7 && Hex.StartsWith(TEXT("#")))
+	if (bUpdatingHex)
 	{
-		const FLinearColor Color = FLinearColor::FromSRGBColor(FColor::FromHex(Hex));
-		const FLinearColor Hsv = Color.LinearRGBToHSV();
-		Hue = Hsv.R;
-		Saturation = Hsv.G;
-		Brightness = Hsv.B;
-		PendingColor = Color;
-		RefreshPreview();
+		return;
+	}
+
+	FLinearColor Color;
+	FString Hex6;
+	if (ParseHexColor(Text.ToString(), Color, Hex6))
+	{
+		ApplyColorFromHex(Color, false);
+	}
+	else if (HexBox)
+	{
+		// Reject invalid input: restore the last valid colour instead of saving garbage.
+		const bool bWasUpdatingHex = bUpdatingHex;
+		bUpdatingHex = true;
+		HexBox->SetText(FText::FromString(PendingColor.ToFColor(true).ToHex().LeftChop(2)));
+		bUpdatingHex = bWasUpdatingHex;
 	}
 }
 
 void UMyBondageLifeColorPickerWidget::HandleConfirmClicked()
 {
-	const FLinearColor Color = FLinearColor::MakeFromHSV8(
-		static_cast<uint8>(Hue / 360.0f * 255.0f),
-		static_cast<uint8>(Saturation * 255.0f),
-		static_cast<uint8>(Brightness * 255.0f));
+	FLinearColor InputColor;
+	FString InputHex6;
+	const bool bHasValidInput = HexBox
+		&& ParseHexColor(HexBox->GetText().ToString(), InputColor, InputHex6);
+	if (bHasValidInput)
+	{
+		ApplyColorFromHex(InputColor, false);
+	}
+	else if (HexBox)
+	{
+		const bool bWasUpdatingHex = bUpdatingHex;
+		bUpdatingHex = true;
+		HexBox->SetText(FText::FromString(PendingColor.ToFColor(true).ToHex().LeftChop(2)));
+		bUpdatingHex = bWasUpdatingHex;
+	}
 
-	const FString Hex = FString::Printf(TEXT("#%s"), *Color.ToFColor(true).ToHex().LeftChop(2));
+	const FString Hex6 = bHasValidInput
+		? InputHex6
+		: PendingColor.ToFColor(true).ToHex().LeftChop(2);
+	const FString Hex = FString::Printf(TEXT("#%s"), *Hex6);
 	const int32 ChosenSlotId = PickerSlot;
 	const int32 ChosenChannelId = PickerChannel;
 
@@ -438,31 +504,13 @@ void UMyBondageLifeColorPickerWidget::HandleHexChanged(const FText& Text)
 		return;
 	}
 
-	const FString Hex = Text.ToString().TrimStartAndEnd();
-	if (Hex.Len() != 7 || !Hex.StartsWith(TEXT("#")))
+	FLinearColor Color;
+	FString Hex6;
+	if (!ParseHexColor(Text.ToString(), Color, Hex6))
 	{
 		return;
 	}
-
-	for (int32 Index = 1; Index < Hex.Len(); ++Index)
-	{
-		if (!FChar::IsHexDigit(Hex[Index]))
-		{
-			return;
-		}
-	}
-
-	const FLinearColor Color = FLinearColor::FromSRGBColor(FColor::FromHex(Hex));
-	const FLinearColor Hsv = Color.LinearRGBToHSV();
-	Hue = Hsv.R;
-	Saturation = Hsv.G;
-	Brightness = Hsv.B;
-
-	if (SaturationSlider) { SaturationSlider->SetValue(Saturation); }
-	if (ValueSlider) { ValueSlider->SetValue(Brightness); }
-	bUpdatingSliders = false;
-	if (PreviewImage) { PreviewImage->SetColorAndOpacity(Color); }
-	bUpdatingHex = false;
+	ApplyColorFromHex(Color, false);
 }
 
 void UMyBondageLifeColorPickerWidget::EnsureWidgetsBound()
@@ -500,6 +548,7 @@ void UMyBondageLifeColorPickerWidget::EnsureWidgetsBound()
 	}
 	if (HexBox)
 	{
+		HexBox->SetIsReadOnly(false);
 		HexBox->OnTextCommitted.AddUniqueDynamic(this, &UMyBondageLifeColorPickerWidget::HandleHexCommitted);
 		HexBox->OnTextChanged.AddUniqueDynamic(this, &UMyBondageLifeColorPickerWidget::HandleHexChanged);
 	}

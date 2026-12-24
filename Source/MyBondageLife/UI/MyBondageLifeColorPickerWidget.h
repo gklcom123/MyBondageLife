@@ -50,7 +50,8 @@ protected:
 
 	void BuildLayout();
 	void EnsureWidgetsBound();
-	void RefreshPreview();
+	void RefreshPreview(bool bUpdateHexText = true);
+	void ApplyColorFromHex(const FLinearColor& Color, bool bUpdateHexText);
 
 	UFUNCTION() void HandleHueChanged(float Value);
 	UFUNCTION() void HandleSaturationChanged(float Value);
