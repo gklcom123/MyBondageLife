@@ -8070,18 +8070,29 @@ void AMyBondageLifePlayerController::UpdateBgmProximity()
 		return;
 	}
 
-	if (HasAuthority() && !bBgmInitDone && GetGameInstance())
+	if (!bBgmInitDone && GetGameInstance())
 	{
-		if (UMyBondageLifeAccountSubsystem* Acc = GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>())
+		UMyBondageLifeAccountSubsystem* Acc = GetGameInstance()->GetSubsystem<UMyBondageLifeAccountSubsystem>();
+		const UMyBondageLifeSessionSubsystem* Session = GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>();
+		if (Acc && !Acc->GetAccountName().IsEmpty() && Acc->GetLastBgmId() > 0)
 		{
-			if (!Acc->GetAccountName().IsEmpty() && Acc->GetLastBgmId() > 0)
+			const int32 SavedBgmId = FMyBondageLifeBgmCatalog::ClampId(Acc->GetLastBgmId());
+			if (HasAuthority())
 			{
 				bBgmInitDone = true;
 				for (TActorIterator<AMyBondageLifeRoomBgmActor> It(GetWorld()); It; ++It)
 				{
-					It->CurrentBgmId = FMyBondageLifeBgmCatalog::ClampId(Acc->GetLastBgmId());
-					It->MulticastSetBgm(It->CurrentBgmId);
+					It->CurrentBgmId = SavedBgmId;
+					It->MulticastSetBgm(SavedBgmId);
 				}
+			}
+			else if (Session && Session->IsDedicatedRoomOwner())
+			{
+				// On a dedicated server the local AccountSubsystem belongs to no one:
+				// the host client is the only place that has its saved lastBgmId.
+				bBgmInitDone = true;
+				ServerSetRoomBgm(SavedBgmId);
+				UE_LOG(LogMyBondageLife, Log, TEXT("BGM: dedicated host applied saved BGM %d."), SavedBgmId);
 			}
 		}
 	}
