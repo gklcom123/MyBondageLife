@@ -5,6 +5,7 @@
 #include "MyBondageLifePlayerController.h"
 
 #include "Dom/JsonObject.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
@@ -19,6 +20,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/NetworkVersion.h"
 #include "Misc/Parse.h"
+#include "MyBondageLife.h"
+#include "Network/MyBondageLifeSessionSubsystem.h"
 #include "Serialization/JsonSerializer.h"
 #include "TimerManager.h"
 
@@ -121,6 +124,22 @@ void AMyBondageLifeGameMode::PublishDedicatedStatus()
 
 void AMyBondageLifeGameMode::RestartPlayer(AController* NewPlayer)
 {
+	// Login and the main menu need no player body. Avoid spawning the pawn until
+	// the room/session has actually started, so menu characters never run their
+	// equipment effects, animations, or audio.
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		const UMyBondageLifeSessionSubsystem* Session = GetWorld() && GetWorld()->GetGameInstance()
+			? GetWorld()->GetGameInstance()->GetSubsystem<UMyBondageLifeSessionSubsystem>()
+			: nullptr;
+		if (!Session || !Session->IsInSession())
+		{
+			UE_LOG(LogMyBondageLife, Log,
+				TEXT("GameMode: skipping the player pawn before entering a session."));
+			return;
+		}
+	}
+
 	Super::RestartPlayer(NewPlayer);
 	if (IsManagedDedicatedRoom() && NewPlayer)
 	{
