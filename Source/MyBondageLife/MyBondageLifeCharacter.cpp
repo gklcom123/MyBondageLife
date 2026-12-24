@@ -395,6 +395,7 @@ void AMyBondageLifeCharacter::BeginPlay()
 	RefreshRestraintPose();
 	ApplyRestraintMovementLimits();
 	ApplyHandItem();
+	SetInGagAnimFlag(bRestraintInGag);
 
 	// Remember the designed camera distance: the wheel zoom keeps the range at
 	// 0.5x - 1.5x of it.
@@ -1096,6 +1097,7 @@ void AMyBondageLifeCharacter::ApplyRestraints()
 	LegBoundType = NewLegBoundType;
 	ApplyRestraintMovementLimits();
 	RefreshElectricShockTimer();
+	SetInGagAnimFlag(bRestraintInGag);
 	RefreshGagPose();
 
 	// 客户端不要把复制来的 bInPetMode 覆盖掉：客户端只负责显示，服务器才是权威。
@@ -1237,6 +1239,37 @@ void AMyBondageLifeCharacter::RefreshGagPose()
 
 	UE_LOG(LogMyBondageLife, Log, TEXT("Animation: gag pose on (%s)."), *ActiveGagAnmi->GetName());
 }
+
+void AMyBondageLifeCharacter::SetInGagAnimFlag(bool bActive)
+{
+	bInGagAnimFlag = bActive;
+	InGagAnimFlagRetries = 0;
+	ApplyInGagAnimFlag();
+}
+
+void AMyBondageLifeCharacter::ApplyInGagAnimFlag()
+{
+	UAnimInstance* Anim = GetMesh() ? GetMesh()->GetAnimInstance() : nullptr;
+	if (Anim)
+	{
+		if (FBoolProperty* FlagProperty = FindFProperty<FBoolProperty>(
+			Anim->GetClass(), TEXT("InGag")))
+		{
+			FlagProperty->SetPropertyValue_InContainer(Anim, bInGagAnimFlag);
+			return;
+		}
+	}
+
+	// AnimBP / 变量可能晚一点才就绪，短时间重试几次。
+	if (InGagAnimFlagRetries < 20 && GetWorld())
+	{
+		++InGagAnimFlagRetries;
+		FTimerHandle RetryHandle;
+		GetWorld()->GetTimerManager().SetTimer(RetryHandle,
+			FTimerDelegate::CreateWeakLambda(this, [this]() { ApplyInGagAnimFlag(); }), 0.1f, false);
+	}
+}
+
 void AMyBondageLifeCharacter::OnRep_MeshPlacement()
 {
 	// Applying the replica before the reference exists would poison the base capture.

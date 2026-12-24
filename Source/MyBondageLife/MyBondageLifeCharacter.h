@@ -568,6 +568,8 @@ protected:
 
 	/** Plays / stops the head-only (gag) montage. */
 	void RefreshGagPose();
+	void SetInGagAnimFlag(bool bActive);
+	void ApplyInGagAnimFlag();
 
 	/** Re-applied on clients whenever the replicated hair changes. */
 	UFUNCTION()
@@ -746,6 +748,9 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UAnimMontage> ActiveGagAnmi;
+
+	bool bInGagAnimFlag = false;
+	int32 InGagAnimFlagRetries = 0;
 
 	UPROPERTY(Transient)
 	TObjectPtr<class UAnimMontage> PlayingPoseAnmi;
